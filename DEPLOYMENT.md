@@ -94,23 +94,23 @@ policy and the watch paths.
    ([Shared variables and references](#shared-variables-and-references)):
    - `DATABASE_URL` - PostgreSQL connection string for the backend's **runtime role**, which reads and writes the job hunter's rows and owns no table (see [Database roles](#database-roles))
    - `DATABASE_MIGRATION_URL` - PostgreSQL connection string for the **table owner** (`postgres`), used only by the pre-deploy command. The start command removes it from the server's environment
-   - `DATABASE_WORKER_URL` - PostgreSQL connection string for the **scraper worker's role** (`six7swe_worker`), used only by the pre-deploy's `db:secure` to provision it (see [Scraper worker](#6-scraper-worker-and-scheduled-refreshes)). Unset, no worker role is provisioned and a former one is shut out. The start command removes it
+   - `DATABASE_WORKER_URL` - PostgreSQL connection string for the **scraper worker's role** (`six7swe_worker`), used only by the pre-deploy's `db:secure` to provision it (see [Scraper worker](#6-scraper-worker-and-scheduled-refreshes)). The worker's `DATABASE_URL` references it. Unset, no worker role is provisioned and a former one is shut out. The start command removes it
    - `PORT` - Port (Railway sets this automatically)
    - `NODE_ENV` - Set to `production`
-   - `MINIMAX_API_KEY` - MiniMax API key
-   - `MINIMAX_API_KEY_SECONDARY` - Optional MiniMax key used for one retry when the primary request receives HTTP 429
+   - `MINIMAX_API_KEY` - MiniMax API key. Shared variable
+   - `MINIMAX_API_KEY_SECONDARY` - Optional MiniMax key used for one retry when the primary request receives HTTP 429. Shared variable
    - `RESEND_API_KEY` - Resend API key (contact form)
    - `RESEND_FROM_EMAIL` - Sender address for outbound mail. Must be on a domain verified in Resend, e.g. `no-reply@auth.your-domain.dev`
    - `RESEND_FROM_NAME` - Optional display name shown next to the sender address
    - `CONTACT_TO_EMAIL` - Where contact form messages are delivered. Unset, `/contact` answers 503. Listed as `preserve()` in `railway.ts`, so set it in Railway before the apply that adds it
    - `CORS_ORIGINS` - **Required in production.** Comma-separated browser origins allowed to call the API, e.g. `https://ray-manguino.dev,https://six7swe.up.railway.app` (scheme and host, no path). The literal lives in `.railway/railway.ts`, so an apply sets it. Unset or invalid makes the server refuse to start rather than allow every origin. Only `NODE_ENV=development` or `test` allows every origin
-   - `SUPABASE_URL` - Supabase project URL; the JWKS endpoint is derived from it. Required for the job-hunter routes
+   - `SUPABASE_URL` - Supabase project URL; the JWKS endpoint is derived from it. Required for the job-hunter routes. The knowledge service references it
    - `SUPABASE_JWKS_URL` - Optional explicit JWKS endpoint
    - `JOB_REFRESH_STALE_MINUTES` - Optional; how long a refresh may go without a heartbeat before it is considered abandoned (default 30, at least 3)
-   - `OWNER_AUTH_ID` - The knowledge base owner's Supabase auth user id; the same value as on the knowledge service. Only this user gets the Knowledge page (`/hunter/knowledge`); everyone else gets 403 on `/knowledge/*`
+   - `OWNER_AUTH_ID` - The knowledge base owner's Supabase auth user id. Shared variable. Only this user gets the Knowledge page (`/hunter/knowledge`); everyone else gets 403 on `/knowledge/*`
    - `KNOWLEDGE_URL` - Written in `railway.ts` as `http://six7sweknowledge.railway.internal:3100`, the knowledge service's private address. **Required in production** with `KNOWLEDGE_SERVICE_KEY`: chat, the fit check, `/resume` and the job hunter all retrieve from the knowledge service, and the server refuses to start without them
-   - `KNOWLEDGE_SERVICE_KEY` - The knowledge service's `KNOWLEDGE_SERVICE_KEY` (same value); opens retrieval, `/version` and `/resume.pdf`
-   - `KNOWLEDGE_OWNER_KEY` - The knowledge service's `KNOWLEDGE_OWNER_KEY` (same value). The backend sends it to the service only after checking the caller is the owner
+   - `KNOWLEDGE_SERVICE_KEY` - Shared variable, the key the knowledge service checks; opens retrieval, `/version` and `/resume.pdf`
+   - `KNOWLEDGE_OWNER_KEY` - The knowledge service's owner key, set here; the knowledge service references it. The backend sends it to the service only after checking the caller is the owner
 
 > `AUTH_DEV_BYPASS` must **not** be set in production. The server refuses to
 > start with it enabled when `NODE_ENV=production`.
@@ -367,7 +367,7 @@ process) began more than `JOB_REFRESH_INTERVAL_HOURS` (default 24) ago, and runs
 like the others. It runs one refresh at a time, so it never has two Chromes open. The schedule is
 read from `refresh_status`, so a restart does not reset it. It runs as exactly one replica.
 
-Neither role's grants nor any Railway variable changed: the API's runtime role already inserted
+#254 changed neither role's grants nor any Railway variable: the API's runtime role already inserted
 and updated `refresh_status` rows, and the worker role's read and write on `refresh_status`
 covers the claim (`select ... for update skip locked`, then an update).
 
@@ -389,9 +389,10 @@ Provisioning, in this order (the role has to exist before the worker can connect
    user `six7swe_worker.<project-ref>` and the new password. Code from before #243 ignores it.
 3. Deploy the backend with the new code. The pre-deploy log shows `The scraper worker connects
    as six7swe_worker`.
-4. Check that the shared variables exist, then apply `.railway/railway.ts`
-   ([Changing Railway config](#changing-railway-config)). The plan creates `@six7swe/job-worker`
-   with every variable but `JOB_REFRESH_PROFILE_IDS` already set.
+4. Pass the pre-apply check (step 3 of the switch in
+   [Shared variables and references](#shared-variables-and-references)), then apply
+   `.railway/railway.ts` ([Changing Railway config](#changing-railway-config)). The plan creates
+   `@six7swe/job-worker` with every variable but `JOB_REFRESH_PROFILE_IDS` already set.
 5. On the worker, set `JOB_REFRESH_PROFILE_IDS` (empty runs only the refreshes users queue), then
    redeploy it. The log shows `Job worker started`.
 6. Remove any cron that runs `jobs:refresh` on the backend service.
@@ -627,30 +628,51 @@ A secret several services need is set in one place (#256), and rotated there:
 
 `KNOWLEDGE_URL` is one literal in `railway.ts` (`knowledgeUrl`).
 
-- A **shared variable** (`shared.NAME` in `railway.ts`) is created in the dashboard, Project
-  Settings -> Shared Variables: the SDK can reference one but not define it.
+- A **shared variable** (`shared.NAME` in `railway.ts`, stored as `${{shared.NAME}}`) is created
+  in the dashboard, Project Settings -> Shared Variables: the SDK can reference one but not define
+  it. Railway documents typing that reference as enough, and sharing from the dashboard as
+  creating the same reference (docs.railway.com/guides/variables), so do not share these from the
+  dashboard: `railway.ts` already declares every service that uses one, and no other service may.
 - A **reference** (`backend.env.NAME`) gives the other service only that variable, under the name
   `railway.ts` gives it, never the source's whole environment.
 - `variables: managed` covers service variables only. A plan lists no shared variables, so an
-  apply neither creates nor deletes one, and it does not check that one exists: a reference to a
-  missing one resolves to an empty value. The worker then refuses to start without
-  `MINIMAX_API_KEY`, the backend and the knowledge service without `KNOWLEDGE_SERVICE_KEY`; other
-  gaps fail the first request that needs the value.
+  apply neither creates nor deletes one, and it does not check that one exists. What a reference
+  to a missing variable resolves to (empty, or the literal `${{...}}` text) is not documented and
+  has not been tried here, so never apply with one missing: a wrong value may not stop a service
+  at startup.
 - The apply turns each service's own value into its reference in place (an update, not a
-  destroy), so no variable is deleted before its reference is written.
+  destroy). Railway keeps no copy of the value it replaced.
+- `MINIMAX_API_KEY_SECONDARY` is referenced on all three services, so the shared variable must
+  exist even without a second key. An empty value is treated as unset by the backend
+  (`services/minimaxService.ts`) and the knowledge service (`config/env.ts`). If the dashboard
+  will not save an empty value, remove the variable from the three services in `railway.ts`
+  instead.
 
-To rotate one, change it at its source, then redeploy every service that uses it (the worker
-role URL: see the scraper worker section).
+Rotating:
+
+- `KNOWLEDGE_SERVICE_KEY` or `KNOWLEDGE_OWNER_KEY`: change it at its source, redeploy the
+  knowledge service first, then the backend and the worker. Calls answer 401 until all have
+  redeployed. `KNOWLEDGE_OWNER_KEY` must differ from `KNOWLEDGE_SERVICE_KEY` (the knowledge
+  service refuses to start otherwise).
+- The MiniMax keys: change the shared variable, redeploy all three services, and revoke the old
+  key at MiniMax only after all three run the new one.
+- `OWNER_AUTH_ID` and `SUPABASE_URL`: change at the source, redeploy every service that uses it.
+  The worker role URL: see the scraper worker section.
 
 Switching from per-service copies (once):
 
-1. In the dashboard, create the shared variables `MINIMAX_API_KEY`, `MINIMAX_API_KEY_SECONDARY`
-   (if the backend has one), `KNOWLEDGE_SERVICE_KEY` and `OWNER_AUTH_ID`, each with the backend's
-   current value. If another service holds a different value, find out why first.
-2. Run `railway config plan`: only `Update variable` entries (`preserve() → shared.*` and
-   `preserve() → @six7swe/backend.*`), nothing to destroy. Then `railway config apply`.
-3. In the dashboard, check each service's resolved values: none empty, each the value it had.
-   The redeployed services come up healthy, and the worker logs `Job worker started`.
-4. Remove the old per-service copies: the apply already replaced them, so check only that no
-   service still holds a plain value for a variable above other than its source. An empty value
-   in step 3 means a missing shared variable: create it and redeploy.
+1. Record the old values. For each variable in the table, compare the backend's, the worker's
+   and the knowledge service's values; if any differ, stop and find out why. Keep a copy of every
+   old value in a password manager until step 4: the apply overwrites them in place, and Railway
+   cannot give them back.
+2. In Project Settings -> Shared Variables, create `MINIMAX_API_KEY`, `MINIMAX_API_KEY_SECONDARY`,
+   `KNOWLEDGE_SERVICE_KEY` and `OWNER_AUTH_ID` with the recorded values (do not share them to
+   services).
+3. Before applying: confirm that each of the four exists under exactly that name and is
+   non-empty (`MINIMAX_API_KEY_SECONDARY` may be empty only when there is no second key), and
+   that every `→ shared.*` line in `railway config plan` names one you created. The plan must show
+   only `Update variable` entries and nothing to destroy. Do not apply until all of this holds.
+   Then `railway config apply`.
+4. In the dashboard, check each service's resolved values against the recorded ones. The
+   redeployed services come up healthy, and the worker logs `Job worker started`. Then delete the
+   temporary copy of the old values.
