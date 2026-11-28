@@ -89,7 +89,9 @@ policy and the watch paths.
    `AUTH_DEV_BYPASS` set.
 3. Set environment variables on the service. `.railway/railway.ts` lists each secret as
    `preserve()`, which keeps the value set in Railway, so a new variable has to be added there as
-   well or the next apply deletes it:
+   well or the next apply deletes it. The MiniMax keys, `KNOWLEDGE_SERVICE_KEY` and
+   `OWNER_AUTH_ID` are shared variables, not set here
+   ([Shared variables and references](#shared-variables-and-references)):
    - `DATABASE_URL` - PostgreSQL connection string for the backend's **runtime role**, which reads and writes the job hunter's rows and owns no table (see [Database roles](#database-roles))
    - `DATABASE_MIGRATION_URL` - PostgreSQL connection string for the **table owner** (`postgres`), used only by the pre-deploy command. The start command removes it from the server's environment
    - `DATABASE_WORKER_URL` - PostgreSQL connection string for the **scraper worker's role** (`six7swe_worker`), used only by the pre-deploy's `db:secure` to provision it (see [Scraper worker](#6-scraper-worker-and-scheduled-refreshes)). Unset, no worker role is provisioned and a former one is shut out. The start command removes it
@@ -369,13 +371,16 @@ Neither role's grants nor any Railway variable changed: the API's runtime role a
 and updated `refresh_status` rows, and the worker role's read and write on `refresh_status`
 covers the claim (`select ... for update skip locked`, then an update).
 
-Its `DATABASE_URL` is the worker role (`six7swe_worker`): read and write on `jobs`,
-`profile_jobs` and `refresh_status`, read on `profiles` and `users.id`/`users.auth_id`, nothing
-else (`backend/src/db/workerRole.ts`; a table added to the refresh goes there too). Scoring needs
-`MINIMAX_API_KEY*`, `KNOWLEDGE_URL` and `KNOWLEDGE_SERVICE_KEY` (background retrieval), and
-`OWNER_AUTH_ID` (a user id, not a credential) picks the profiles scored against it. In production
-it refuses to start with a forbidden variable (`backend/src/config/worker.ts`: the owner URL,
-`RESEND_*`, `SUPABASE_*`, `KNOWLEDGE_OWNER_KEY`, ...) or a role other than the worker role.
+Its `DATABASE_URL` is the worker role (`six7swe_worker`), a reference to the backend's
+`DATABASE_WORKER_URL`: read and write on `jobs`, `profile_jobs` and `refresh_status`, read on
+`profiles` and `users.id`/`users.auth_id`, nothing else (`backend/src/db/workerRole.ts`; a table
+added to the refresh goes there too). Scoring needs `MINIMAX_API_KEY*`, `KNOWLEDGE_URL` and
+`KNOWLEDGE_SERVICE_KEY` (background retrieval), and `OWNER_AUTH_ID` (a user id, not a
+credential) picks the profiles scored against it. All of them but the literal `KNOWLEDGE_URL` are
+shared variables. In production it refuses to start with a forbidden variable
+(`backend/src/config/worker.ts`: the owner URL, `RESEND_*`, `SUPABASE_*`, `KNOWLEDGE_OWNER_KEY`,
+...) or a role other than the worker role. A reference reaches the worker under the name
+`railway.ts` gives it, so referencing a forbidden variable fails the same check.
 
 Provisioning, in this order (the role has to exist before the worker can connect):
 
@@ -384,17 +389,16 @@ Provisioning, in this order (the role has to exist before the worker can connect
    user `six7swe_worker.<project-ref>` and the new password. Code from before #243 ignores it.
 3. Deploy the backend with the new code. The pre-deploy log shows `The scraper worker connects
    as six7swe_worker`.
-4. Apply `.railway/railway.ts` ([Changing Railway config](#changing-railway-config)). The plan
-   creates `@six7swe/job-worker`, whose first deploy fails (`Invalid worker configuration`) until
-   step 5.
-5. On the worker, set `DATABASE_URL` (the same value as `DATABASE_WORKER_URL`),
-   `MINIMAX_API_KEY`, `MINIMAX_API_KEY_SECONDARY`, `KNOWLEDGE_SERVICE_KEY`, `OWNER_AUTH_ID` (the
-   backend's values) and `JOB_REFRESH_PROFILE_IDS`, then redeploy it. The log shows
-   `Job worker started`.
+4. Check that the shared variables exist, then apply `.railway/railway.ts`
+   ([Changing Railway config](#changing-railway-config)). The plan creates `@six7swe/job-worker`
+   with every variable but `JOB_REFRESH_PROFILE_IDS` already set.
+5. On the worker, set `JOB_REFRESH_PROFILE_IDS` (empty runs only the refreshes users queue), then
+   redeploy it. The log shows `Job worker started`.
 6. Remove any cron that runs `jobs:refresh` on the backend service.
 
-To rotate its password, change `DATABASE_WORKER_URL` and the worker's `DATABASE_URL`, deploy the
-backend, then the worker. Ship a schema change the refresh needs through the backend first.
+To rotate its password, change `DATABASE_WORKER_URL` on the backend (the worker's `DATABASE_URL`
+references it), deploy the backend, whose pre-deploy sets the new password, then redeploy the
+worker. Ship a schema change the refresh needs through the backend first.
 
 `pnpm jobs:refresh -- --profile <id>` queues one by hand for the worker to run (`--wait` follows
 it, and says when no worker picked it up). It launches no Chrome itself.
@@ -607,3 +611,46 @@ After an apply, `railway config plan` should report no changes.
 > export PATH="$(cygpath -u "$(npm root -g)")/@railway/cli/bin:$PATH"
 > railway config plan    # now works
 > ```
+
+### Shared variables and references
+
+A secret several services need is set in one place (#256), and rotated there:
+
+| Variable | Source | Used by |
+|---|---|---|
+| `MINIMAX_API_KEY`, `MINIMAX_API_KEY_SECONDARY` | Shared variable | backend, job-worker, knowledge |
+| `KNOWLEDGE_SERVICE_KEY` | Shared variable | backend, job-worker, knowledge |
+| `OWNER_AUTH_ID` | Shared variable | backend, job-worker, knowledge |
+| `KNOWLEDGE_OWNER_KEY` | backend | knowledge (reference) |
+| `SUPABASE_URL` | backend | knowledge (reference) |
+| `DATABASE_WORKER_URL` | backend | job-worker, as its `DATABASE_URL` (reference) |
+
+`KNOWLEDGE_URL` is one literal in `railway.ts` (`knowledgeUrl`).
+
+- A **shared variable** (`shared.NAME` in `railway.ts`) is created in the dashboard, Project
+  Settings -> Shared Variables: the SDK can reference one but not define it.
+- A **reference** (`backend.env.NAME`) gives the other service only that variable, under the name
+  `railway.ts` gives it, never the source's whole environment.
+- `variables: managed` covers service variables only. A plan lists no shared variables, so an
+  apply neither creates nor deletes one, and it does not check that one exists: a reference to a
+  missing one resolves to an empty value. The worker then refuses to start without
+  `MINIMAX_API_KEY`, the backend and the knowledge service without `KNOWLEDGE_SERVICE_KEY`; other
+  gaps fail the first request that needs the value.
+- The apply turns each service's own value into its reference in place (an update, not a
+  destroy), so no variable is deleted before its reference is written.
+
+To rotate one, change it at its source, then redeploy every service that uses it (the worker
+role URL: see the scraper worker section).
+
+Switching from per-service copies (once):
+
+1. In the dashboard, create the shared variables `MINIMAX_API_KEY`, `MINIMAX_API_KEY_SECONDARY`
+   (if the backend has one), `KNOWLEDGE_SERVICE_KEY` and `OWNER_AUTH_ID`, each with the backend's
+   current value. If another service holds a different value, find out why first.
+2. Run `railway config plan`: only `Update variable` entries (`preserve() → shared.*` and
+   `preserve() → @six7swe/backend.*`), nothing to destroy. Then `railway config apply`.
+3. In the dashboard, check each service's resolved values: none empty, each the value it had.
+   The redeployed services come up healthy, and the worker logs `Job worker started`.
+4. Remove the old per-service copies: the apply already replaced them, so check only that no
+   service still holds a plain value for a variable above other than its source. An empty value
+   in step 3 means a missing shared variable: create it and redeploy.

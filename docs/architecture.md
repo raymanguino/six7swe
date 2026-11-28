@@ -447,9 +447,9 @@ imports:
 |---|---|---|
 | `DATABASE_URL` | backend | PostgreSQL connection string (the job hunter's tables), as a runtime role that owns no table |
 | `DATABASE_MIGRATION_URL` | backend (pre-deploy) | The table owner's connection, for `db:migrate`, `db:secure` and `db:reset` only; falls back to `DATABASE_URL`, and the start command strips it from the server |
-| `DATABASE_WORKER_URL` | backend (pre-deploy) | The scraper worker role's connection; `db:secure` provisions the role from it. The job-worker's `DATABASE_URL` has the same value |
+| `DATABASE_WORKER_URL` | backend (pre-deploy) | The scraper worker role's connection; `db:secure` provisions the role from it. The job-worker's `DATABASE_URL` references it |
 | `JOB_REFRESH_PROFILE_IDS`, `JOB_REFRESH_INTERVAL_HOURS` | job-worker | Profiles refreshed on schedule (comma-separated; empty: none) and how often (default 24) |
-| `MINIMAX_API_KEY` | backend | AI provider key |
+| `MINIMAX_API_KEY` | backend, job-worker, knowledge (Railway shared variable) | AI provider key |
 | `RESEND_API_KEY` | backend | Contact form delivery |
 | `RESEND_FROM_EMAIL` | backend | Sender address for outbound mail |
 | `RESEND_FROM_NAME` | backend | Display name for the sender (optional) |
@@ -459,10 +459,10 @@ imports:
 | `SUPABASE_JWT_SECRET` | backend | Legacy HS256 mode (optional) |
 | `AUTH_DEV_BYPASS` | backend | Dev-only user impersonation |
 | `JOB_REFRESH_STALE_MINUTES` | backend | Minutes without a heartbeat before a refresh is failed as abandoned (default 30, at least 3) |
-| `OWNER_AUTH_ID` | backend, knowledge | Supabase subject that owns the knowledge base |
+| `OWNER_AUTH_ID` | backend, job-worker, knowledge (Railway shared variable) | Supabase subject that owns the knowledge base |
 | `KNOWLEDGE_URL` | backend | Knowledge service base URL, used by retrieval (chat, fitcheck, `/resume`, job hunter) and the owner proxy (private network on Railway); required in production |
-| `KNOWLEDGE_SERVICE_KEY` | backend, knowledge | Service credential for retrieval, `/version`, `/resume.pdf` and example clicks; required in production |
-| `KNOWLEDGE_OWNER_KEY` | backend, knowledge | Owner credential the backend proxy sends to the service |
+| `KNOWLEDGE_SERVICE_KEY` | backend, job-worker, knowledge (Railway shared variable) | Service credential for retrieval, `/version`, `/resume.pdf` and example clicks; required in production |
+| `KNOWLEDGE_OWNER_KEY` | backend (the knowledge service references it) | Owner credential the backend proxy sends to the service |
 | `PUBLIC_MCP_RATE_LIMIT_MAX`, `PUBLIC_MCP_RATE_LIMIT_WINDOW_MS` | backend | Public MCP requests per client per window (default 20 per 600000 ms) |
 | `PUBLIC_MCP_DAILY_SEARCH_CAP`, `PUBLIC_MCP_CLIENT_DAILY_SEARCH_CAP` | backend | Public MCP `search_background` calls per UTC day, all clients and per client (default 500 and 50; per process) |
 | `PUBLIC_MCP_DAILY_RECORD_CAP`, `PUBLIC_MCP_CLIENT_DAILY_RECORD_CAP` | backend | Public MCP searches recorded in the eval set per UTC day, all clients and per client (default 100 and 5; per process) |
