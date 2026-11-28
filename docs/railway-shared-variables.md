@@ -21,8 +21,9 @@ apply as in [Changing Railway config](../DEPLOYMENT.md#changing-railway-config).
 - A **shared variable** (`shared.NAME` in `railway.ts`, stored as `${{shared.NAME}}`) is created
   in the dashboard, Project Settings -> Shared Variables: the SDK can reference one but not define
   it. Railway documents typing that reference as enough, and sharing from the dashboard as
-  creating the same reference ([Railway docs](https://docs.railway.com/guides/variables)), so do not share these from the
-  dashboard: `railway.ts` already declares every service that uses one, and no other service may.
+  creating the same reference ([Railway docs](https://docs.railway.com/guides/variables)), so do
+  not share these from the dashboard: `railway.ts` already declares every service that uses one,
+  and no other service may.
 - A **reference** (`backend.env.NAME`) gives the other service only that variable, under the name
   `railway.ts` gives it, never the source's whole environment.
 - `variables: managed` covers service variables only. A plan lists no shared variables, so an
