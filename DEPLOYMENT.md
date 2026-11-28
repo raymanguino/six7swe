@@ -90,21 +90,22 @@ policy and the watch paths.
 3. Set environment variables on the service. `.railway/railway.ts` lists each secret as
    `preserve()`, which keeps the value set in Railway, so a new variable has to be added there as
    well or the next apply deletes it. The MiniMax keys, `KNOWLEDGE_SERVICE_KEY` and
-   `OWNER_AUTH_ID` are shared variables, not set here
+   `OWNER_AUTH_ID` are shared variables, not set here. `SUPABASE_URL`, `KNOWLEDGE_OWNER_KEY` and
+   `DATABASE_WORKER_URL` are set here only, and the other services reference them
    ([Railway shared variables](docs/railway-shared-variables.md)):
    - `DATABASE_URL` - PostgreSQL connection string for the backend's **runtime role**, which reads and writes the job hunter's rows and owns no table (see [Database roles](#database-roles))
    - `DATABASE_MIGRATION_URL` - PostgreSQL connection string for the **table owner** (`postgres`), used only by the pre-deploy command. The start command removes it from the server's environment
-   - `DATABASE_WORKER_URL` - PostgreSQL connection string for the **scraper worker's role** (`six7swe_worker`), used only by the pre-deploy's `db:secure` to provision it (see [Scraper worker](#6-scraper-worker-and-scheduled-refreshes)). The worker's `DATABASE_URL` references it. Unset, no worker role is provisioned and a former one is shut out. The start command removes it
+   - `DATABASE_WORKER_URL` - PostgreSQL connection string for the **scraper worker's role** (`six7swe_worker`), used only by the pre-deploy's `db:secure` to provision it (see [Scraper worker](#6-scraper-worker-and-scheduled-refreshes)). Unset, no worker role is provisioned and a former one is shut out. The start command removes it
    - `PORT` - Port (Railway sets this automatically)
    - `NODE_ENV` - Set to `production`
-   - `MINIMAX_API_KEY` - MiniMax API key. Shared variable
-   - `MINIMAX_API_KEY_SECONDARY` - Optional MiniMax key used for one retry when the primary request receives HTTP 429. Shared variable
+   - `MINIMAX_API_KEY` - MiniMax API key
+   - `MINIMAX_API_KEY_SECONDARY` - Optional MiniMax key used for one retry when the primary request receives HTTP 429
    - `RESEND_API_KEY` - Resend API key (contact form)
    - `RESEND_FROM_EMAIL` - Sender address for outbound mail. Must be on a domain verified in Resend, e.g. `no-reply@auth.your-domain.dev`
    - `RESEND_FROM_NAME` - Optional display name shown next to the sender address
    - `CONTACT_TO_EMAIL` - Where contact form messages are delivered. Unset, `/contact` answers 503. Listed as `preserve()` in `railway.ts`, so set it in Railway before the apply that adds it
    - `CORS_ORIGINS` - **Required in production.** Comma-separated browser origins allowed to call the API, e.g. `https://ray-manguino.dev,https://six7swe.up.railway.app` (scheme and host, no path). The literal lives in `.railway/railway.ts`, so an apply sets it. Unset or invalid makes the server refuse to start rather than allow every origin. Only `NODE_ENV=development` or `test` allows every origin
-   - `SUPABASE_URL` - Supabase project URL; the JWKS endpoint is derived from it. Required for the job-hunter routes. The knowledge service references it
+   - `SUPABASE_URL` - Supabase project URL; the JWKS endpoint is derived from it. Required for the job-hunter routes
    - `SUPABASE_JWKS_URL` - Optional explicit JWKS endpoint
    - `JOB_REFRESH_STALE_MINUTES` - Optional; how long a refresh may go without a heartbeat before it is considered abandoned (default 30, at least 3)
    - `OWNER_AUTH_ID` - The knowledge base owner's Supabase auth user id. Shared variable. Only this user gets the Knowledge page (`/hunter/knowledge`); everyone else gets 403 on `/knowledge/*`
@@ -371,16 +372,16 @@ read from `refresh_status`, so a restart does not reset it. It runs as exactly o
 and updated `refresh_status` rows, and the worker role's read and write on `refresh_status`
 covers the claim (`select ... for update skip locked`, then an update).
 
-Its `DATABASE_URL` is the worker role (`six7swe_worker`), a reference to the backend's
-`DATABASE_WORKER_URL`: read and write on `jobs`, `profile_jobs` and `refresh_status`, read on
-`profiles` and `users.id`/`users.auth_id`, nothing else (`backend/src/db/workerRole.ts`; a table
-added to the refresh goes there too). Scoring needs `MINIMAX_API_KEY*`, `KNOWLEDGE_URL` and
-`KNOWLEDGE_SERVICE_KEY` (background retrieval), and `OWNER_AUTH_ID` (a user id, not a
-credential) picks the profiles scored against it. All of them but the literal `KNOWLEDGE_URL` are
-shared variables. In production it refuses to start with a forbidden variable
-(`backend/src/config/worker.ts`: the owner URL, `RESEND_*`, `SUPABASE_*`, `KNOWLEDGE_OWNER_KEY`,
-...) or a role other than the worker role. A reference reaches the worker under the name
-`railway.ts` gives it, so referencing a forbidden variable fails the same check.
+Its `DATABASE_URL` is the worker role (`six7swe_worker`): read and write on `jobs`,
+`profile_jobs` and `refresh_status`, read on `profiles` and `users.id`/`users.auth_id`, nothing
+else (`backend/src/db/workerRole.ts`; a table added to the refresh goes there too). Scoring needs
+`MINIMAX_API_KEY*`, `KNOWLEDGE_URL` and `KNOWLEDGE_SERVICE_KEY` (background retrieval), and
+`OWNER_AUTH_ID` (a user id, not a credential) picks the profiles scored against it. In production
+it refuses to start with a forbidden variable (`backend/src/config/worker.ts`: the owner URL,
+`RESEND_*`, `SUPABASE_*`, `KNOWLEDGE_OWNER_KEY`, ...) or a role other than the worker role.
+Its `DATABASE_URL` references the backend's `DATABASE_WORKER_URL`, and the other variables but
+`KNOWLEDGE_URL` are shared variables. A reference reaches the worker under the name `railway.ts`
+gives it, so referencing a forbidden variable fails the same check.
 
 Provisioning, in this order (the role has to exist before the worker can connect):
 
