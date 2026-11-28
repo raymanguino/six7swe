@@ -12,7 +12,7 @@
  * Secrets are never written here: `preserve()` keeps the value already set in Railway.
  * A secret several services use is set once (#256): a shared variable (`shared.*`, created in
  * the dashboard, never here) or a backend variable the others reference (`backend.env.*`). See
- * DEPLOYMENT.md, "Shared variables and references".
+ * docs/railway-shared-variables.md.
  */
 import { defineRailway, github, preserve, project, service } from 'railway/iac';
 

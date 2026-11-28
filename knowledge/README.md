@@ -224,7 +224,7 @@ Code pushes to `main` that touch `knowledge/` (or the root `package.json`, `pnpm
 
 The service validates its whole environment at boot and refuses to start if anything is missing or malformed. The error lists every problem at once, so a failed first deploy tells you exactly what to fix.
 
-**Set these.** In Railway, `KNOWLEDGE_SERVICE_KEY`, `OWNER_AUTH_ID` and the MiniMax keys are project shared variables, and `KNOWLEDGE_OWNER_KEY` and `SUPABASE_URL` are set on the backend; `railway.ts` references them here, so they are not set on this service (`DEPLOYMENT.md`, "Shared variables and references").
+**Set these.** In Railway, `KNOWLEDGE_SERVICE_KEY`, `OWNER_AUTH_ID` and the MiniMax keys are project shared variables, and `KNOWLEDGE_OWNER_KEY` and `SUPABASE_URL` are set on the backend; `railway.ts` references them here, so they are not set on this service (`docs/railway-shared-variables.md`).
 
 | Variable                    | Value                                                                   | Where to get it                                                                                                                                                                                                                                                                                     |
 | --------------------------- | ----------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
