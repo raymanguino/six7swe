@@ -487,3 +487,10 @@ imports:
   no worker running, a queued refresh stays `PENDING` until stale-claim recovery fails it
   after an hour. `pnpm jobs:refresh -- --profile <id>` queues one by hand. The API no longer needs Chrome,
   but it still ships in the backend image the worker shares (see `DEPLOYMENT.md`).
+
+## QA agent
+
+Every pull request is reviewed by an LLM-based QA agent (`.github/workflows/qa-review.yml`,
+`backend/src/domain/qa/`). It is in phase 1, comment-only. Its status, what is left
+before it becomes a blocking gate, and how its findings are judged are in
+[QA agent](./qa-agent.md).
