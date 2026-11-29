@@ -1,7 +1,8 @@
 # System Architecture
 
-Six7SWE contains **two products** that share one backend process, one PostgreSQL
-database and one AI client, but are kept apart by an explicit boundary.
+Six7SWE contains **two products** that share one backend process and one AI
+client, but are kept apart by an explicit boundary. Only the job hunter has
+PostgreSQL tables; the portfolio's background comes from the knowledge service.
 
 - **Portfolio** — the public personal site and its AI assistant. Read-only for
   visitors, no authentication.
@@ -32,12 +33,13 @@ flowchart TB
   subgraph Portfolio["Portfolio product"]
     PRoutes["routes/portfolio.ts"]
     PSvc["services/ai/\nchat, fitcheck, jobMatch"]
-    PService["services/portfolioService.ts"]
+    PContext["data/chatContext.ts\nretrieval"]
   end
 
   subgraph Hunter["Job Hunter product"]
     HRoutes["routes/jobHunt.ts"]
     HService["services/jobHunt/\njobRefreshService"]
+    HWorker["worker.ts\nscraper worker"]
     HFetcher["services/jobFetchers/\nPuppeteer"]
     HDomain["domain/jobHunt/\nscore, refresh, filtering, jobs"]
   end
@@ -51,17 +53,21 @@ flowchart TB
     MiniMax["MiniMax client\nservices/minimaxService.ts"]
   end
 
+  Knowledge["Knowledge service\nretrieval, /version, resume PDF"]
+
   UI --> Fastify
   Chat --> Fastify
   Hunter --> Fastify
   Fastify --> Auth --> Guard --> Routes
   Routes --> Portfolio
   Routes --> Hunter
-  PRoutes --> PSvc --> PService --> Drizzle --> DB
+  PRoutes --> PSvc --> PContext --> Knowledge
   PSvc --> MiniMax
   HService --> HDomain
-  HService --> HFetcher
+  HWorker --> HService
+  HWorker -- "worker only" --> HFetcher
   HService --> PSvc
+  HService --> Knowledge
   HService --> Drizzle --> DB
 ```
 
@@ -72,13 +78,13 @@ by the compiler.
 
 | Boundary | Where |
 |---|---|
-| Database tables | `backend/src/db/schema/portfolio.ts` and `backend/src/db/schema/jobHunt.ts` |
+| Database tables | `backend/src/db/schema/jobHunt.ts` only; the portfolio has none |
 | HTTP surface | `/job-hunt/*` vs the public portfolio paths |
 | Services | `backend/src/services/ai/` (shared) vs `backend/src/services/jobHunt/` and `backend/src/services/jobFetchers/` |
 | Frontend | `/` (public) vs `/hunter/*` (signed in) |
 
-There is no query that joins the two table families, and no service that both
-products call except the AI client.
+The portfolio never touches the database, and no service is shared by both
+products except the AI client and the knowledge-service clients.
 
 ## Authentication & Authorization
 
@@ -128,13 +134,13 @@ user, so a caller cannot reach another user's profile by guessing an id.
 
 | Route | Rendering |
 |---|---|
-| `/` | Portfolio landing page (highlights, projects, skills, job matcher, fit check, contact) |
+| `/` | Portfolio landing page, rendered from static content in `frontend/src/content/` (highlights, projects, skills, job matcher, fit check, contact) |
 | `/work`, `/contacts` | Redirects into anchors on `/` |
 | `/hunter/login` | Sign in |
 | `/hunter/profiles` | Search profile list and creation |
 | `/hunter/profiles/:id` | Refresh controls and scored matches |
 | `/hunter/profiles/:id/edit` | Profile editor |
-| `/hunter/knowledge` | Knowledge base (owner only): upload, documents, text preview, "ask as a visitor" playground |
+| `/hunter/knowledge` | Knowledge base (owner only): upload, risk review, documents, text preview, "ask as a visitor" playground, eval set |
 
 **API communication**
 
@@ -153,12 +159,14 @@ auth context has registered one.
 - Registers the auth plugin, then the service plugins, then the routes.
 - Registers a health check at `/` returning only allowlisted env values.
 - Marks abandoned refreshes as failed on startup, then listens.
+- Never loads puppeteer: it queues refreshes for the scraper worker (#254).
+  `src/__tests__/apiImportGraph.test.ts` walks its import graph to keep it so.
 
 **Route modules**
 
 | Module | Routes |
 |---|---|
-| `routes/portfolio.ts` | `GET /portfolio`, `GET /resume`, `POST /chat`, `POST /fitcheck`, `POST /contact` |
+| `routes/portfolio.ts` | `GET /resume` (the knowledge service primary resume, cached by corpus version), `POST /chat`, `POST /fitcheck`, `POST /contact` (to `CONTACT_TO_EMAIL`), and the public MCP server below (`routes/publicMcp.ts`) |
 | `routes/jobHunt.ts` | `/job-hunt/jobs`, `/job-hunt/profiles` (CRUD), `/job-hunt/profiles/:id/jobs`, `/job-hunt/profiles/:id/jobs/refresh[/:refreshId]`, `/job-hunt/users` |
 | `routes/knowledge.ts` | `GET /knowledge/access`; owner only: `/knowledge/documents` (list, upload, get, text, primary, delete), `POST /knowledge/search` |
 
@@ -166,8 +174,8 @@ auth context has registered one.
 
 | Module | Purpose |
 |---|---|
-| `chat.ts` | Chat assistant, grounded in the portfolio |
-| `fitcheck.ts` | First-person fit assessment |
+| `chat.ts` | Chat assistant, grounded in the chunks retrieved for each question |
+| `fitcheck.ts` | First-person fit assessment, grounded in the chunks retrieved for the job description |
 | `jobMatch.ts` | **The canonical matcher.** Profile-source agnostic. |
 
 Prompts live in `backend/src/services/ai/prompts/`. `minimaxService.ts` is
@@ -175,54 +183,123 @@ transport only: it sends the request, parses the response and applies the
 supplied Zod schema. A malformed model response is an error, never a
 fabricated result.
 
+**Public MCP server** — `POST /mcp/public` (#205; `routes/publicMcp.ts`,
+`services/publicMcp/`). A stateless streamable-HTTP MCP endpoint that anyone's
+MCP client can use, with no key, so a prospective employer's AI can query the
+owner's background directly. It is not the knowledge service's `/mcp`, which
+stays the owner's private server; the knowledge service keeps no public
+domain. Add it to Claude Code with:
+
+```sh
+claude mcp add --transport http six7swe https://<backend-host>/mcp/public
+```
+
+- **Tools**, both `readOnlyHint: true`: `search_background { query, k? }`
+  (`/retrieve` through the backend's retrieval client; `k` defaults to 6, at
+  most 8; returns each chunk's source file, heading, content and similarity)
+  and `get_resume_pdf` (the same cached PDF `/resume` serves, as an embedded
+  `application/pdf` resource; a tool error when there is none or it is over
+  5 MB). Everything uploaded is meant to be public, and the risk scan (#212)
+  holds back anything flagged until the owner approves it.
+- **Requests.** Each request gets a fresh `McpServer` and transport; `GET` and
+  `DELETE` answer 405. Every tool failure is logged and answered with a
+  generic message. The backend calls only the knowledge service's `service`
+  routes, with `KNOWLEDGE_SERVICE_KEY`.
+- **Limits.** Per client (the last `X-Forwarded-For` entry, as for `/chat`),
+  `PUBLIC_MCP_RATE_LIMIT_MAX` requests per `PUBLIC_MCP_RATE_LIMIT_WINDOW_MS`
+  (default 20 per 10 minutes; an MCP handshake is two or three requests);
+  over it, 429 with a JSON-RPC error. And `PUBLIC_MCP_DAILY_SEARCH_CAP`
+  `search_background` calls per UTC day across all clients (default 500, since
+  each costs an embedding), and `PUBLIC_MCP_CLIENT_DAILY_SEARCH_CAP` per client
+  (default 50), so one client cannot spend everyone's day; over either, the tool
+  answers an error until 00:00 UTC. A search whose retrieval fails is given
+  back. The daily caps are counted in the process's memory: the backend runs
+  one replica, so they are global, but a restart resets them, and with more
+  replicas they would apply per replica.
+- **Eval set.** Only some searches are recorded: `PUBLIC_MCP_DAILY_RECORD_CAP`
+  a day across all clients (default 100) and the first
+  `PUBLIC_MCP_CLIENT_DAILY_RECORD_CAP` per client (default 5). The rest are
+  answered but not recorded, so public searches cannot flood the owner's
+  500-candidate pool. A recorded search uses the client's stable session id (an
+  HMAC of the client key with a per-process random salt), so one client asking
+  the same thing twice counts as one session. Chat keeps its
+  per-browser-session counting.
+- **CORS** is unchanged. MCP clients run server-side and send no `Origin`,
+  which CORS does not block; browsers on other origins still get no CORS
+  grant.
+
+**Chat examples** — the widget shows a random 3 or 4 of
+`CHAT_EXAMPLE_QUESTIONS` (`packages/knowledge-types/src/chatExamples.ts`, at
+most 6; the frontend compiles that one dependency-free module from source
+through a Vite alias). The knowledge service seeds each as a pinned active eval
+question. A clicked example is sent to `/chat` with `example: true`; when the
+message is exactly an example, the backend leaves out the session id (so it is
+not recorded as a typed question) and, once the turn has been answered, has
+the knowledge service bump that example's `example_clicks` in the background
+(`POST /eval/example-clicks`, service key); a failed turn counts nothing. The click rides on the chat request it starts, so it is public,
+rate-limited by `/chat`'s limit, accepts only exact example texts, and cannot
+be inflated without spending a chat turn.
+
 ## Data Layer
 
-**Schema** — split by product:
+**Schema** — the job hunter's only:
 
 | File | Tables |
 |---|---|
-| `db/schema/portfolio.ts` | `portfolio_profile` (singleton), `content_sections` |
 | `db/schema/jobHunt.ts` | `users`, `profiles`, `jobs`, `profile_jobs`, `refresh_status` |
 
 Enums: `job_source`, `refresh_update_status`, `refresh_update_status_step`,
 `match_band`.
 
-**Portfolio service & caching** — `backend/src/services/portfolioService.ts`
-reads `portfolio_profile` and `content_sections` through Drizzle and caches the
-result in memory for `PORTFOLIO_CACHE_TTL_MS` (default 10 minutes).
+Migration `0002_drop_portfolio` dropped the former portfolio tables
+(`portfolio_profile`, `content_sections`) when retrieval became the only
+background source (#213).
+
+**Background caches** — every cache of the owner's background is keyed to the
+knowledge corpus version (`/version`), which any upload, delete or primary-resume
+change moves. No cache is busted in process, so every backend replica picks a
+change up on its own, within a stated bound:
+
+| Cache | Key | Staleness bound |
+|---|---|---|
+| Chat and fitcheck retrieval (`services/knowledgeRetrieval.ts`) | `(corpus version, normalized query)` | 30 s: the version is re-read at most that often |
+| `/resume` PDF (`services/resumeDownload.ts`) | corpus version | 30 s, likewise |
+| Job hunter overall background (`services/jobHunt/knowledgeSource.ts`) | corpus version | none: each run reads the version first |
 
 ## Knowledge Service
 
 `knowledge/` is a separate deployable: Fastify, Drizzle and pgvector. It holds
 the owner's professional background (resumes and supporting pdf, md and txt
-files) as embedded chunks. It is replacing both the portfolio tables above and
-the never-wired `PORTFOLIO_DATA_SOURCE=mcp` path. Full details are in
+files) as embedded chunks, and it is the only source of that background: there
+are no portfolio tables and no published profile. Full details are in
 `knowledge/README.md`.
 
-- **Chat retrieval.** With `PORTFOLIO_DATA_SOURCE=knowledge`, the backend's chat
-  context is a compact profile summary (from `portfolio_profile`) plus the top-k
-  chunks the service retrieves for the current question and the last user turn
+- **Chat retrieval.** The backend's chat context is the top-k chunks the service
+  retrieves for the current question and the last user turn
   (`backend/src/data/chatContext.ts`). Retrievals are cached in memory by
   `(corpus_version, normalized question)`
   (`backend/src/services/knowledgeRetrieval.ts`); the version is re-read at most
   every 30 s. Chunks per question default to 6 (`KNOWLEDGE_RETRIEVE_K`); production sets 10
-  (`.railway/railway.ts`). The backend refuses to start if the flag is set without
+  (`.railway/railway.ts`). In production the backend refuses to start without
   `KNOWLEDGE_URL` and `KNOWLEDGE_SERVICE_KEY`. If the service fails, chat
-  answers from the profile summary alone, and for the next 15 s uncached
-  questions skip the service instead of waiting on it again (cached questions
-  are still served). The portfolio page, the resume and fitcheck still read
-  the portfolio tables. `pnpm --filter @six7swe/backend chat:eval` compares the
-  two contexts on the seed eval questions (`backend/src/domain/chatEval/`). Its
-  judge's reference is the stuffed context plus the extracted text of every
-  knowledge document (read with `KNOWLEDGE_OWNER_KEY`); without that key it is
-  the stuffed context only, and the report says so.
+  answers with a note that the background is unavailable, and for the next 15 s
+  uncached questions skip the service instead of waiting on it again (cached
+  questions are still served).
+- **Fitcheck retrieval.** Fitcheck retrieves with the job description as the
+  query (cut to the service's 2000-character limit), through the same cached
+  retriever. When the service is unavailable it answers 503 rather than guess.
+- **Chat eval.** `pnpm --filter @six7swe/backend chat:eval` compares the stuffed
+  context (the extracted text of every ready knowledge document, read with
+  `KNOWLEDGE_OWNER_KEY`) with the retrieved one on the seed eval questions
+  (`backend/src/domain/chatEval/`); the judge's reference is the same corpus.
 - **Shared contract.** The wire contract is the `@six7swe/knowledge-types`
   package (`packages/knowledge-types`), compiled to CommonJS so both the ESM
   service and the CommonJS backend load it. The backend and service builds
   compile it first, and so do their `test` scripts, the backend's `chat:eval`, and the root
   `lint` and `dev` scripts. `pnpm install` does not build it.
 - **Schemas.** The service owns the `knowledge` schema, with `documents`,
-  `chunks` and `corpus_state`, and keeps its own migration ledger in
+  `chunks`, `corpus_state` and the eval set's tables (migration
+  `0008_drop_profiles` dropped the retired `profiles` table), and keeps its own migration ledger in
   `knowledge_migrations`. Its `schemaFilter`, and the backend's `db:reset`
   dropping only `public` and `drizzle`, keep the two products from managing
   each other's tables.
@@ -231,9 +308,10 @@ the never-wired `PORTFOLIO_DATA_SOURCE=mcp` path. Full details are in
   Every change bumps `corpus_version`, which callers use as a cache key and a
   staleness signal.
 - **Access.** Callers authenticate with the `x-knowledge-key` header, using one
-  of two keys: the service key opens only the retrieval routes, and the owner
-  key opens only the owner routes (documents and search). On Railway the
-  service is private-network only. Raw files live in the private
+  of two keys: the service key opens only the service routes (retrieval, the
+  resume PDF and example clicks), and the owner key opens only the owner routes
+  (documents, search and the eval set). On Railway the service is
+  private-network only; the public MCP server is the backend's. Raw files live in the private
   `portfolio-files` Storage bucket.
 - **Owner gate.** The owner's Knowledge page never calls the service. It calls
   the backend's `/knowledge/*` proxy (`backend/src/routes/knowledge.ts`), which
@@ -249,18 +327,22 @@ the never-wired `PORTFOLIO_DATA_SOURCE=mcp` path. Full details are in
 
 ```mermaid
 sequenceDiagram
-  participant C as Client / CLI
+  participant C as Client
+  participant A as API (enqueue)
+  participant W as worker (runQueued)
   participant S as jobRefreshService
   participant F as jobFetchers (Puppeteer)
   participant M as canonical matcher
   participant K as knowledge service
   participant D as PostgreSQL
 
-  C->>S: start(profileId)
-  S->>K: /version, /profile/published
-  S->>D: create refresh_status row (PENDING)
-  S->>D: check for an existing active refresh
-  S-->>C: refreshStatusId (202)
+  C->>A: POST /job-hunt/profiles/:id/jobs/refresh
+  A->>D: check for an existing active refresh
+  A->>D: queue refresh_status row (PENDING, unclaimed)
+  A-->>C: refreshStatusId (202)
+  W->>D: claimNext (for update skip locked)
+  W->>S: runQueued(claimed row), heartbeating
+  S->>K: /version, then the overall background (cached by version)
   S->>F: runJobFetch(keywords, geoId)
   F->>F: scrape search results, then each posting
   F->>S: onJobsFetched(batch)  (awaited)
@@ -273,12 +355,46 @@ sequenceDiagram
   S->>D: bulkInsertProfileJobs(rows)
   F-->>S: done
   S->>D: mark COMPLETED
-  C->>S: GET /job-hunt/profiles/:id/jobs/refresh/:refreshId
+  C->>A: GET /job-hunt/profiles/:id/jobs/refresh/:refreshId
 ```
 
 The fetch callback is **awaited**, so `COMPLETED` is only written once the
 last batch has actually been scored and stored. Any failure marks the refresh
 `FAILED` rather than leaving it `IN_PROGRESS`.
+
+`refresh_status` is also a queue (#253; `services/jobHunt/refreshQueue.ts`). A
+`PENDING` row with no claim is queued; a worker claims the oldest with
+`for update skip locked`, so two replicas never claim the same row.
+
+- **Refreshes run only on the scraper worker** (#254). The API's refresh endpoint
+  only queues (`enqueue`: the profile and geo id checks, then one active refresh per
+  profile, 409 otherwise) and the API never loads puppeteer. The worker's loop
+  (`services/jobHunt/refreshWorker.ts`) asks its scheduler every 5 minutes whether a
+  scheduled refresh is due, and the scheduler queues it like the API does; then the
+  loop claims the oldest queued row and runs it on that row (`runQueued`, which
+  inserts nothing and re-checks the profile). Every refresh, scheduled or
+  user-triggered, comes from the queue, a tick runs at most one and awaits it, and
+  the loop awaits each tick, so a worker process never has two Chromes open. An idle
+  worker polls every 5 seconds. A queued row reads "Queued; waiting for the job worker
+  to start it." until a worker starts it. On SIGTERM the worker claims nothing more,
+  gives the run in progress 20 seconds, then fails it under its own claim, so a deploy
+  frees the profile at once instead of after the stale window.
+- **Rescores stay in the API.** They only score (no Chrome), and a queued row carries
+  no kind, so `rescore` inserts its row already claimed by the API process and runs
+  it there.
+- **`pnpm jobs:refresh` queues too.** It launches no Chrome; the worker runs what it
+  queues, one at a time, and `--wait` reports a row no worker picked up.
+
+Every claimed run
+records its claimant (`claimed_by`) and moves `heartbeat_at` every minute while
+it runs, and every write it makes is fenced by its claim. Stale-claim recovery
+(`reapStaleRefreshes`, at API and worker startup and every 5 minutes) fails
+claims whose heartbeat is older than `JOB_REFRESH_STALE_MINUTES`, so a long
+scoring phase is never reaped, whichever process runs it. Rows left unclaimed for an
+hour (or twice the stale window, if longer) are failed too, with "No job worker started
+this refresh": a run takes a few minutes, about 40 at worst (every posting page and
+every score hitting its timeouts), so an hour covers waiting behind one worst-case run
+(`QUEUED_REFRESH_MAX_MS` in `staleRefreshReaper.ts`).
 
 Jobs are re-scored when their content hash changed, so an edited posting is not
 left with a stale score forever.
@@ -297,17 +413,18 @@ Migration `0001_deep_ultimatum` adds `knowledge_version` and `evidence` and
 **irreversibly drops `profiles.resume`**: pasted resume text is deleted when
 it runs.
 
-For the owner, each job is scored against the knowledge base: the published profile
-summary plus the top-k chunks retrieved with the job description as the query
-(`services/jobHunt/profileContext.ts`). The match row records the corpus
+For the owner, each job is scored against the knowledge base: an overall
+background (one fixed retrieval for "Professional summary, current role and
+core skills", cached by corpus version so it runs once per corpus change) plus
+the top-k chunks retrieved with the job description as the query
+(`services/jobHunt/knowledgeSource.ts`, `services/jobHunt/profileContext.ts`). The match row records the corpus
 version the chunks came from (`profile_jobs.knowledge_version`) and the
 documents they belong to (`evidence`). When the current `corpus_version`
 differs, the match is stale (`isScoreStale` in `domain/jobHunt/filtering.ts`):
 the next refresh rescores it, and `POST /job-hunt/profiles/:id/jobs/rescore`
 rescores every stale match without fetching postings (204 when none is stale).
-A run that could not read the published profile stores no version on its rows,
-so they stay stale. Publishing the profile does not bump `corpus_version`, so
-it does not by itself mark matches stale. Without
+A run that could not read the overall background stores no version on its
+rows, so they stay stale. Without
 `KNOWLEDGE_URL` / `KNOWLEDGE_SERVICE_KEY` jobs are scored on the profile's
 fields alone and nothing is stale.
 
@@ -328,20 +445,27 @@ imports:
 
 | Variable | Scope | Purpose |
 |---|---|---|
-| `DATABASE_URL` | backend | PostgreSQL connection string |
-| `MINIMAX_API_KEY` | backend | AI provider key |
+| `DATABASE_URL` | backend | PostgreSQL connection string (the job hunter's tables), as a runtime role that owns no table |
+| `DATABASE_MIGRATION_URL` | backend (pre-deploy) | The table owner's connection, for `db:migrate`, `db:secure` and `db:reset` only; falls back to `DATABASE_URL`, and the start command strips it from the server |
+| `DATABASE_WORKER_URL` | backend (pre-deploy) | The scraper worker role's connection; `db:secure` provisions the role from it. The job-worker's `DATABASE_URL` references it |
+| `JOB_REFRESH_PROFILE_IDS`, `JOB_REFRESH_INTERVAL_HOURS` | job-worker | Profiles refreshed on schedule (comma-separated; empty: none) and how often (default 24) |
+| `MINIMAX_API_KEY` | backend (job-worker and knowledge reference it) | AI provider key |
 | `RESEND_API_KEY` | backend | Contact form delivery |
 | `RESEND_FROM_EMAIL` | backend | Sender address for outbound mail |
 | `RESEND_FROM_NAME` | backend | Display name for the sender (optional) |
-| `PORTFOLIO_CACHE_TTL_MS` | backend | Portfolio cache TTL (default 600000) |
-| `SUPABASE_URL` | backend | Auth provider; derives the JWKS endpoint |
+| `CONTACT_TO_EMAIL` | backend | Where contact form messages go (the form answers 503 without it) |
+| `SUPABASE_URL` | backend (knowledge references it) | Auth provider; derives the JWKS endpoint |
 | `SUPABASE_JWKS_URL` | backend | Explicit JWKS endpoint (optional) |
 | `SUPABASE_JWT_SECRET` | backend | Legacy HS256 mode (optional) |
 | `AUTH_DEV_BYPASS` | backend | Dev-only user impersonation |
-| `JOB_REFRESH_STALE_MINUTES` | backend | Abandoned refresh threshold (default 30) |
-| `OWNER_AUTH_ID` | backend, knowledge | Supabase subject that owns the knowledge base |
-| `KNOWLEDGE_URL` | backend | Knowledge service base URL, used by chat retrieval and the owner proxy (private network on Railway) |
-| `KNOWLEDGE_OWNER_KEY` | backend, knowledge | Owner credential the backend proxy sends to the service |
+| `JOB_REFRESH_STALE_MINUTES` | backend | Minutes without a heartbeat before a refresh is failed as abandoned (default 30, at least 3) |
+| `OWNER_AUTH_ID` | backend (job-worker and knowledge reference it) | Supabase subject that owns the knowledge base |
+| `KNOWLEDGE_URL` | backend | Knowledge service base URL, used by retrieval (chat, fitcheck, `/resume`, job hunter) and the owner proxy (private network on Railway); required in production |
+| `KNOWLEDGE_SERVICE_KEY` | backend (job-worker and knowledge reference it) | Service credential for retrieval, `/version`, `/resume.pdf` and example clicks; required in production |
+| `KNOWLEDGE_OWNER_KEY` | backend (the knowledge service references it) | Owner credential the backend proxy sends to the service |
+| `PUBLIC_MCP_RATE_LIMIT_MAX`, `PUBLIC_MCP_RATE_LIMIT_WINDOW_MS` | backend | Public MCP requests per client per window (default 20 per 600000 ms) |
+| `PUBLIC_MCP_DAILY_SEARCH_CAP`, `PUBLIC_MCP_CLIENT_DAILY_SEARCH_CAP` | backend | Public MCP `search_background` calls per UTC day, all clients and per client (default 500 and 50; per process) |
+| `PUBLIC_MCP_DAILY_RECORD_CAP`, `PUBLIC_MCP_CLIENT_DAILY_RECORD_CAP` | backend | Public MCP searches recorded in the eval set per UTC day, all clients and per client (default 100 and 5; per process) |
 | `VITE_API_URL` | frontend | Backend base URL |
 | `VITE_SUPABASE_URL` | frontend | Supabase project URL |
 | `VITE_SUPABASE_ANON_KEY` | frontend | Supabase anon key |
@@ -353,9 +477,16 @@ imports:
 - **Production** — build the frontend to `frontend/dist` and serve it from a
   static host or behind a reverse proxy; deploy the backend to Railway with
   `DATABASE_URL` pointing at Supabase's IPv4 connection string.
-- **Refreshes** — schedule `pnpm jobs:refresh -- --profile <id>` as a Railway
-  Cron so a refresh survives a process restart. The HTTP trigger remains
-  available for manual runs.
+- **Refreshes** — the scraper worker (`@six7swe/job-worker`, `backend/src/worker.ts`) runs
+  every refresh: a long-lived process built from the backend image, with only
+  `DATABASE_URL` (the worker role: read and write on `jobs`, `profile_jobs` and
+  `refresh_status`, read on `profiles` and on `users.id`/`users.auth_id`, nothing else),
+  `MINIMAX_API_KEY*`, the knowledge retrieval variables and `OWNER_AUTH_ID`. It runs one
+  refresh at a time from the queue: the ones users trigger through the API, and a scheduled one
+  for a profile in `JOB_REFRESH_PROFILE_IDS` whose last refresh is older than the interval. With
+  no worker running, a queued refresh stays `PENDING` until stale-claim recovery fails it
+  after an hour. `pnpm jobs:refresh -- --profile <id>` queues one by hand. The API no longer needs Chrome,
+  but it still ships in the backend image the worker shares (see `DEPLOYMENT.md`).
 
 ## QA agent
 

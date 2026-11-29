@@ -1,8 +1,7 @@
 import { randomUUID } from 'node:crypto';
-import { and, eq, like, sql } from 'drizzle-orm';
+import { eq, like } from 'drizzle-orm';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { createDrizzleEvalRepository } from '../db/api/drizzleEvalRepository.js';
-import { createDrizzleProfileRepository } from '../db/api/drizzleProfileRepository.js';
 import { createDrizzleRepository } from '../db/api/drizzleRepository.js';
 import type { KnowledgeRepository, NewChunk, NewDocument } from '../db/api/repository.js';
 import { createDb, type DbHandle } from '../db/index.js';
@@ -12,7 +11,6 @@ import {
   EMBEDDING_DIMENSIONS,
   evalQuestions,
   evalRuns,
-  profiles,
 } from '../db/schema.js';
 import { uploadDocument } from '../services/documents.js';
 import { createHashingEmbedder, hashEmbed } from '../services/embedding/hashing.js';
@@ -23,12 +21,10 @@ import {
   makePdf,
   PROJECT_NOTES_TXT,
   RESUME_MD,
-  SAMPLE_PROFILE,
   silentLogger,
   utf8,
 } from './support/fixtures.js';
 import { describeEvalRepositoryContract } from './support/evalRepositoryContract.js';
-import { describeProfileRepositoryContract } from './support/profileRepositoryContract.js';
 import { describeRepositoryContract } from './support/repositoryContract.js';
 
 /**
@@ -81,7 +77,6 @@ afterAll(async () => {
   if (!handle) return;
   await handle.db.delete(documents).where(like(documents.ownerId, `${RUN_PREFIX}%`));
   await handle.db.delete(corpusState).where(like(corpusState.ownerId, `${RUN_PREFIX}%`));
-  await handle.db.delete(profiles).where(like(profiles.ownerId, `${RUN_PREFIX}%`));
   // Sessions and results go with them (on delete cascade).
   await handle.db.delete(evalRuns).where(like(evalRuns.ownerId, `${RUN_PREFIX}%`));
   await handle.db.delete(evalQuestions).where(like(evalQuestions.ownerId, `${RUN_PREFIX}%`));
@@ -90,56 +85,20 @@ afterAll(async () => {
 
 describeRepositoryContract(
   'drizzle (Postgres + pgvector)',
-  () => ({ repo: db().repo, newOwner: freshOwner }),
+  () => ({
+    repo: db().repo,
+    newOwner: freshOwner,
+    async forgetScan(id) {
+      await db()
+        .handle.db.update(documents)
+        .set({ scannedAt: null, riskFindings: null })
+        .where(eq(documents.id, id));
+    },
+  }),
   {
     skip: !url,
   },
 );
-
-describeProfileRepositoryContract(
-  'drizzle (Postgres)',
-  () => ({
-    profiles: createDrizzleProfileRepository(db().handle.db),
-    newOwner: freshOwner,
-    async setDraftUpdatedAt(ownerId, at) {
-      await db()
-        .handle.db.update(profiles)
-        // `version` is set to itself, or the column's `$onUpdate` would bump it.
-        .set({ updatedAt: at, version: sql`${profiles.version}` })
-        .where(and(eq(profiles.ownerId, ownerId), eq(profiles.stage, 'draft')));
-    },
-  }),
-  { skip: !url },
-);
-
-describe.skipIf(!url)('Drizzle profile repository: concurrent publish and save', () => {
-  // The publish locks the draft row, so a save landing meanwhile either waits
-  // and writes a new draft afterwards, or wins and makes the publish stale.
-  // Either way the owner's change is never deleted unseen.
-  it('publishes and keeps the new draft, or refuses as stale', async () => {
-    const repo = createDrizzleProfileRepository(db().handle.db);
-    for (let i = 0; i < 20; i++) {
-      const owner = freshOwner();
-      const reviewed = await repo.saveDraft(owner, SAMPLE_PROFILE, null);
-      const changedData = { ...SAMPLE_PROFILE, title: `Changed ${i}` };
-      const [outcome, saved] = await Promise.all([
-        repo.publishDraft(owner, reviewed.version),
-        repo.saveDraft(owner, changedData, null),
-      ]);
-      const after = await repo.getProfiles(owner);
-
-      expect(after.draft?.data.title).toBe(changedData.title);
-      expect(after.draft?.version).toBe(saved.version);
-      expect(saved.version).toBeGreaterThan(reviewed.version);
-      if (outcome.status === 'published') {
-        expect(after.published?.data.title).toBe(SAMPLE_PROFILE.title);
-      } else {
-        expect(outcome.status).toBe('stale');
-        expect(after.published).toBeNull();
-      }
-    }
-  });
-});
 
 describeEvalRepositoryContract(
   'drizzle (Postgres + pgvector)',
@@ -214,8 +173,8 @@ describe.skipIf(!url)('Drizzle repository (Postgres + pgvector)', () => {
     ]);
     const vec = (t: string) => hashEmbed(t, EMBEDDING_DIMENSIONS);
     await Promise.all([
-      r.completeIngestion(a.document.id, 'a', [chunkOf('alpha', 0, vec('alpha'))]),
-      r.completeIngestion(b.document.id, 'b', [chunkOf('bravo', 0, vec('bravo'))]),
+      r.completeIngestion(a.document.id, 'a', [chunkOf('alpha', 0, vec('alpha'))], []),
+      r.completeIngestion(b.document.id, 'b', [chunkOf('bravo', 0, vec('bravo'))], []),
     ]);
     expect(await r.getVersion(o)).toBe(2);
   });
@@ -277,6 +236,7 @@ describe.skipIf(!url)('Drizzle repository (Postgres + pgvector)', () => {
         Array.from({ length: 6 }, (_, i) =>
           chunkOf(`hidden ${i}`, i, hashEmbed(`needle haystack hidden${i}`, EMBEDDING_DIMENSIONS)),
         ),
+        [],
       );
       await r.markProcessing(hidden.id);
 
@@ -292,6 +252,7 @@ describe.skipIf(!url)('Drizzle repository (Postgres + pgvector)', () => {
             hashEmbed(`needle haystack visible${i} extra${i}`, EMBEDDING_DIMENSIONS),
           ),
         ),
+        [],
       );
 
       const found = await indexedRepo.search(o, query, 3);
@@ -302,20 +263,5 @@ describe.skipIf(!url)('Drizzle repository (Postgres + pgvector)', () => {
     } finally {
       await indexed.close();
     }
-  });
-
-  it('keeps a profile when the resume it was drafted from is deleted', async () => {
-    const { repo: r, handle: h } = db();
-    const profileRepo = createDrizzleProfileRepository(h.db);
-    const o = freshOwner();
-    const { document } = await r.createDocument(newDoc(o, 'resume.txt'));
-    await profileRepo.saveDraft(o, SAMPLE_PROFILE, document.id);
-    expect((await profileRepo.getProfiles(o)).draft?.sourceDocumentId).toBe(document.id);
-
-    await r.deleteDocument(o, document.id);
-    expect((await profileRepo.getProfiles(o)).draft).toMatchObject({
-      sourceDocumentId: null,
-      data: SAMPLE_PROFILE,
-    });
   });
 });

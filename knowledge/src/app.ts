@@ -5,13 +5,12 @@ import { SERVICE_KEY_HEADER, type ErrorResponse } from './contract.js';
 import serviceAuth, { type Authenticators } from './plugins/serviceAuth.js';
 import { registerRoutes } from './routes/index.js';
 import type { EvalRepository } from './db/api/evalRepository.js';
-import type { ProfileRepository } from './db/api/profileRepository.js';
 import type { EvalAnswerer } from './services/evalSet/answerer.js';
 import { createEvalSet, type EvalSet, type EvalSettings } from './services/evalSet/evalSet.js';
 import { createEvalRunner, type EvalRunner } from './services/evalSet/runner.js';
 import type { KnowledgeDeps } from './services/deps.js';
-import type { ProfileDrafter } from './services/profile/drafter.js';
-import { createProfileDrafting, type ProfileDrafting } from './services/profile/profiles.js';
+import { createRiskBackfill, type RiskBackfill } from './services/risk/backfill.js';
+import type { RiskScanner } from './services/risk/scanner.js';
 import {
   createIngestionQueue,
   type IngestionQueue,
@@ -22,19 +21,17 @@ declare module 'fastify' {
   interface FastifyInstance {
     /** The serial ingestion queue; the entry point re-queues work on boot and drains it on shutdown. */
     ingestionQueue: IngestionQueue;
-    /** The profile drafting queue; the entry point stops it on shutdown. */
-    profileDrafting: ProfileDrafting;
     /** The eval set's question recorder (#85); the entry point stops it on shutdown. */
     evalSet: EvalSet;
     /** The eval run queue (#85); the entry point stops it on shutdown. */
     evalRunner: EvalRunner;
+    /** The one-time risk scan of documents ready before the scan existed (#212). */
+    riskBackfill: RiskBackfill;
   }
 }
 
 export interface BuildAppOptions {
   deps: KnowledgeDeps;
-  /** The structured profile (#86): its storage, and the model that drafts it (null: off). */
-  profile: { repo: ProfileRepository; drafter: ProfileDrafter | null };
   /**
    * The evolving chat eval set (#85): its storage, the model that answers
    * each question in a run (null: retrieval only) and threshold overrides.
@@ -57,6 +54,13 @@ export interface BuildAppOptions {
   mcpMaxPdfBytes?: number;
   logger?: FastifyServerOptions['logger'];
   chunkOptions?: PipelineDeps['chunkOptions'];
+  /**
+   * The risk scan's model pass (#212). Null or unset: the deterministic
+   * checks only; every ingest is still scanned before it can be ready.
+   */
+  riskScanner?: RiskScanner | null;
+  /** Overrides the risk scan's deadline, for tests. */
+  riskScanDeadlineMs?: number;
   /** Per-access-mode overrides; see plugins/serviceAuth.ts. */
   authenticators?: Partial<Authenticators>;
 }
@@ -88,14 +92,6 @@ export async function buildApp(options: BuildAppOptions): Promise<FastifyInstanc
   });
 
   const { deps } = options;
-  const drafting = createProfileDrafting({
-    repo: deps.repo,
-    profiles: options.profile.repo,
-    drafter: options.profile.drafter,
-    log: app.log,
-  });
-  app.decorate('profileDrafting', drafting);
-
   const evalSet = createEvalSet({
     repo: options.evaluation.repo,
     embedder: deps.embedder,
@@ -116,12 +112,22 @@ export async function buildApp(options: BuildAppOptions): Promise<FastifyInstanc
     {
       ...deps,
       chunkOptions: options.chunkOptions,
-      onResumeIngested: (doc) => drafting.resumeIngested(doc),
+      riskScanner: options.riskScanner ?? null,
+      riskScanDeadlineMs: options.riskScanDeadlineMs,
       onCorpusChanged: (ownerId) => evalRunner.corpusChanged(ownerId),
     },
     app.log,
   );
   app.decorate('ingestionQueue', queue);
+  app.decorate(
+    'riskBackfill',
+    createRiskBackfill({
+      repo: deps.repo,
+      scanner: options.riskScanner ?? null,
+      log: app.log,
+      deadlineMs: options.riskScanDeadlineMs,
+    }),
+  );
 
   app.setErrorHandler((error: unknown, req, reply) => {
     if (error instanceof ZodError) {
@@ -155,8 +161,6 @@ export async function buildApp(options: BuildAppOptions): Promise<FastifyInstanc
   registerRoutes(app, {
     ...deps,
     queue,
-    profiles: options.profile.repo,
-    drafting,
     evalRepo: options.evaluation.repo,
     evalSet,
     evalRunner,

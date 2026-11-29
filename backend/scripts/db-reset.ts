@@ -1,15 +1,15 @@
 /**
  * Rebuilds the database from scratch.
  *
- * Drops everything in the `public` schema, then replays the migration
- * history from the start. The Supabase-managed schemas (auth, storage,
+ * Connects as the table owner (`DATABASE_MIGRATION_URL`, or `DATABASE_URL`
+ * when that is unset), drops everything in the `public` schema, then replays
+ * the migration history from the start. The Supabase-managed schemas (auth, storage,
  * graphql_public) are left alone, so Supabase Auth users survive a reset.
  * So are the knowledge service's `knowledge` and `knowledge_migrations`
  * schemas: that service owns them and applies its own migrations.
  *
- * The database is left empty unless `--seed` is passed. The portfolio is
- * never seeded here: its data lives in gitignored files, so it is applied
- * separately with `pnpm run db:seed-portfolio`.
+ * The database is left empty unless `--seed` is passed. It holds only the
+ * job hunter's tables; the owner's background lives in the knowledge service.
  *
  * Usage:
  *   pnpm run db:reset                    # local database, empty
@@ -20,8 +20,9 @@
 
 import readline from 'node:readline/promises';
 import postgres from 'postgres';
-import { applyDatabaseSecurity } from '../src/db/security';
+import { quoteIdentifier } from '../src/db/identifier';
 import { assumesYes, resolveDatabaseTarget, runMigrations, sslOptions, wantsSeed } from './db-env';
+import { describeAppRole, lockDownDatabase } from './db-lockdown';
 
 /**
  * Drops every table and enum in the `public` schema.
@@ -49,12 +50,12 @@ async function dropPublicSchema(sql: postgres.Sql): Promise<string[]> {
   const dropped: string[] = [];
 
   for (const { tablename } of tables) {
-    await sql.unsafe(`drop table if exists public."${tablename}" cascade`);
+    await sql.unsafe(`drop table if exists public.${quoteIdentifier(tablename)} cascade`);
     dropped.push(tablename);
   }
 
   for (const { typname } of enums) {
-    await sql.unsafe(`drop type if exists public."${typname}" cascade`);
+    await sql.unsafe(`drop type if exists public.${quoteIdentifier(typname)} cascade`);
     dropped.push(typname);
   }
 
@@ -64,20 +65,14 @@ async function dropPublicSchema(sql: postgres.Sql): Promise<string[]> {
 /**
  * Applies the access rules the Drizzle schema cannot express.
  *
- * The schema is the source of truth for the tables, but row level security
- * and the role grants live outside it, so they have to be applied after
- * every migration. See src/db/security.ts.
+ * The schema is the source of truth for the tables, but row level security,
+ * the role grants and the runtime role live outside it, so they have to be
+ * applied after every migration. See src/db/security.ts and src/db/appRole.ts.
  */
 async function lockDownSchema(): Promise<void> {
-  const target = resolveDatabaseTarget();
-  const sql = postgres(target.databaseUrl, { ...sslOptions(target.remote), max: 1 });
-
-  try {
-    const result = await applyDatabaseSecurity(sql);
-    process.stdout.write(`Locked down ${result.tables.length} table(s) with row level security.\n`);
-  } finally {
-    await sql.end();
-  }
+  const result = await lockDownDatabase(resolveDatabaseTarget());
+  process.stdout.write(`Locked down ${result.tables.length} table(s) with row level security.\n`);
+  process.stdout.write(describeAppRole(result));
 }
 
 /**
@@ -148,18 +143,14 @@ async function main(): Promise<void> {
 
   if (wantsSeed) {
     // Imported after the schema is in place: the seed creates the Drizzle
-    // client, which binds to DATABASE_URL when it is first loaded.
+    // client, which binds to DATABASE_URL when it is first loaded. That is the
+    // runtime role when one is set, which the lockdown has just granted.
     const { seedJobHuntData } = await import('./seed-job-hunt');
     const seeded = await seedJobHuntData();
     process.stdout.write(`Seeded ${seeded.users} user(s) and ${seeded.profiles} profile(s).\n`);
   } else {
     process.stdout.write('No seed data inserted; the database is empty.\n');
   }
-
-  process.stdout.write(
-    '\nDone. The portfolio profile and content sections are not seeded by this ' +
-      'script: run `pnpm run db:seed-portfolio` for those.\n',
-  );
 }
 
 main()

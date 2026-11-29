@@ -1,22 +1,28 @@
 import 'dotenv/config';
 
-import fastifyRequestContext, { requestContext } from '@fastify/request-context';
+import fastifyRequestContext from '@fastify/request-context';
 import fastifyCors from '@fastify/cors';
 import fastifyStatic from '@fastify/static';
 import { FastifyReply, FastifyRequest } from 'fastify';
 import { UnauthenticatedUser } from './constants';
-import { getCorsOrigin } from './config/cors';
+import { CORS_METHODS, getCorsOrigin } from './config/cors';
 import { getSafeEnv } from './config/env';
+import { dropMigrationUrl, MIGRATION_URL_WARNING } from './config/migrationUrl';
 import { assertKnowledgeRetrievalConfigured } from './config/knowledgeRetrieval';
 import * as plugins from './plugins';
 import authPlugin from './plugins/auth';
 import routes from './routes';
-import { PUBLIC_ROUTE } from './routes/access';
-import { reapStaleRefreshes } from './services/jobHunt/standalone';
-import { setPortfolioLogger } from './services/portfolioService';
+import { PUBLIC_ROUTE, requireAuthenticatedUser } from './routes/access';
+import { assertServerRoleIsSafe } from './services/databaseRole';
+import { startStaleRefreshReaper } from './services/jobHunt/staleRefreshReaper';
 import { setRetrievalLogger } from './services/knowledgeRetrieval';
 import Fastify from 'fastify';
 import path from 'path';
+
+// The table owner's connection is for the migration scripts only. The start command's `env -u`
+// keeps it out of this process; this drop (after the hoisted imports) is a backstop, so later
+// code cannot read it.
+const startedWithMigrationUrl = dropMigrationUrl();
 
 const fastify = Fastify({
   logger: {
@@ -44,6 +50,7 @@ declare module '@fastify/request-context' {
 // assertions. Every origin in development and test; CORS_ORIGINS otherwise.
 fastify.register(fastifyCors, () => ({
   origin: getCorsOrigin(),
+  methods: CORS_METHODS,
   credentials: true,
 }));
 
@@ -74,20 +81,10 @@ for (const plugin of Object.values(plugins)) {
   fastify.register(plugin.default);
 }
 
-// Register service authentication preHandler
-// Routes are private by default and opt out via the `public` route config
-// (see src/routes/access.ts). Reading the flag from the registered route means
-// adding an endpoint can never accidentally expose it.
-fastify.addHook('preHandler', async (req: FastifyRequest, reply: FastifyReply) => {
-  const { public: isPublic } = req.routeOptions.config;
-  if (isPublic === true) return;
-
-  const user = requestContext.get('user');
-  if (!user || user === UnauthenticatedUser) {
-    reply.code(401);
-    return reply.send({ error: 'Unauthorized' });
-  }
-});
+// Register the route guard. Routes are private by default and opt out via the
+// `public` route config (see src/routes/access.ts); unmatched URLs are left to
+// the 404 handler.
+fastify.addHook('preHandler', requireAuthenticatedUser);
 
 // Register routes
 fastify.register(routes);
@@ -103,19 +100,21 @@ const start = async () => {
     const port = parseInt(process.env.PORT || '3000');
     const host = process.env.HOST || '0.0.0.0';
 
+    if (process.env.NODE_ENV === 'production') {
+      if (startedWithMigrationUrl) fastify.log.warn(MIGRATION_URL_WARNING);
+      // Refuse to serve with the table owner's rights (DEPLOYMENT.md, "Database roles").
+      await assertServerRoleIsSafe();
+    }
+
     // Validate CORS first so a bad config fails before anything touches the database. The plugin
     // options above evaluate the same function again when it loads.
     getCorsOrigin();
     assertKnowledgeRetrievalConfigured();
-    setPortfolioLogger(fastify.log.child({ module: 'portfolio' }));
     setRetrievalLogger(fastify.log.child({ module: 'knowledge' }));
 
-    // Refreshes abandoned by a previous process would otherwise stay
-    // IN_PROGRESS forever, since there is no queue to recover them.
-    const reaped = await reapStaleRefreshes();
-    if (reaped > 0) {
-      fastify.log.warn({ reaped }, 'Marked stale job refreshes as failed');
-    }
+    // Refreshes abandoned by a crashed process (no heartbeat for
+    // JOB_REFRESH_STALE_MINUTES) would otherwise stay active forever.
+    await startStaleRefreshReaper(fastify.log);
 
     await fastify.listen({ port, host });
     fastify.log.info(`Server listening on port ${port}`);

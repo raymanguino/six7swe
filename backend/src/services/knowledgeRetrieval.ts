@@ -1,4 +1,5 @@
 import {
+  MAX_RETRIEVE_QUERY_CHARS,
   RetrieveResponseSchema,
   VersionResponseSchema,
   type RetrieveResponse,
@@ -16,8 +17,8 @@ import {
 } from '../config/knowledgeRetrieval';
 
 /**
- * Chat-side retrieval from the knowledge service: an HTTP client for
- * `/version` and `/retrieve`, and a cache keyed by
+ * Retrieval from the knowledge service, for chat and fitcheck: an HTTP client
+ * for `/version` and `/retrieve`, and a cache keyed by
  * `(corpus_version, normalized question)`.
  *
  * The corpus version is part of the key, so an upload or delete in the
@@ -52,7 +53,12 @@ const retrievalError: KnowledgeErrorFactory = (message, options) =>
  * question alone: that is what the service stores.
  */
 export interface RecordQuestion {
-  /** The browser's random per-session id. */
+  /**
+   * The browser's random per-session id for chat. For the public MCP endpoint
+   * (#205), the client's stable id (an HMAC of its client key with a
+   * per-process secret), so one client asking the same thing twice is one
+   * session; a restart gives every client a new id.
+   */
   sessionId: string;
 }
 
@@ -99,6 +105,11 @@ export function createHttpRetrievalClient(
       );
     },
   };
+}
+
+/** Long texts (a job posting) are cut to the service's query limit; the opening says what it is. */
+export function toRetrieveQuery(text: string): string {
+  return text.trim().slice(0, MAX_RETRIEVE_QUERY_CHARS);
 }
 
 /**
@@ -291,10 +302,26 @@ export function createCachedRetriever(
   };
 }
 
+let defaultClient: RetrievalClient | null | undefined;
+
+/**
+ * The process-wide uncached client built from the environment, or null when
+ * `KNOWLEDGE_URL` / `KNOWLEDGE_SERVICE_KEY` are not set. For callers that need
+ * their own `k` or no cache: `/resume`'s version reads and the public MCP
+ * endpoint's searches.
+ */
+export function getDefaultRetrievalClient(): RetrievalClient | null {
+  if (defaultClient === undefined) {
+    const config = getKnowledgeRetrievalConfig();
+    defaultClient = config ? createHttpRetrievalClient(config) : null;
+  }
+  return defaultClient;
+}
+
 let defaultRetriever: CachedRetriever | null | undefined;
 let retrievalLogger: RetrievalLogger | undefined;
 
-/** The server hands over its logger at startup, like `setPortfolioLogger`. */
+/** The server hands over its logger at startup; until then failures are not logged. */
 export function setRetrievalLogger(logger: RetrievalLogger): void {
   retrievalLogger = logger;
 }
@@ -322,4 +349,5 @@ export function getDefaultRetriever(): CachedRetriever | null {
 /** For tests: forget the retriever so the next call reads the environment again. */
 export function resetDefaultRetriever(): void {
   defaultRetriever = undefined;
+  defaultClient = undefined;
 }

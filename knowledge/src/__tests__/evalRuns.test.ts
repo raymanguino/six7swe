@@ -28,7 +28,6 @@ import {
 import { ModelError } from '../services/llm/minimax.js';
 import { createMemoryFileStore, multipartFile, silentLogger, utf8 } from './support/fixtures.js';
 import { createMemoryEvalRepository } from './support/memoryEvalRepository.js';
-import { createMemoryProfileRepository } from './support/memoryProfileRepository.js';
 import { createMemoryRepository } from './support/memoryRepository.js';
 import { axis, createStubEmbedder } from './support/stubEmbedder.js';
 
@@ -57,6 +56,7 @@ async function addDocument(repo: KnowledgeRepository, name: string, axes: number
       tokenCount: 3,
       embedding: axis(a, DIMS),
     })),
+    [],
   );
   return document;
 }
@@ -68,7 +68,8 @@ function runnerSetup(
   const repo = createMemoryRepository();
   const evalRepo = createMemoryEvalRepository();
   const embedder = createStubEmbedder(CANNED_VECTORS, DIMS);
-  const evalSet = createEvalSet({ repo: evalRepo, embedder, log: silentLogger });
+  // Canned questions only, so every active question is one this file's corpus is built around.
+  const evalSet = createEvalSet({ repo: evalRepo, embedder, log: silentLogger, examples: [] });
   const runner = createEvalRunner({
     evalRepo,
     repo,
@@ -362,7 +363,6 @@ describe('eval set over HTTP', () => {
         files: createMemoryFileStore(),
         embedder: createStubEmbedder(CANNED_VECTORS, 256),
       },
-      profile: { repo: createMemoryProfileRepository(), drafter: null },
       evaluation: { repo: createMemoryEvalRepository(), answerer: createStubEvalAnswerer() },
       serviceKey: KEY,
       ownerKey: OWNER_KEY,

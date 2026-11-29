@@ -14,10 +14,13 @@ The knowledge service's setup, variables and first-deploy checklist are in
 `knowledge/README.md`, "Deploy".
 
 The backend uses a Dockerfile because the job scraper launches Chrome, which needs system
-libraries at runtime (see [Chrome for the job scraper](#chrome-for-the-job-scraper)). The frontend
-is a static SPA: Railpack builds it and serves `frontend/dist` with Caddy.
+libraries at runtime (see [Chrome for the job scraper](#chrome-for-the-job-scraper)). Only the
+scraper worker launches it (#254): the API never loads puppeteer, but it runs the same image, so
+the image still carries Chrome. A slimmer API image would need its own Dockerfile target or
+service build. The frontend is a static SPA: Railpack builds it and serves `frontend/dist` with
+Caddy.
 
-Before deploying, complete the local setup steps in `SETUP.md` (install dependencies, configure environment variables, and seed your portfolio/resume data).
+Before deploying, complete the local setup steps in `SETUP.md` (install dependencies and configure environment variables). The owner's background (resume and supporting documents) is uploaded on the Knowledge page once the knowledge service is deployed.
 
 ## Node Version
 
@@ -71,19 +74,26 @@ policy and the watch paths.
    the build fail.
 2. Railway runs a Dockerfile service's start command in exec form, without a shell, so a
    command with `cd` or `&&` does not work there. The image's working directory is
-   `/app/backend`, so commands need no `cd`: the start command is `pnpm start`, and the
+   `/app/backend`, so commands need no `cd`: the start command is
+   `env -u DATABASE_MIGRATION_URL -u DATABASE_WORKER_URL pnpm start`, and the
    pre-deploy command is `pnpm db:deploy`, a package script (pnpm runs scripts in a shell).
    Write any new command for this service, such as a cron command, the same way. Running from
    `backend/` still uses the root `packageManager` (`backend/package.json` has none, so corepack
-   walks up to `/app/package.json`), so build and runtime use the same pnpm version. The runtime
+   walks up to `/app/package.json`), so build and runtime use the same pnpm version.
+   The start command is prefixed with `env -u DATABASE_MIGRATION_URL`, so the server never holds
+   the table owner's connection (see [Database roles](#database-roles)); `env` replaces itself
+   with pnpm, so no process keeps the variable. The runtime
    stage prefetches its own copy into `COREPACK_HOME` at build time, and fails the build if the
    version it resolves differs from the root pin.
    The image sets `NODE_ENV=production`, which arms the guard that refuses to start with
    `AUTH_DEV_BYPASS` set.
 3. Set environment variables on the service. `.railway/railway.ts` lists each secret as
    `preserve()`, which keeps the value set in Railway, so a new variable has to be added there as
-   well or the next apply deletes it:
-   - `DATABASE_URL` - PostgreSQL connection string
+   well or the next apply deletes it. A secret other services use is set only here, and they
+   reference it ([Variable sources and references](#variable-sources-and-references)):
+   - `DATABASE_URL` - PostgreSQL connection string for the backend's **runtime role**, which reads and writes the job hunter's rows and owns no table (see [Database roles](#database-roles))
+   - `DATABASE_MIGRATION_URL` - PostgreSQL connection string for the **table owner** (`postgres`), used only by the pre-deploy command. The start command removes it from the server's environment
+   - `DATABASE_WORKER_URL` - PostgreSQL connection string for the **scraper worker's role** (`six7swe_worker`), used only by the pre-deploy's `db:secure` to provision it (see [Scraper worker](#6-scraper-worker-and-scheduled-refreshes)). Unset, no worker role is provisioned and a former one is shut out. The start command removes it
    - `PORT` - Port (Railway sets this automatically)
    - `NODE_ENV` - Set to `production`
    - `MINIMAX_API_KEY` - MiniMax API key
@@ -91,13 +101,15 @@ policy and the watch paths.
    - `RESEND_API_KEY` - Resend API key (contact form)
    - `RESEND_FROM_EMAIL` - Sender address for outbound mail. Must be on a domain verified in Resend, e.g. `no-reply@auth.your-domain.dev`
    - `RESEND_FROM_NAME` - Optional display name shown next to the sender address
+   - `CONTACT_TO_EMAIL` - Where contact form messages are delivered. Unset, `/contact` answers 503. Listed as `preserve()` in `railway.ts`, so set it in Railway before the apply that adds it
    - `CORS_ORIGINS` - **Required in production.** Comma-separated browser origins allowed to call the API, e.g. `https://ray-manguino.dev,https://six7swe.up.railway.app` (scheme and host, no path). The literal lives in `.railway/railway.ts`, so an apply sets it. Unset or invalid makes the server refuse to start rather than allow every origin. Only `NODE_ENV=development` or `test` allows every origin
    - `SUPABASE_URL` - Supabase project URL; the JWKS endpoint is derived from it. Required for the job-hunter routes
    - `SUPABASE_JWKS_URL` - Optional explicit JWKS endpoint
-   - `JOB_REFRESH_STALE_MINUTES` - Optional; how long a refresh may run before it is considered abandoned (default 30)
-   - `OWNER_AUTH_ID` - The knowledge base owner's Supabase auth user id; the same value as on the knowledge service. Only this user gets the Knowledge page (`/hunter/knowledge`); everyone else gets 403 on `/knowledge/*`
-   - `KNOWLEDGE_URL` - Written in `railway.ts` as `http://six7sweknowledge.railway.internal:3100`, the knowledge service's private address
-   - `KNOWLEDGE_OWNER_KEY` - The knowledge service's `KNOWLEDGE_OWNER_KEY` (same value). The backend sends it to the service only after checking the caller is the owner
+   - `JOB_REFRESH_STALE_MINUTES` - Optional; how long a refresh may go without a heartbeat before it is considered abandoned (default 30, at least 3)
+   - `OWNER_AUTH_ID` - The knowledge base owner's Supabase auth user id; the only copy (job-worker and knowledge reference it). Only this user gets the Knowledge page (`/hunter/knowledge`); everyone else gets 403 on `/knowledge/*`
+   - `KNOWLEDGE_URL` - Written in `railway.ts` as `http://six7sweknowledge.railway.internal:3100`, the knowledge service's private address. **Required in production** with `KNOWLEDGE_SERVICE_KEY`: chat, the fit check, `/resume` and the job hunter all retrieve from the knowledge service, and the server refuses to start without them
+   - `KNOWLEDGE_SERVICE_KEY` - The only copy (job-worker and knowledge reference it); opens retrieval, `/version` and `/resume.pdf`
+   - `KNOWLEDGE_OWNER_KEY` - The only copy (knowledge references it). The backend sends it to the service only after checking the caller is the owner
 
 > `AUTH_DEV_BYPASS` must **not** be set in production. The server refuses to
 > start with it enabled when `NODE_ENV=production`.
@@ -110,6 +122,77 @@ policy and the watch paths.
 > Set production values in the Railway dashboard, not in a committed file. `backend/.env` and `backend/.env.*` are gitignored and never deployed.
 
 > **IPv4 only:** Railway does not support outbound IPv6. Use Supabase's IPv4 connection string for `DATABASE_URL`. See [Railway Outbound Networking](https://docs.railway.com/networking/outbound-networking).
+
+#### Database roles
+
+The API no longer launches the `--no-sandbox` scraper Chrome (#254; the worker does, with its own
+role), but a compromised server process could still read its environment, so `DATABASE_URL`
+connects as a runtime role that reads and writes rows but owns nothing (no DDL, no
+`TRUNCATE`, no turning RLS off). The owner (`postgres`) connects only through
+`DATABASE_MIGRATION_URL`, for `db:migrate`, `db:secure` and `db:reset`. The fallback to
+`DATABASE_URL` is local only: with `--remote` or `NODE_ENV=production` the scripts fail without
+`DATABASE_MIGRATION_URL` or when both URLs name the same role, and the server refuses to start if
+its role fails the checks described below (superuser, RLS bypass, membership of `postgres`,
+owning an object in `public`). Chrome
+itself gets only `PATH`, `HOME`, locale, temp and font variables
+(`services/jobFetchers/browser.ts`).
+
+`db:secure` provisions the role from `DATABASE_URL` (user `six7swe_app.<project-ref>` on the
+pooler means role `six7swe_app`) in two transactions. The first creates the role if missing, sets
+the URL's password (as a SCRAM verifier) and checks the role, rolling back on failure. The check
+rejects reserved names (`pg_*`, `supabase_*`, `anon`, ...), passwords under 32 characters and a
+role that is a superuser, bypasses RLS, can create roles or databases or replicate, is a member of
+any role, owns any object in `public`, or can create there. The second grants row access, one RLS
+policy per table and default privileges for later tables. The first is already committed when the
+second runs, so a failed grant step can leave the password change applied: fix the cause, redeploy.
+
+Provisioning on Railway. The old code cannot connect as a role that does not exist yet, so
+`DATABASE_URL` changes only with the deploy of the new code:
+
+1. Generate the password: `openssl rand -hex 32` (URL-safe). The URL is the only copy. Set it in
+   the Railway dashboard, not `railway variables --set`; never paste it into chat, tickets or
+   assistant sessions.
+2. Add `DATABASE_MIGRATION_URL`, set to the current owner URL (user `postgres.<project-ref>`). The
+   code from before #242 ignores it. Do not reset the owner password yet.
+3. Apply `.railway/railway.ts` ([Changing Railway config](#changing-railway-config)).
+   `preserve()` shows no change for an existing variable; only the start command does. An apply
+   or auto-deploy can build the new code before step 4: pre-deploy then fails with
+   `DATABASE_URL must name a runtime role other than DATABASE_MIGRATION_URL`, which is harmless
+   because the old deployment keeps serving.
+4. Change `DATABASE_URL` and deploy the new code together. The **user** changes from the owner to
+   `six7swe_app.<project-ref>`, not only the password:
+
+   ```text
+   before: postgresql://postgres.<project-ref>:<owner-password>@aws-0-<region>.pooler.supabase.com:5432/postgres
+   after:  postgresql://six7swe_app.<project-ref>:<new-password>@aws-0-<region>.pooler.supabase.com:5432/postgres
+   ```
+
+   If this deploy fails, restore the previous owner `DATABASE_URL`; a later restart of the old
+   image would otherwise pick up a role that may not exist.
+5. The pre-deploy log shows the `db:secure` line `The backend connects as six7swe_app: it reads
+   and writes the rows and owns no table.` The line `The backend connects as the table owner
+   (postgres). ...` means the change did not take effect.
+6. Once the deploy is healthy, reset the `postgres` owner password in Supabase (Project ->
+   Settings -> Database); the old one was exposed via the old `DATABASE_URL`. Update
+   `DATABASE_MIGRATION_URL` in Railway and `backend/.env.remote`, and confirm the next pre-deploy
+   still succeeds.
+
+To rotate the runtime password, repeat step 1 and deploy with the new `DATABASE_URL` (same user).
+The pre-deploy commits `ALTER ROLE ... PASSWORD` before the new container starts, so until it is
+healthy the old deployment cannot open connections: roll out at a quiet time. If the deploy
+fails after pre-deploy, redeploy, or restore the old `DATABASE_URL` and redeploy. After a suspected
+leak, end the sessions open under the old password, then check that the old password is rejected:
+
+```sql
+select pg_terminate_backend(pid) from pg_stat_activity where usename like 'six7swe_app%';
+```
+
+The first production rollout confirmed that the Supabase pooler accepts `<role>.<project-ref>` and
+that the hosted `postgres` role can create roles.
+
+A one-off command on the backend service should be prefixed with
+`env -u DATABASE_MIGRATION_URL -u DATABASE_WORKER_URL` like the start command, unless it is a
+migration script. Scheduled refreshes run on the scraper worker, not as a cron on this service.
 
 ### 2. Frontend Service
 
@@ -194,12 +277,12 @@ pnpm run db:reset -- --remote --seed   # hosted database, with dev data
 pnpm run db:reset -- --seed             # local database, with dev data
 ```
 
-The portfolio is never seeded by the reset: its data lives in gitignored files, so apply it
-separately with `pnpm run db:seed-portfolio -- --remote`. Without it the public site renders
-without a profile.
+The database holds only the job hunter's tables. The portfolio's background lives in the
+knowledge service, which keeps its own schemas and is not touched by the reset.
 
-> Take a backup first (`pg_dump "$DATABASE_URL" -Fc -f backup.dump`) if the hosted database holds
-> anything you want to keep.
+> Take a backup first (`pg_dump "$DATABASE_MIGRATION_URL" -Fc -f backup.dump`) if the hosted database holds
+> anything you want to keep. It holds user emails: write it outside the repo, restrict its
+> permissions and delete it afterwards.
 
 ### 3a. Schema on Deploy
 
@@ -218,9 +301,13 @@ the new version starts, so the schema is in place before the code that depends o
 the image keeps dev dependencies: `db:migrate` and `db:secure` run through `tsx`. The frontend
 service does not need a pre-deploy command.
 
-> Railway PR environments inherit this command, and `--remote` points it at `DATABASE_URL`. Do
-> not enable PR environments unless their `DATABASE_URL` points at a database other than the
-> hosted one.
+> Railway PR environments inherit this command, and `--remote` requires `DATABASE_MIGRATION_URL`
+> (no fallback), so a PR environment would run the branch's migrations as the production owner.
+> Enable them only if both URLs point elsewhere than the hosted database.
+
+Both steps connect as the table owner through `DATABASE_MIGRATION_URL` (see
+[Database roles](#database-roles)), and `db:secure` also provisions the runtime role that
+`DATABASE_URL` names.
 
 The two steps are in that order on purpose. `db:migrate` applies the migrations, and a table that
 a migration created starts out with the default Supabase grants, so `db:secure` has to run after
@@ -232,44 +319,87 @@ what that does and why it matters.
 > A migration that drops a table or a column is applied to the hosted database automatically.
 > Take a backup before deploying one.
 
-`backend/.env.remote` holds the remote `DATABASE_URL` and is gitignored.
+`backend/.env.remote` is gitignored and needs both `DATABASE_URL` (the runtime role) and
+`DATABASE_MIGRATION_URL` (the owner). Commands run from your machine with `--remote`
+(`db:migrate`, `db:secure`, `db:reset`) throw without `DATABASE_MIGRATION_URL`.
 
 ### 4. Resume PDF
 
-The frontend downloads the resume from the backend via `GET /resume`. The backend serves it from the local filesystem at `backend/public/`, falling back to `resume.pdf` if the database filename does not match.
-
-- Place your resume at `backend/public/resume.pdf` (or match `portfolio_profile.resume_filename`).
-- Ensure it is present in the deployed backend filesystem. Note that this repo's `.gitignore` ignores `backend/public/*.pdf` by default, so it will not deploy unless you change that policy.
-
-**Production currently has no resume** (#104): no PDF reaches the deployed image, so `GET /resume`
-returns 404. The site handles this. `GET /portfolio` reports `resumeAvailable`, using the same
-lookup as `/resume`, and the Landing page shows the Resume card only when it is true. Each miss
-is logged at `warn` as `Resume not found`, with the filename and directory it checked, so it
-shows up in the Railway logs. The planned fix serves the PDF from the knowledge service (#86).
+The frontend downloads the resume from the backend via `GET /resume`, and shows the Resume card only after a `HEAD /resume` probe on page load answers 2xx (it stays hidden on 404, 5xx or a network error). The backend serves only the knowledge service's primary resume (`/resume.pdf`), cached by the corpus `/version` (re-read every 30 s), so a new primary resume is served within about 30 s. There is no local or `public/` fallback: upload a PDF through the owner's knowledge page and mark it primary. `GET /resume` returns 404 (logged at `warn` as `Resume not found`) when there is no primary resume, or when `KNOWLEDGE_URL` / `KNOWLEDGE_SERVICE_KEY` are not set.
 
 > Supabase Storage is **not** currently read by the backend — `@supabase/supabase-js` is not a dependency and no code path reads `SUPABASE_URL` or `SUPABASE_SECRET_KEY`. Serving the resume from Storage requires implementing that path first.
 
-### 5. Update Resume / Portfolio Data
+### 5. Update the Background and Contact Details
 
-1. Copy `backend/scripts/portfolio-data.example.json` to `backend/scripts/portfolio-data.json`, fill in your data, then run `pnpm run db:seed-portfolio -- --remote` from `backend/`—or update `portfolio_profile` directly in the database
-2. Contact info is served from the portfolio API; no frontend edits needed
+1. Upload the resume and supporting documents on the owner's Knowledge page (`/hunter/knowledge`). Chat, the fit check and the job matcher answer from them through retrieval; an upload or delete reaches every backend replica within about 30 s (the caches are keyed to the corpus `/version`), with no restart
+2. The landing page's content and contact details are static: edit `frontend/src/content/`. The contact form delivers to `CONTACT_TO_EMAIL`
 
-### 6. Job Refreshes (optional)
+### 6. Scraper Worker and Scheduled Refreshes
 
-The job-hunter can trigger a refresh over HTTP, but a refresh started that way
-does not survive a backend restart. For scheduled refreshes, add a **Cron** to
-the backend service in Railway. The cron runs inside the backend image, from `/app/backend`,
-without a shell:
+`@six7swe/job-worker` (#243) is a long-lived service built from the backend image and started
+with `node dist/worker.js` (`backend/src/worker.ts`, compiled; `pnpm start:worker` runs the same
+thing locally). It is the only process that runs refreshes
+(#254): the API's `POST /job-hunt/profiles/:id/jobs/refresh` only queues a `refresh_status` row,
+and the worker claims it (every 5 seconds while idle), runs it and writes its progress to the same
+row, which the frontend polls as before. Without a running worker, a queued refresh stays
+`PENDING`, described as waiting for the job worker, until stale-claim recovery fails it (after
+an hour, or twice `JOB_REFRESH_STALE_MINUTES` if longer). Rescores still run in the API: they
+only score.
 
-```bash
-pnpm jobs:refresh -- --profile 1
-```
+On SIGTERM (a deploy or restart) the worker claims nothing more and gives the refresh in progress
+20 seconds (`WORKER_SHUTDOWN_GRACE_MS`), then fails it under its own claim, so the profile can be
+refreshed again at once. Two settings in `.railway/railway.ts` make that work, and neither takes
+effect until it is applied by hand (`railway config plan`, then `railway config apply`; see
+[Changing Railway config](#changing-railway-config)):
 
-`profileId` is the id of the search profile to refresh. The command uses the
-same pipeline as the HTTP trigger and records progress in `refresh_status`.
+- The worker's start command is `node dist/worker.js`, not `pnpm start:worker`. Railway runs it in
+  exec form, so node is PID 1 and receives SIGTERM itself rather than relying on pnpm to pass it
+  on. The image's working directory is `/app/backend`, where `dist/` is.
+- The worker's `drainingSeconds` is 30, the time Railway waits between SIGTERM and SIGKILL.
 
-Refreshes abandoned by a crashed process are marked failed on the next backend
-startup, so a stale run never blocks the next one.
+Until then, a refresh cut off by SIGKILL is failed by stale-claim recovery once its heartbeat is
+`JOB_REFRESH_STALE_MINUTES` old.
+
+Every 5 minutes, unless its last scheduled refresh is still queued or running, the worker queues
+one refresh for the first profile in `JOB_REFRESH_PROFILE_IDS` whose latest refresh (from any
+process) began more than `JOB_REFRESH_INTERVAL_HOURS` (default 24) ago, and runs it from the queue
+like the others. It runs one refresh at a time, so it never has two Chromes open. The schedule is
+read from `refresh_status`, so a restart does not reset it. It runs as exactly one replica.
+
+Neither role's grants nor any Railway variable changed: the API's runtime role already inserted
+and updated `refresh_status` rows, and the worker role's read and write on `refresh_status`
+covers the claim (`select ... for update skip locked`, then an update).
+
+Its `DATABASE_URL` is the worker role (`six7swe_worker`): read and write on `jobs`,
+`profile_jobs` and `refresh_status`, read on `profiles` and `users.id`/`users.auth_id`, nothing
+else (`backend/src/db/workerRole.ts`; a table added to the refresh goes there too). Scoring needs
+`MINIMAX_API_KEY*`, `KNOWLEDGE_URL` and `KNOWLEDGE_SERVICE_KEY` (background retrieval), and
+`OWNER_AUTH_ID` (a user id, not a credential) picks the profiles scored against it. In production
+it refuses to start with a forbidden variable (`backend/src/config/worker.ts`: the owner URL,
+`RESEND_*`, `SUPABASE_*`, `KNOWLEDGE_OWNER_KEY`, ...) or a role other than the worker role.
+Its `DATABASE_URL`, the secrets and `OWNER_AUTH_ID` reference the backend's (`DATABASE_URL` is
+the backend's `DATABASE_WORKER_URL`); `NODE_ENV`, `KNOWLEDGE_URL` and the refresh schedule are its
+own. A reference reaches the worker under the name `railway.ts` gives it, so referencing a
+forbidden variable fails the same check.
+
+Provisioning, in this order (the role has to exist before the worker can connect):
+
+1. Generate the worker password: `openssl rand -hex 32`. Set it in the Railway dashboard only.
+2. On the **backend** service, add `DATABASE_WORKER_URL`: the runtime `DATABASE_URL` with the
+   user `six7swe_worker.<project-ref>` and the new password. Code from before #243 ignores it.
+3. Deploy the backend with the new code. The pre-deploy log shows `The scraper worker connects
+   as six7swe_worker`.
+4. Apply `.railway/railway.ts` ([Changing Railway config](#changing-railway-config)). The plan
+   creates `@six7swe/job-worker` with every variable but `JOB_REFRESH_PROFILE_IDS` already set,
+   as references to the backend's values.
+5. On the worker, set `JOB_REFRESH_PROFILE_IDS` (empty runs only the refreshes users queue), then
+   redeploy it. The log shows `Job worker started`.
+6. Remove any cron that runs `jobs:refresh` on the backend service.
+
+To rotate its password, see [Rotating](#variable-sources-and-references). Ship a schema change the refresh needs through the backend first.
+
+`pnpm jobs:refresh -- --profile <id>` queues one by hand for the worker to run (`--wait` follows
+it, and says when no worker picked it up). It launches no Chrome itself.
 
 #### Chrome for the job scraper
 
@@ -305,8 +435,10 @@ refresh runs, not at boot.
 - Chrome's sandbox cannot start on Railway, which gives containers no user namespaces (or
   `SYS_ADMIN`), so `services/jobFetchers/browser.ts` launches Chrome with `--no-sandbox`.
   Non-root limits what a compromised page can change in the container, but it does not keep
-  backend secrets away from a compromised Chrome: the same user can read the Node process's
-  environment. Scraper and secret isolation is tracked in #127.
+  secrets away from a compromised Chrome: the same user can read the Node process's
+  environment. Chrome runs only in the worker (#254), whose environment is the reduced set above
+  and whose `DATABASE_URL` is the worker role. The rest of the scraper and secret isolation is
+  tracked in #127.
 
 If a refresh fails with `Could not find Chrome`, check the build log for the `browsers:install`
 step. A failure that names a missing `.so` file is a library missing from the runtime stage; add
@@ -320,8 +452,8 @@ Build from the repository root, which is the build context Railway uses:
 docker build -f backend/Dockerfile -t six7-backend .
 ```
 
-`.dockerignore` keeps `node_modules`, `.env` files, build output, the Chrome cache and the
-private portfolio data out of the build context. Railway builds from git, so gitignored files
+`.dockerignore` keeps `node_modules`, `.env` files, build output, the Chrome cache and any
+leftover local copy of the retired portfolio seed data out of the build context. Railway builds from git, so gitignored files
 never reach its build either.
 
 Check that the image runs as `node`, owns `/app`, and that pnpm and tsx (used by the pre-deploy
@@ -404,16 +536,15 @@ of the other side, and its PR says what breaks while the services are mismatched
 check that the knowledge deploy and its pre-deploy migration succeeded. If they failed, the backend
 and frontend stay mismatched until the knowledge service is fixed and redeployed.
 
-The profile `version` change (#184) is one of these:
+The removal of the published profile (#213) is one of these:
 
-- The public portfolio works in any order. `ProfileDtoSchema.version` is optional for one release
-  so that a new backend still parses the old service's published profile.
-- If the backend or frontend goes live before the knowledge service, the owner's Knowledge page
-  cannot publish until the service is deployed. The page shows "Unexpected profile response from
-  the server" (the old service sends no `version`), or the publish fails with a 400 (the old
-  service rejects `draftVersion`).
-- If the frontend goes live last, a Knowledge page loaded before its deploy fails to publish with
-  a 400 (the backend rejects the old `draftUpdatedAt` body). Reloading the page fixes it.
+- The backend no longer calls `/profile/published`, so it works against either knowledge release.
+  Its migration `0002_drop_portfolio` drops the portfolio tables on deploy; take a backup first if
+  you want to keep them.
+- The knowledge service's migration `0008_drop_profiles` drops `knowledge.profiles`. A backend or
+  frontend still on the previous release loses only the profile review on the Knowledge page
+  (its `/knowledge/profile*` calls answer 404) until it is deployed too.
+- Set `CONTACT_TO_EMAIL` on the backend before it goes live, or the contact form answers 503.
 
 ## Changing Railway config
 
@@ -478,3 +609,36 @@ After an apply, `railway config plan` should report no changes.
 > export PATH="$(cygpath -u "$(npm root -g)")/@railway/cli/bin:$PATH"
 > railway config plan    # now works
 > ```
+
+### Variable sources and references
+
+A secret several services use is set only on the backend; the others reference it
+(`backend.env.NAME`), getting that one variable under the name `railway.ts` gives it.
+
+| Variable | Referenced by |
+|---|---|
+| `MINIMAX_API_KEY`, `MINIMAX_API_KEY_SECONDARY`, `KNOWLEDGE_SERVICE_KEY`, `OWNER_AUTH_ID` | job-worker, knowledge |
+| `KNOWLEDGE_OWNER_KEY`, `SUPABASE_URL` | knowledge |
+| `DATABASE_WORKER_URL` | job-worker, as its `DATABASE_URL` |
+
+**Rotating.** Keep the old value in a password manager until the services are healthy. Change it
+on the backend. That alone updates no referencing service: redeploy each, in this order.
+
+- `KNOWLEDGE_SERVICE_KEY`, `KNOWLEDGE_OWNER_KEY`: knowledge first, then the backend and the worker;
+  calls answer 401 in between. The two must differ (`knowledge/src/config/env.ts`).
+- MiniMax keys: all three; revoke the old key only once all three run the new one.
+- `DATABASE_WORKER_URL`: the backend first (its pre-deploy sets the role's password), then the
+  worker, which fails until then, so pick a quiet window. To roll back, restore the old value and
+  redeploy the backend, then the worker.
+
+**Switching from per-service copies (once).**
+
+1. `railway config plan` shows only `preserve() → @six7swe/backend.NAME` updates, nothing
+   destroyed.
+2. Save the job-worker's and knowledge service's current values in a password manager, the only
+   rollback. Each must match the backend's (the worker's `DATABASE_URL` against
+   `DATABASE_WORKER_URL`); stop if one differs. Set any the backend lacks (e.g.
+   `MINIMAX_API_KEY_SECONDARY`) on the backend first.
+3. `railway config apply`.
+4. Check each service's resolved values against the saved ones. Once the services are healthy and
+   the worker logs `Job worker started`, discard the copy.

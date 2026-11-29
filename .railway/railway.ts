@@ -10,6 +10,8 @@
  * knowledge service build with Railpack, and their commands `cd` into the package. The backend
  * builds from `backend/Dockerfile`, whose build context is that same root.
  * Secrets are never written here: `preserve()` keeps the value already set in Railway.
+ * A secret several services use is set once, on the backend, and the other services reference
+ * it (`backend.env.*`, #256). See DEPLOYMENT.md, "Variable sources and references".
  */
 import { defineRailway, github, preserve, project, service } from 'railway/iac';
 
@@ -20,6 +22,27 @@ const restartPolicy = {
   restartPolicyMaxRetries: 10,
 } as const;
 
+// The backend image, which the backend and the scraper worker both run. The Dockerfile's runtime
+// stage installs Chrome's shared libraries, so the image that is built is the image that runs.
+const backendImage = {
+  builder: 'DOCKERFILE' as const,
+  dockerfilePath: 'backend/Dockerfile',
+  // The backend, the shared package it builds, and the root files the Dockerfile copies.
+  watchPatterns: [
+    '/backend/**',
+    '/packages/knowledge-types/**',
+    '/.dockerignore',
+    '/package.json',
+    '/pnpm-lock.yaml',
+    '/pnpm-workspace.yaml',
+    '/tsconfig.base.json',
+  ],
+};
+
+// The knowledge service's private address, for its two callers. Not a reference: no knowledge
+// service variable holds the whole URL, and the SDK cannot compose one.
+const knowledgeUrl = 'http://six7sweknowledge.railway.internal:3100';
+
 export default defineRailway(() => {
   const frontend = service('@six7swe/frontend', {
     source: repo,
@@ -28,9 +51,11 @@ export default defineRailway(() => {
       builder: 'RAILPACK',
       buildCommand: 'cd frontend && pnpm build',
       // The frontend plus the root files the build reads: Railpack installs from the workspace
-      // root, and frontend/tsconfig.json extends tsconfig.base.json.
+      // root, and frontend/tsconfig.json extends tsconfig.base.json. The chat example pool is
+      // compiled from the shared package's source (#205).
       watchPatterns: [
         '/frontend/**',
+        '/packages/knowledge-types/src/chatExamples.ts',
         '/package.json',
         '/pnpm-lock.yaml',
         '/pnpm-workspace.yaml',
@@ -63,21 +88,12 @@ export default defineRailway(() => {
     // Dockerfile service's start command in exec form, without a shell, so neither command uses
     // `cd` or `&&`; the image's working directory is already /app/backend. `db:deploy` is a
     // package script, and pnpm runs scripts in a shell.
-    build: {
-      builder: 'DOCKERFILE',
-      dockerfilePath: 'backend/Dockerfile',
-      // The backend, the shared package it builds, and the root files the Dockerfile copies.
-      watchPatterns: [
-        '/backend/**',
-        '/packages/knowledge-types/**',
-        '/.dockerignore',
-        '/package.json',
-        '/pnpm-lock.yaml',
-        '/pnpm-workspace.yaml',
-        '/tsconfig.base.json',
-      ],
-    },
-    start: 'pnpm start',
+    build: backendImage,
+    // `env -u` removes the table owner's DATABASE_MIGRATION_URL and the worker role's
+    // DATABASE_WORKER_URL (both for the pre-deploy only) before pnpm starts, so the server never
+    // holds them (it launches no Chrome). Exec form splits on spaces, and `env` is in
+    // the image (coreutils).
+    start: 'env -u DATABASE_MIGRATION_URL -u DATABASE_WORKER_URL pnpm start',
     // `db:deploy` migrates, then secures: a table a migration creates starts with the default
     // Supabase grants, so `db:secure` must run after it (docs/SECURITY.md).
     preDeploy: 'pnpm db:deploy',
@@ -87,35 +103,86 @@ export default defineRailway(() => {
     env: {
       NODE_ENV: preserve(),
       PORT: preserve(),
+      // The runtime role (#242): reads and writes the job hunter's rows and owns no table.
+      // `db:secure` creates the role from this URL's user and password (Supabase pooler user
+      // `six7swe_app.<project-ref>`). `DATABASE_URL` stays on its current value until the deploy of
+      // the new code (DEPLOYMENT.md, "Database roles", step 4); add `DATABASE_MIGRATION_URL` before
+      // the apply.
       DATABASE_URL: preserve(),
+      // The table owner (`postgres.<project-ref>`), for the pre-deploy command only. The start
+      // command removes it from the server's environment.
+      DATABASE_MIGRATION_URL: preserve(),
+      // The worker role's URL (#243), here so the pre-deploy's `db:secure` provisions its role.
+      // The only copy: the job-worker's DATABASE_URL references it.
+      DATABASE_WORKER_URL: preserve(),
+      // The only copies of the MiniMax keys: the job-worker and the knowledge service reference
+      // them.
       MINIMAX_API_KEY: preserve(),
       MINIMAX_API_KEY_SECONDARY: preserve(),
       RESEND_API_KEY: preserve(),
       RESEND_FROM_EMAIL: preserve(),
       RESEND_FROM_NAME: preserve(),
+      // The only copy: the knowledge service references it.
       SUPABASE_URL: preserve(),
-      PORTFOLIO_CACHE_TTL_MS: preserve(),
+      // Where contact form messages go (#213: it was the portfolio profile's email). Unset, the
+      // form answers 503. Set it in Railway before the first apply of this file.
+      CONTACT_TO_EMAIL: preserve(),
       // Comma-separated browser origins allowed by CORS (the frontend domains declared above; not
       // secret, so a literal rather than preserve()). Required in production: the backend
       // refuses to start without it.
       CORS_ORIGINS: 'https://ray-manguino.dev,https://six7swe.up.railway.app',
-      // #120 took this out of the file, so an apply would delete the value set by hand in
-      // Railway. preserve() keeps it, and lets the owner switch chat to `knowledge` in Railway
-      // without this file doing it.
-      PORTFOLIO_DATA_SOURCE: preserve(),
-      // The knowledge service's private address, one variable for both clients: chat retrieval
-      // (PORTFOLIO_DATA_SOURCE=knowledge) and the owner proxy below. The retrieval key is the
-      // knowledge service's KNOWLEDGE_SERVICE_KEY, set to the same value on both services.
-      KNOWLEDGE_URL: 'http://six7sweknowledge.railway.internal:3100',
+      // The knowledge service's private address, one variable for both clients: retrieval (chat,
+      // fitcheck, /resume and the job hunter, the only source of background) and the owner proxy
+      // below. The retrieval key is the KNOWLEDGE_SERVICE_KEY the knowledge service checks, here
+      // its only copy: the job-worker and the knowledge service reference it. The backend refuses
+      // to start in production without both.
+      KNOWLEDGE_URL: knowledgeUrl,
       KNOWLEDGE_SERVICE_KEY: preserve(),
       // Chunks retrieved per chat question. Chosen from the #84 chat eval (10 seed questions:
       // stuffed mean 8.50 vs retrieved 9.20 at k=10; the default of 6 did not match stuffed).
       // The service caps it at MAX_RETRIEVE_K (20).
       KNOWLEDGE_RETRIEVE_K: '10',
       // The knowledge owner proxy (/knowledge/*): the backend checks the owner's JWT, then
-      // calls the knowledge service over the private network with its owner key.
+      // calls the knowledge service over the private network with its owner key. OWNER_AUTH_ID is
+      // the only copy; the job-worker and the knowledge service reference it.
       OWNER_AUTH_ID: preserve(),
+      // The only copy: the knowledge service references it.
       KNOWLEDGE_OWNER_KEY: preserve(),
+    },
+  });
+
+  // The scraper worker (#243, `backend/src/worker.ts`): only the variables scraping and scoring
+  // need (it refuses to start with the forbidden ones in config/worker.ts), no pre-deploy, no
+  // domain. Exactly one replica: its schedule assumes no second worker. A reference reaches it
+  // under the name declared here, so referencing a forbidden variable fails that check too.
+  const jobWorker = service('@six7swe/job-worker', {
+    source: repo,
+    build: backendImage,
+    // node itself, not `pnpm start:worker`: exec form makes it PID 1, so Railway's SIGTERM reaches
+    // the worker's shutdown handler directly. The image's working directory is /app/backend.
+    start: 'node dist/worker.js',
+    // Seconds between SIGTERM and SIGKILL: the worker waits up to 20 s for the run in progress,
+    // then fails it (WORKER_SHUTDOWN_GRACE_MS in backend/src/config/worker.ts).
+    deploy: { ...restartPolicy, drainingSeconds: 30 },
+    replicas: { 'us-west2': 1 },
+    env: {
+      NODE_ENV: 'production',
+      // The worker role: a reference to the backend's DATABASE_WORKER_URL.
+      DATABASE_URL: backend.env.DATABASE_WORKER_URL,
+      // References to the backend's values, like every variable below but KNOWLEDGE_URL and the
+      // refresh schedule.
+      MINIMAX_API_KEY: backend.env.MINIMAX_API_KEY,
+      MINIMAX_API_KEY_SECONDARY: backend.env.MINIMAX_API_KEY_SECONDARY,
+      // Scoring retrieves the owner's background (services/jobHunt/knowledgeSource.ts). OWNER_AUTH_ID
+      // (a user id, not a credential) decides which profiles are scored against it.
+      KNOWLEDGE_URL: knowledgeUrl,
+      KNOWLEDGE_SERVICE_KEY: backend.env.KNOWLEDGE_SERVICE_KEY,
+      OWNER_AUTH_ID: backend.env.OWNER_AUTH_ID,
+      // Comma-separated search profile ids refreshed on schedule; empty, the worker runs only the
+      // refreshes users queue through the API.
+      JOB_REFRESH_PROFILE_IDS: preserve(),
+      // Hours between a profile's scheduled refreshes; declared so an apply keeps it (not secret).
+      JOB_REFRESH_INTERVAL_HOURS: '24',
     },
   });
 
@@ -150,8 +217,8 @@ export default defineRailway(() => {
     // Same region as the backend, its main caller over the private network.
     replicas: { 'us-west2': 1 },
     // Private networking only (six7sweknowledge.railway.internal); the backends call it there.
-    // The owner's Knowledge page goes through the backend's /knowledge/* proxy, so the browser
-    // never needs a public domain. Step 7 (#89) adds one if Claude-client access needs it.
+    // The owner's Knowledge page goes through the backend's /knowledge/* proxy, and the public
+    // MCP server is the backend's /mcp/public (#205), so the service never needs a public domain.
     networking: { privateNetworkEndpoint: 'six7sweknowledge' },
     // Only the variables the service requires. Optional ones (EMBEDDER, EMBEDDING_MODEL,
     // FILE_STORE, STORAGE_BUCKET, MAX_UPLOAD_BYTES, RESUME_INGESTION_ON_BOOT, ...) are left
@@ -167,28 +234,29 @@ export default defineRailway(() => {
       // it is pinned here so a change to that default cannot break the private network.
       HOST: '::',
       DATABASE_URL: preserve(),
-      KNOWLEDGE_SERVICE_KEY: preserve(),
-      KNOWLEDGE_OWNER_KEY: preserve(),
+      // References to the backend's values (the only copies), like OWNER_AUTH_ID, SUPABASE_URL and
+      // the MiniMax keys below.
+      KNOWLEDGE_SERVICE_KEY: backend.env.KNOWLEDGE_SERVICE_KEY,
+      KNOWLEDGE_OWNER_KEY: backend.env.KNOWLEDGE_OWNER_KEY,
       // Bearer token for the /mcp adapter; unset disables /mcp.
       KNOWLEDGE_MCP_KEY: preserve(),
-      OWNER_AUTH_ID: preserve(),
-      // Embeddings only (EMBEDDER defaults to openai). Profile drafting uses MiniMax below.
+      OWNER_AUTH_ID: backend.env.OWNER_AUTH_ID,
+      // Embeddings only (EMBEDDER defaults to openai). The risk scan and eval use MiniMax below.
       OPENAI_API_KEY: preserve(),
-      SUPABASE_URL: preserve(),
+      SUPABASE_URL: backend.env.SUPABASE_URL,
       SUPABASE_SECRET_KEY: preserve(),
-      // The model that drafts the landing profile from the primary resume (#86): MiniMax, the
-      // app's LLM provider. Its default, `none`, turns drafting off, so production names it. The
-      // model defaults to MiniMax-M3 (PROFILE_DRAFT_MODEL).
-      PROFILE_DRAFTER: 'minimax',
       // The model that answers each chat eval question in a run (#85), from the retrieved
       // chunks. `none` records retrieval only. A run is the 10 active questions, once per corpus
       // change or on the owner's request. Uses the same MiniMax keys.
       EVAL_ANSWERER: 'minimax',
-      // Set these on the knowledge service in Railway (the same values as the backend's).
-      // The service refuses to boot with PROFILE_DRAFTER=minimax and no MINIMAX_API_KEY. The
+      // The model pass of the risk scan every upload goes through before it is searchable
+      // (#212). Unset, it is `minimax` whenever MINIMAX_API_KEY is set, and production refuses
+      // `none`; named here so the choice is explicit. RISK_SCAN_MODEL overrides MiniMax-M3.
+      RISK_SCANNER: 'minimax',
+      // The service refuses to boot with RISK_SCANNER=minimax and no MINIMAX_API_KEY. The
       // secondary key is optional: it is tried once when MiniMax answers 429.
-      MINIMAX_API_KEY: preserve(),
-      MINIMAX_API_KEY_SECONDARY: preserve(),
+      MINIMAX_API_KEY: backend.env.MINIMAX_API_KEY,
+      MINIMAX_API_KEY_SECONDARY: backend.env.MINIMAX_API_KEY_SECONDARY,
     },
   });
 
@@ -197,7 +265,7 @@ export default defineRailway(() => {
     // SDK's types (railway 3.17) do not declare it yet, so it is passed as a variable rather than
     // an object literal, which skips the excess-property check.
     variables: { managed: true },
-    resources: [frontend, backend, knowledge],
+    resources: [frontend, backend, jobWorker, knowledge],
   };
   return project('six7swe', definition);
 });

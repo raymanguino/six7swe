@@ -2,14 +2,14 @@ import { randomUUID } from 'node:crypto';
 import type { FastifyBaseLogger } from 'fastify';
 import type { RetrieveResponse, RetrievedChunkDto } from '@six7swe/knowledge-types';
 import {
-  createJobRefreshService,
+  createJobRefreshRunner,
   KnowledgeNotConfiguredError,
   KnowledgeUnavailableError,
 } from '../../services/jobHunt/jobRefreshService';
 import type { JobKnowledgeSource } from '../../services/jobHunt/knowledgeSource';
 import type { InsertProfileJobInput, MatchKey } from '../../db/api/profileJob';
 import type { JobInput } from '../../db/api/job';
-import type { Job, Profile } from '../../db/schema/jobHunt';
+import type { Job, Profile, RefreshStatus } from '../../db/schema/jobHunt';
 import { matchJob } from '../../services/ai/jobMatch';
 
 jest.mock('../../services/ai/jobMatch', () => ({ matchJob: jest.fn() }));
@@ -42,6 +42,20 @@ const profile: Profile = {
   additionalContext: 'Remote only',
   createdAt: new Date(),
   updatedAt: new Date(),
+};
+
+/** The row the worker claimed for this profile. */
+const CLAIMED: RefreshStatus = {
+  id: 42,
+  profileId: 1,
+  status: 'PENDING',
+  step: 'PENDING',
+  description: '',
+  createdAt: new Date(),
+  updatedAt: new Date(),
+  claimedBy: 'worker-1',
+  claimedAt: new Date(),
+  heartbeatAt: new Date(),
 };
 
 function chunk(documentId: string, filename: string, content: string): RetrievedChunkDto {
@@ -105,7 +119,9 @@ function makeKnowledge(
         ],
       },
     ),
-    getProfileSummary: jest.fn().mockResolvedValue('Ray, Staff Engineer\nBuilds platforms'),
+    getBackgroundSummary: jest
+      .fn()
+      .mockResolvedValue([chunk(DOC_A, 'resume.pdf', 'Staff engineer. Builds platforms')]),
     getSummary: jest.fn().mockResolvedValue({ documentCount: 2, updatedAt: null }),
   };
 }
@@ -120,13 +136,15 @@ function terminalStatus(failTerminalWrite: boolean): { update: jest.Mock; done: 
   const done = new Promise<string>((r) => {
     resolve = r;
   });
-  const update = jest.fn(async (_id: number, patch: { status?: string; description?: string }) => {
-    if (patch.status === 'COMPLETED' || patch.status === 'FAILED') {
-      resolve(`${patch.status}: ${patch.description ?? ''}`);
-      if (failTerminalWrite) throw new Error('database unavailable');
-    }
-    return true;
-  });
+  const update = jest.fn(
+    async (_id: number, _by: string, patch: { status?: string; description?: string }) => {
+      if (patch.status === 'COMPLETED' || patch.status === 'FAILED') {
+        resolve(`${patch.status}: ${patch.description ?? ''}`);
+        if (failTerminalWrite) throw new Error('database unavailable');
+      }
+      return true;
+    },
+  );
   return { update, done };
 }
 
@@ -143,7 +161,7 @@ function build(options: {
   const inserted: InsertProfileJobInput[] = [];
   const existing = options.existing ?? [];
   const jobsById = new Map(existing.map((match) => [match.job.id, match.job]));
-  const service = createJobRefreshService({
+  const service = createJobRefreshRunner({
     jobFetchService: {
       runJobFetch: async (_keywords, _geo, onJobsFetched) => {
         await onJobsFetched((options.fetched ?? []) as unknown as JobInput[]);
@@ -173,6 +191,7 @@ function build(options: {
     } as never,
     knowledge: { source: options.knowledge, ownerAuthId: OWNER_SUB },
     logger,
+    claimant: 'worker-1',
   });
   return { service, inserted, done: status.done, newProfileRefreshStatus };
 }
@@ -201,7 +220,7 @@ describe('refresh scoring against the knowledge base', () => {
     const job = makeJob(1, 'h1');
     const { service, inserted, done } = build({ knowledge, fetched: [job] });
 
-    await service.start({ profileId: 1 });
+    await service.runQueued(CLAIMED);
     expect(await done).toMatch(/^COMPLETED/);
 
     expect(knowledge.retrieve).toHaveBeenCalledWith(
@@ -233,7 +252,7 @@ describe('refresh scoring against the knowledge base', () => {
       existing: [makeMatch(fresh, 8), makeMatch(stale, 7)],
     });
 
-    await service.start({ profileId: 1 });
+    await service.runQueued(CLAIMED);
     await done;
 
     expect(inserted.map((row) => row.job_id)).toEqual([2]);
@@ -244,7 +263,7 @@ describe('refresh scoring against the knowledge base', () => {
     knowledge.getVersion.mockRejectedValue(new Error('Knowledge service /version timed out'));
     const { service, inserted, done } = build({ knowledge, fetched: [makeJob(1, 'h1')] });
 
-    await service.start({ profileId: 1 });
+    await service.runQueued(CLAIMED);
 
     expect(await done).toBe('FAILED: Knowledge service /version timed out');
     expect(inserted).toEqual([]);
@@ -260,7 +279,7 @@ describe('refresh scoring against the knowledge base', () => {
       fetched: [makeJob(1, 'h1'), makeJob(2, 'h2')],
     });
 
-    await service.start({ profileId: 1 });
+    await service.runQueued(CLAIMED);
 
     expect(await done).toMatch(/Scored 1 job\(s\), 1 failed/);
     expect(inserted).toHaveLength(1);
@@ -269,7 +288,7 @@ describe('refresh scoring against the knowledge base', () => {
   it('scores without background when the knowledge service is not configured', async () => {
     const { service, inserted, done } = build({ knowledge: null, fetched: [makeJob(1, 'h1')] });
 
-    await service.start({ profileId: 1 });
+    await service.runQueued(CLAIMED);
     await done;
 
     expect(inserted[0]).toMatchObject({ knowledge_version: null, evidence: [] });
@@ -293,12 +312,12 @@ describe('owner-only knowledge', () => {
       profileAuthId: authId,
     });
 
-    await service.start({ profileId: 1 });
+    await service.runQueued(CLAIMED);
     expect(await done).toMatch(/^COMPLETED/);
 
     expect(knowledge.getVersion).not.toHaveBeenCalled();
     expect(knowledge.retrieve).not.toHaveBeenCalled();
-    expect(knowledge.getProfileSummary).not.toHaveBeenCalled();
+    expect(knowledge.getBackgroundSummary).not.toHaveBeenCalled();
     expect(inserted).toEqual([]);
   });
 
@@ -310,7 +329,7 @@ describe('owner-only knowledge', () => {
       profileAuthId: 'someone-else',
     });
 
-    await service.start({ profileId: 1 });
+    await service.runQueued(CLAIMED);
     await done;
 
     expect(inserted).toHaveLength(1);
@@ -337,12 +356,12 @@ describe('owner-only knowledge', () => {
 });
 
 describe('degraded runs and failed status writes', () => {
-  it('stores no knowledge version when the profile summary cannot be read', async () => {
+  it('stores no knowledge version when the overall background cannot be read', async () => {
     const knowledge = makeKnowledge(6);
-    knowledge.getProfileSummary.mockRejectedValue(new Error('/profile/published answered 500'));
+    knowledge.getBackgroundSummary.mockRejectedValue(new Error('/retrieve answered 500'));
     const { service, inserted, done } = build({ knowledge, fetched: [makeJob(1, 'h1')] });
 
-    await service.start({ profileId: 1 });
+    await service.runQueued(CLAIMED);
     expect(await done).toMatch(/^COMPLETED/);
 
     // Scored, but left stale so a later run redoes it with the summary.
@@ -361,7 +380,7 @@ describe('degraded runs and failed status writes', () => {
     process.on('unhandledRejection', unhandled);
 
     try {
-      await service.start({ profileId: 1 });
+      await service.runQueued(CLAIMED);
       expect(await done).toBe('FAILED: version down');
       await settle();
 

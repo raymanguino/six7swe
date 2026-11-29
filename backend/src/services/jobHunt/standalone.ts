@@ -1,32 +1,30 @@
-import pino from 'pino';
+import type { FastifyBaseLogger } from 'fastify';
+import type { WorkerConfig } from '../../config/worker';
 import { runJobFetch } from '../jobFetchers';
 import * as jobService from '../../db/api/job';
 import * as profileJobService from '../../db/api/profileJob';
 import * as profileService from '../../db/api/profile';
 import * as refreshStatusService from '../../db/api/refreshStatus';
-import { createJobRefreshService, type JobRefreshService } from './jobRefreshService';
+import {
+  createJobRefreshRunner,
+  type JobRefreshRunner,
+  type JobRefreshService,
+} from './jobRefreshService';
 import { getDefaultJobKnowledgeAccess } from './knowledgeSource';
+import { createRefreshQueue } from './refreshQueue';
+import { createRefreshScheduler } from './refreshScheduler';
+import { createRefreshWorker, type RefreshWorker } from './refreshWorker';
 
 /**
- * Builds a refresh service that runs outside a Fastify request lifecycle.
- *
- * Used by the CLI runner, which has no server to decorate.
+ * The refresh pipeline wired with the scraper and the database, for the
+ * processes that have no server to decorate. It loads puppeteer, so the API
+ * never imports it.
  */
-export function createStandaloneJobRefreshService(): JobRefreshService {
-  const logger = pino({
-    level: process.env.LOG_LEVEL ?? 'info',
-    redact: {
-      paths: [
-        'req.headers.authorization',
-        'req.headers["x-api-key"]',
-        'req.headers["x-brain-key"]',
-        'res.headers["set-cookie"]',
-      ],
-      remove: true,
-    },
-  });
 
-  return createJobRefreshService({
+export function createStandaloneJobRefreshService(
+  logger: FastifyBaseLogger,
+): JobRefreshService & JobRefreshRunner {
+  return createJobRefreshRunner({
     jobFetchService: {
       runJobFetch: (keywords, geoId, onJobsFetched, onStatus) =>
         runJobFetch(keywords, geoId, onJobsFetched, onStatus, logger),
@@ -40,28 +38,27 @@ export function createStandaloneJobRefreshService(): JobRefreshService {
   });
 }
 
-const DEFAULT_STALE_MINUTES = 30;
-
-/**
- * `JOB_REFRESH_STALE_MINUTES`, or 30 when it is unset or not a finite
- * positive number (a typo must not make the cutoff NaN, which would reap
- * nothing, or zero, which would reap running refreshes).
- */
-export function staleRefreshMinutes(raw: string | undefined): number {
-  const minutes = Number(raw);
-  return raw !== undefined && Number.isFinite(minutes) && minutes > 0
-    ? minutes
-    : DEFAULT_STALE_MINUTES;
-}
-
-/**
- * Marks refreshes abandoned by a previous process as failed.
- *
- * Without this a restart during a refresh leaves the row IN_PROGRESS forever.
- */
-export async function reapStaleRefreshes(
-  staleMinutes = staleRefreshMinutes(process.env.JOB_REFRESH_STALE_MINUTES),
-): Promise<number> {
-  const cutoff = new Date(Date.now() - staleMinutes * 60_000);
-  return refreshStatusService.failStaleRefreshes(cutoff);
+/** The worker's loop body (`refreshWorker.ts`), with its scheduler. */
+export function createStandaloneRefreshWorker(
+  config: WorkerConfig & { scheduleEveryMs: number },
+  logger: FastifyBaseLogger,
+): RefreshWorker {
+  const service = createStandaloneJobRefreshService(logger);
+  const scheduler = createRefreshScheduler(config, {
+    service,
+    getLatestRefreshStartedAt: refreshStatusService.getLatestRefreshStartedAt,
+    getRefreshStatus: refreshStatusService.getRefreshStatus,
+    logger,
+  });
+  return createRefreshWorker({
+    queue: createRefreshQueue(refreshStatusService),
+    runner: service,
+    scheduler,
+    failRun: (refresh, reason) =>
+      refresh.claimedBy === null
+        ? Promise.resolve(false)
+        : refreshStatusService.endFailure(refresh.id, refresh.claimedBy, reason),
+    scheduleEveryMs: config.scheduleEveryMs,
+    logger,
+  });
 }

@@ -14,12 +14,13 @@ declare module 'fastify' {
 /**
  * Wires the refresh pipeline to the data-access decorators.
  *
+ * No job fetcher, so the API never launches Chrome (see `refreshWorker.ts`).
+ *
  * Must be registered after the decorators it depends on; the plugin barrel
  * keeps it last.
  */
 async function jobRefreshServicePlugin(fastify: FastifyInstance) {
   const service = createJobRefreshService({
-    jobFetchService: fastify.jobFetchService,
     jobService: fastify.jobService,
     profileJobService: fastify.profileJobService,
     profileService: fastify.profileService,
