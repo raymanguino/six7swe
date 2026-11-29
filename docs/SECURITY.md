@@ -29,7 +29,7 @@ invalidate a value that has already been disclosed.
 
 | # | Variable | Scope | Rotate at | Update where |
 |---|---|---|---|---|
-| 1 | `MINIMAX_API_KEY` | minimax.io | Account → API keys → revoke + regenerate | `backend/.env`, the Railway shared variable (backend, job-worker and knowledge reference it) |
+| 1 | `MINIMAX_API_KEY` | minimax.io | Account → API keys → revoke + regenerate | `backend/.env`, Railway backend variables (job-worker and knowledge reference it) |
 | 2 | `RESEND_API_KEY` | resend.com | Account → API Keys → revoke + regenerate | `backend/.env`, Railway backend variables |
 | 3 | `SUPABASE_SECRET_KEY` | Supabase project | Project → Settings → API Keys | Railway backend variables (if still set) |
 | 4 | `DATABASE_MIGRATION_URL` (owner `postgres` password) | Supabase project | Project → Settings → Database → reset password, **after** the cutover deploy is healthy (`DEPLOYMENT.md`, "Database roles", step 6): the running app uses the old owner password until then | `backend/.env.remote`, Railway backend variables |

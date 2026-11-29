@@ -224,7 +224,7 @@ Code pushes to `main` that touch `knowledge/` (or the root `package.json`, `pnpm
 
 The service validates its whole environment at boot and refuses to start if anything is missing or malformed. The error lists every problem at once, so a failed first deploy tells you exactly what to fix.
 
-**Set these.** In Railway, `KNOWLEDGE_SERVICE_KEY`, `OWNER_AUTH_ID` and the MiniMax keys are project shared variables, and `KNOWLEDGE_OWNER_KEY` and `SUPABASE_URL` are set on the backend; `railway.ts` references them here, so they are not set on this service (`docs/railway-shared-variables.md`).
+**Set these.** In Railway, `KNOWLEDGE_SERVICE_KEY`, `KNOWLEDGE_OWNER_KEY`, `OWNER_AUTH_ID`, `SUPABASE_URL` and the MiniMax keys are set on the backend; `railway.ts` references them here, so they are not set on this service (`DEPLOYMENT.md`, "Variable sources and references").
 
 | Variable                    | Value                                                                   | Where to get it                                                                                                                                                                                                                                                                                     |
 | --------------------------- | ----------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -236,8 +236,8 @@ The service validates its whole environment at boot and refuses to start if anyt
 | `OPENAI_API_KEY`            | An OpenAI API key                                                       | platform.openai.com → **API keys**. Required because `EMBEDDER` defaults to `openai`. Tip: create a dedicated project for this service with a monthly budget cap, and a key scoped to that project, so a runaway ingest can't run up the bill.                                                      |
 | `SUPABASE_URL`              | `https://<project-ref>.supabase.co`                                     | Supabase dashboard → **Project Settings → Data API**.                                                                                                                                                                                                                                               |
 | `SUPABASE_SECRET_KEY`       | A Supabase secret key (`sb_secret_…`, or the legacy `service_role` key) | Supabase dashboard → **Project Settings → API Keys**. Server-side only: it bypasses RLS. Required because `FILE_STORE` defaults to `supabase`.                                                                                                                                                      |
-| `MINIMAX_API_KEY`           | A MiniMax API key (the backend's value)                                 | Required because `railway.ts` sets `RISK_SCANNER=minimax` and `EVAL_ANSWERER=minimax`; the service refuses to boot without it. A project shared variable, like `KNOWLEDGE_SERVICE_KEY`.                                                                                                             |
-| `MINIMAX_API_KEY_SECONDARY` | Optional: a second MiniMax key                                          | Tried once when MiniMax answers 429 to the first. A shared variable that must exist; empty means unset.                                                                                                                                                                                             |
+| `MINIMAX_API_KEY`           | A MiniMax API key (the backend's value)                                 | Required because `railway.ts` sets `RISK_SCANNER=minimax` and `EVAL_ANSWERER=minimax`; the service refuses to boot without it. A reference to the backend's, like `KNOWLEDGE_SERVICE_KEY`.                                                                                                          |
+| `MINIMAX_API_KEY_SECONDARY` | Optional: a second MiniMax key                                          | Tried once when MiniMax answers 429 to the first. A reference to the backend's; empty means unset.                                                                                                                                                                                                 |
 
 **Leave these unset.** They are not in `railway.ts`, so an apply would delete them anyway. To change one, add it to `railway.ts` first.
 
@@ -259,7 +259,7 @@ Don't set `LOCAL_FILE_STORE_DIR` (local store only) or `KNOWLEDGE_TEST_DATABASE_
 1. In the Supabase project, check that pgvector 0.8 or later is available (**Database → Extensions → vector**). The first migration enables it in the `extensions` schema, so you don't need to enable it by hand.
 2. Create the Storage bucket `portfolio-files` (or your `STORAGE_BUCKET`) and make sure it is **private**. The service doesn't create it.
 3. Run `railway config plan` and check that it only adds the `@six7swe/knowledge` service and its variables, with nothing destructive. Then run `railway config apply`.
-4. Set the values of the variables in the first table: the shared ones under Project Settings → Shared Variables, `KNOWLEDGE_OWNER_KEY` and `SUPABASE_URL` on the backend, the rest on the new service.
+4. Set the values of the variables in the first table: the referenced ones on the backend, the rest on the new service.
 5. Deploy (push to `main`, or redeploy from the dashboard). The pre-deploy step runs the migrations, and Railway waits for `GET /health` to return 200 before switching traffic.
 6. Smoke-test from inside the private network. The service has no public domain, so you can't curl it from your laptop, and `railway run` runs commands on your machine, so it can't reach `*.railway.internal` either. Open a shell in the backend's container with `railway ssh` (select the backend service; this needs an SSH key registered with Railway), then run:
 
@@ -269,4 +269,4 @@ Don't set `LOCAL_FILE_STORE_DIR` (local store only) or `KNOWLEDGE_TEST_DATABASE_
 
    It should print `200 {"version":0}`. With the owner key instead, it should print a 401.
 
-7. The backend already has `OWNER_AUTH_ID` (shared), `KNOWLEDGE_OWNER_KEY` (step 4) and `KNOWLEDGE_URL` (written in `railway.ts`): sign in as the owner and open `/hunter/knowledge`.
+7. The backend already has `OWNER_AUTH_ID` and `KNOWLEDGE_OWNER_KEY` (step 4) and `KNOWLEDGE_URL` (written in `railway.ts`): sign in as the owner and open `/hunter/knowledge`.
