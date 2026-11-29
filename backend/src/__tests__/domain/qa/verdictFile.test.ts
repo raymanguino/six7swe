@@ -113,16 +113,19 @@ describe('the verdict file in the repository', () => {
     expect(formatVerdictFile(result.file)).toBe(onDisk.replace(/\r\n/g, '\n'));
   });
 
-  it('carries the #59 table, with the blocker/major summary its own rows support', () => {
+  it('carries the #59 legacy table, with the blocker/major summary its rows support', () => {
     const result = parseVerdictFile(json);
     if (!result.ok) throw new Error(result.errors.join('\n'));
-    const summary = summarizeVerdicts(result.file, null);
+    // Only the legacy rows are pinned: the weekly sync keeps adding findings
+    // rows, and their totals are the report's job, not this test's.
+    const legacyOnly = { ...result.file, findings: [] };
+    const summary = summarizeVerdicts(legacyOnly, null);
 
     expect(summary.legacyRows).toBe(14);
     // 8 blocker/major rows: 3 real, 4 false positive, 1 unsure.
     expect(summary.precision).toEqual({ real: 3, falsePositive: 4, unsure: 1 });
     expect(summary.usefulness).toEqual({ useful: 5, noise: 1, unsure: 0 });
-    expect(renderVerdictReport(result.file, null, { command: 'x', filePath: 'y' })).toContain(
+    expect(renderVerdictReport(legacyOnly, null, { command: 'x', filePath: 'y' })).toContain(
       '**Blocker/major:** 3 real of 7 (1 unsure, left out of the percentage) -- 42.9%, against a target of at least 80%',
     );
   });

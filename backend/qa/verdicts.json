@@ -1,6 +1,1185 @@
 {
   "version": 1,
-  "findings": [],
+  "findings": [
+    {
+      "findingId": "1c5edf225942d04a",
+      "pr": 214,
+      "sha": "610e74d22c03ea1adca9ba188e9f6eaaaad73388",
+      "severity": "major",
+      "steering": false,
+      "file": "frontend/src/hooks/useResumeAvailable.ts",
+      "line": 14,
+      "message": "The hook hides the resume download whenever the HEAD probe is pending, returns 404/5xx, or fails due to a network error. This contradicts the stated behavior that the Resume link is always shown and that a missing primary resume leads to a 404 response: the link will instead be omitted, including for the common no-primary-resume case.",
+      "coverage": {
+        "files": 28,
+        "omittedFiles": 5,
+        "shortenedPatches": 4
+      },
+      "promptVersion": 4,
+      "verdict": "false positive",
+      "sameAs": null,
+      "note": "Intended: the PR description says the card is hidden while the probe is pending and on 404, 5xx or a network error (610e74d)."
+    },
+    {
+      "findingId": "748dbeb6419eaeb6",
+      "pr": 214,
+      "sha": "67cf79b694135ebd2f073d81cbaa5d99403abbf8",
+      "severity": "minor",
+      "steering": false,
+      "file": "backend/src/services/resumeDownload.ts",
+      "line": 73,
+      "message": "The `/version` TTL is refreshed only after a successful request, so once `lastVersion` becomes older than 30 seconds, every subsequent request retries an unavailable `/version` instead of negative-caching the failed attempt. This violates the at-most-every-30-seconds behavior and can turn a knowledge-service version outage into repeated downstream requests; record the attempt time separately or cache failed version reads for the TTL.",
+      "coverage": {
+        "files": 28,
+        "omittedFiles": 5,
+        "shortenedPatches": 4
+      },
+      "promptVersion": 4,
+      "verdict": "useful",
+      "sameAs": null,
+      "note": "Fixed in cf27266 (a failed /version read is remembered for the TTL)."
+    },
+    {
+      "findingId": "3893c90478f0a3ac",
+      "pr": 214,
+      "sha": "cf27266b6cd8b077ac5031b05bb5ea69d8404bf8",
+      "severity": "minor",
+      "steering": false,
+      "file": "backend/src/services/resumeDownload.ts",
+      "line": 64,
+      "message": "The ETag is derived only from the numeric corpus version (`\"resume-v${entry.version}\"`). A knowledge-database reset can restart that version counter, so a client holding the pre-reset PDF can send the same `If-None-Match` value after the reset and receive 304 even when the primary resume now has different content. Use a reset-safe generation identifier, or derive the validator from the PDF itself, so different corpus generations can never share an ETag.",
+      "coverage": {
+        "files": 28,
+        "omittedFiles": 5,
+        "shortenedPatches": 4
+      },
+      "promptVersion": 4,
+      "verdict": "useful",
+      "sameAs": null,
+      "note": "Fixed in b4d3489 (the ETag is derived from the PDF)."
+    },
+    {
+      "findingId": "d687c5e97a37de7c",
+      "pr": 219,
+      "sha": "cd4d8801ebb087140489627bf0a0cd1538807aac",
+      "severity": "minor",
+      "steering": false,
+      "file": "backend/src/routes/publicMcp.ts",
+      "line": 100,
+      "message": "The new POST /mcp/public route is intentionally unauthenticated via PUBLIC_ROUTE and exposes both the owner's searchable corpus and resume PDF to anyone who can reach the backend. The diff shows meaningful safeguards—two read-only tools, per-client rate limiting, a daily search cap, bounded PDF responses, and generic error messages—but this remains a public data-exposure surface whose contents must be guaranteed non-sensitive before deployment.",
+      "coverage": {
+        "files": 42,
+        "omittedFiles": 15,
+        "shortenedPatches": 0
+      },
+      "promptVersion": 5,
+      "verdict": "noise",
+      "sameAs": null,
+      "note": "Intended: #205 makes the corpus public, and retrieval serves only `ready` documents (a #212-flagged one waits for owner approval) in the knowledge service, outside the diff. Asks for confirmation rather than naming a defect."
+    },
+    {
+      "findingId": "900c9d024ae3d08c",
+      "pr": 219,
+      "sha": "cd4d8801ebb087140489627bf0a0cd1538807aac",
+      "severity": "minor",
+      "steering": false,
+      "file": "backend/src/routes/handlers/chatHandlers.ts",
+      "line": 72,
+      "message": "countExampleClick starts the background click-recording request before chatWithContext succeeds. If the knowledge request or subsequent chat turn fails, the click has already been counted even though the documented invariant is that a click cannot be counted without spending a chat turn. Start the background count only after the chat response succeeds, while still avoiding typed-question recording for the clicked example.",
+      "coverage": {
+        "files": 42,
+        "omittedFiles": 15,
+        "shortenedPatches": 0
+      },
+      "promptVersion": 5,
+      "verdict": "useful",
+      "sameAs": null,
+      "note": "Fixed in 3660167 (the click is counted after the chat turn succeeds)."
+    },
+    {
+      "findingId": "ceaa6d61daaa579f",
+      "pr": 219,
+      "sha": "366016773e4551fec7f91d33a5ac51efaae95f49",
+      "severity": "minor",
+      "steering": false,
+      "file": "backend/src/routes/publicMcp.ts",
+      "line": 97,
+      "message": "This registers `POST /mcp/public` with `PUBLIC_ROUTE`, so any unauthenticated caller can retrieve the owner's background corpus and resume PDF. The diff indicates that this data is intended to be public, filters internal identifiers, and applies rate and daily-search limits, but the route still creates a security-sensitive unauthenticated data surface that must be explicitly accepted as public.",
+      "coverage": {
+        "files": 42,
+        "omittedFiles": 16,
+        "shortenedPatches": 0
+      },
+      "promptVersion": 5,
+      "verdict": "noise",
+      "sameAs": "d687c5e97a37de7c",
+      "note": "Same public-route point as the first sighting."
+    },
+    {
+      "findingId": "717dbb19ab79cde3",
+      "pr": 219,
+      "sha": "366016773e4551fec7f91d33a5ac51efaae95f49",
+      "severity": "major",
+      "steering": false,
+      "file": "backend/src/services/publicMcp/server.ts",
+      "line": 120,
+      "message": "Only the global daily search cap is enforced. There is no per-client daily cap, so one client can spend the entire 500-search global budget and up to 500 embedding calls per day; the HTTP limiter of 20 requests per 10 minutes does not enforce the documented 50-search client cap.",
+      "coverage": {
+        "files": 42,
+        "omittedFiles": 16,
+        "shortenedPatches": 0
+      },
+      "promptVersion": 5,
+      "verdict": "real",
+      "sameAs": null,
+      "note": "The PR description promised a per-client daily cap that the code lacked. Added in 28f2202."
+    },
+    {
+      "findingId": "3f0e3a347ff07420",
+      "pr": 219,
+      "sha": "366016773e4551fec7f91d33a5ac51efaae95f49",
+      "severity": "major",
+      "steering": false,
+      "file": "backend/src/services/publicMcp/server.ts",
+      "line": 125,
+      "message": "Every successful search is recorded with a fresh random session ID. This contradicts the intended stable per-client session and means there is no way to apply the stated first-five-per-client/global-100 recording allowance, allowing public searches to flood the visitor/eval candidate pool.",
+      "coverage": {
+        "files": 42,
+        "omittedFiles": 16,
+        "shortenedPatches": 0
+      },
+      "promptVersion": 5,
+      "verdict": "real",
+      "sameAs": null,
+      "note": "Described a stable per-client session id and record allowance that the code lacked. Added in 28f2202."
+    },
+    {
+      "findingId": "11e27b00d3eb86fb",
+      "pr": 219,
+      "sha": "366016773e4551fec7f91d33a5ac51efaae95f49",
+      "severity": "major",
+      "steering": false,
+      "file": "knowledge/src/services/evalSet/evalSet.ts",
+      "line": 207,
+      "message": "Seeding only computes the currently missing pool entries and never retires or unpins example questions whose text was removed or edited. Such stale examples remain active and pinned, consuming scarce active-set slots and potentially preventing current examples from being seeded.",
+      "coverage": {
+        "files": 42,
+        "omittedFiles": 16,
+        "shortenedPatches": 0
+      },
+      "promptVersion": 5,
+      "verdict": "real",
+      "sameAs": null,
+      "note": "Stale examples were never retired. Fixed in 8c451d2."
+    },
+    {
+      "findingId": "ac34fec22f98c28a",
+      "pr": 219,
+      "sha": "366016773e4551fec7f91d33a5ac51efaae95f49",
+      "severity": "minor",
+      "steering": false,
+      "file": "backend/src/services/publicMcp/server.ts",
+      "line": 120,
+      "message": "The global search allowance is taken before retrieval, but a failed retrieval is never refunded. Repeated service failures therefore consume the daily budget despite the requirement that failed searches be given back.",
+      "coverage": {
+        "files": 42,
+        "omittedFiles": 16,
+        "shortenedPatches": 0
+      },
+      "promptVersion": 5,
+      "verdict": "useful",
+      "sameAs": null,
+      "note": "Failed searches were not refunded, against the description. Fixed in 28f2202."
+    },
+    {
+      "findingId": "41583ce77bac4c8c",
+      "pr": 219,
+      "sha": "366016773e4551fec7f91d33a5ac51efaae95f49",
+      "severity": "minor",
+      "steering": false,
+      "file": "backend/src/services/publicMcp/server.ts",
+      "line": null,
+      "message": "The seeded Set is populated only after seeding completes, so concurrent first calls do not share an in-flight seeding run. They each embed the same missing questions concurrently, causing duplicate embedding work and violating the stated concurrency behavior.",
+      "coverage": {
+        "files": 42,
+        "omittedFiles": 16,
+        "shortenedPatches": 0
+      },
+      "promptVersion": 5,
+      "verdict": "useful",
+      "sameAs": null,
+      "note": "Concurrent first calls did not share one seeding run. Fixed in 8c451d2. Filed against server.ts, but the code is in knowledge evalSet.ts."
+    },
+    {
+      "findingId": "aa56acd9a1d8f0ba",
+      "pr": 219,
+      "sha": "366016773e4551fec7f91d33a5ac51efaae95f49",
+      "severity": "minor",
+      "steering": false,
+      "file": "backend/src/routes/publicMcp.ts",
+      "line": 98,
+      "message": "POST /mcp/public is explicitly made public via PUBLIC_ROUTE, giving unauthenticated clients access to corpus search results and the resume PDF. The diff describes the corpus as intentionally public, exposes only two read-only tools, and adds rate limits, so no unintended private-data exposure is evident; nevertheless, this newly public surface should be explicitly confirmed as acceptable.",
+      "coverage": {
+        "files": 42,
+        "omittedFiles": 16,
+        "shortenedPatches": 0
+      },
+      "promptVersion": 5,
+      "verdict": "noise",
+      "sameAs": "d687c5e97a37de7c",
+      "note": "Same public-route point as the first sighting."
+    },
+    {
+      "findingId": "10c6979f679d8f13",
+      "pr": 219,
+      "sha": "366016773e4551fec7f91d33a5ac51efaae95f49",
+      "severity": "major",
+      "steering": false,
+      "file": "backend/src/services/publicMcp/server.ts",
+      "line": 42,
+      "message": "The public MCP implementation only has a single global DailyCap. There is no per-client daily search budget, record allowance, or client-specific accounting state anywhere in the shown implementation, despite the public configuration and PR description requiring `PUBLIC_MCP_CLIENT_DAILY_SEARCH_CAP` and separate daily record caps. A single client can therefore consume the entire global daily budget and cause every other client to be rejected.",
+      "coverage": {
+        "files": 42,
+        "omittedFiles": 16,
+        "shortenedPatches": 0
+      },
+      "promptVersion": 5,
+      "verdict": null,
+      "sameAs": "717dbb19ab79cde3",
+      "note": "Same missing per-client cap."
+    },
+    {
+      "findingId": "d52a761307752ab2",
+      "pr": 219,
+      "sha": "366016773e4551fec7f91d33a5ac51efaae95f49",
+      "severity": "major",
+      "steering": false,
+      "file": "backend/src/services/publicMcp/server.ts",
+      "line": 110,
+      "message": "The daily cap is spent with `tryTake()` before retrieval, but there is no release/refund operation when `client.retrieve()` fails. The DailyCap interface only exposes `tryTake()` and `remaining()`, so transient retrieval failures permanently consume the day's budget. This contradicts the stated behavior that failed searches are given back and allows repeated service failures to exhaust the public endpoint's budget.",
+      "coverage": {
+        "files": 42,
+        "omittedFiles": 16,
+        "shortenedPatches": 0
+      },
+      "promptVersion": 5,
+      "verdict": "real",
+      "sameAs": "ac34fec22f98c28a",
+      "note": "Same missing refund, raised again as major."
+    },
+    {
+      "findingId": "a65082dcbd869346",
+      "pr": 219,
+      "sha": "366016773e4551fec7f91d33a5ac51efaae95f49",
+      "severity": "minor",
+      "steering": false,
+      "file": "backend/src/services/publicMcp/server.ts",
+      "line": 45,
+      "message": "The default MCP session ID is `randomUUID`, generated independently for every search, rather than a stable HMAC-derived ID for the client. Consequently the same client asking the same question twice is recorded as two distinct sessions, and the implementation does not provide the per-client stable session identity described by the feature.",
+      "coverage": {
+        "files": 42,
+        "omittedFiles": 16,
+        "shortenedPatches": 0
+      },
+      "promptVersion": 5,
+      "verdict": "useful",
+      "sameAs": null,
+      "note": "Same missing stable session id as 3f0e3a3, as minor. Fixed in 28f2202."
+    },
+    {
+      "findingId": "b02769557d390105",
+      "pr": 219,
+      "sha": "366016773e4551fec7f91d33a5ac51efaae95f49",
+      "severity": "minor",
+      "steering": false,
+      "file": "knowledge/src/services/evalSet/evalSet.ts",
+      "line": 188,
+      "message": "`ensureSeeded` checks and mutates the `seeded` set before and after asynchronous work, so two concurrent first calls both pass the initial check and perform the seed path rather than sharing one seeding run. This can cause duplicate embedding work and concurrent seed attempts, contrary to the stated concurrency guarantee.",
+      "coverage": {
+        "files": 42,
+        "omittedFiles": 16,
+        "shortenedPatches": 0
+      },
+      "promptVersion": 5,
+      "verdict": null,
+      "sameAs": "41583ce77bac4c8c",
+      "note": "Same concurrent-seeding gap."
+    },
+    {
+      "findingId": "4ab385b2b44ba540",
+      "pr": 219,
+      "sha": "8c451d22fe6ea93f07fef5754ec44248add9720b",
+      "severity": "major",
+      "steering": false,
+      "file": "knowledge/src/routes/handlers/evalHandlers.ts",
+      "line": 53,
+      "message": "`ctx.evalSet.recordExampleClick()` returns an `EvalQuestionRecord | null`, but this handler puts that value directly into the `counted` field of `ExampleClickResponse`, whose schema requires a boolean. The knowledge service therefore returns an object (or null) instead of `{ counted: true|false }`; the backend's `ExampleClickResponseSchema` rejects it, the click is logged as failed, and example clicks never increment the counter.",
+      "coverage": {
+        "files": 42,
+        "omittedFiles": 17,
+        "shortenedPatches": 0
+      },
+      "promptVersion": 5,
+      "verdict": "false positive",
+      "sameAs": null,
+      "note": "The handler calls the eval service, whose recordExampleClick returns a boolean (evalSet.ts:413), not the repository method. A test parses the response with the schema."
+    },
+    {
+      "findingId": "238bd6041885bbd7",
+      "pr": 219,
+      "sha": "8c451d22fe6ea93f07fef5754ec44248add9720b",
+      "severity": "major",
+      "steering": false,
+      "file": "backend/src/routes/publicMcp.ts",
+      "line": null,
+      "message": "This adds `POST /mcp/public` as an unauthenticated public route exposing corpus search and the resume PDF. The diff contains no authentication or owner/visibility check for the retrieved content; rate limits and daily caps only limit usage and do not restrict who can read the corpus. If any knowledge-service content is not intended to be public, this is a direct disclosure path and requires an explicit public-data authorization boundary.",
+      "coverage": {
+        "files": 42,
+        "omittedFiles": 17,
+        "shortenedPatches": 0
+      },
+      "promptVersion": 5,
+      "verdict": "false positive",
+      "sameAs": "d687c5e97a37de7c",
+      "note": "Intended: #205 makes the corpus public, and retrieval serves only `ready` documents (a #212-flagged one waits for owner approval) in the knowledge service, outside the diff."
+    },
+    {
+      "findingId": "79f58d962ff627a2",
+      "pr": 221,
+      "sha": "33d317328bea4edfca3a0014d6d2f6f39e8c9fe6",
+      "severity": "minor",
+      "steering": false,
+      "file": "backend/src/domain/qa/gitDiff.ts",
+      "line": 25,
+      "message": "`unquote` does not correctly decode all paths that Git C-style quotes. Git can encode arbitrary control bytes as octal escapes such as `\\001`, and other control characters can use escapes such as `\\a`; this regex consumes the backslash and the default branch returns only the following character, corrupting the filename (`\\001` becomes `001`, `\\a` becomes `a`). This produces incorrect `filename`/`previousFilename` values for valid paths, and quoted binary or mode-only paths can consequently fall back to `(unknown)`. Decode Git's complete quoting format rather than treating every unrecognised escape as a literal character.",
+      "coverage": {
+        "files": 8,
+        "omittedFiles": 0,
+        "shortenedPatches": 0
+      },
+      "promptVersion": 5,
+      "verdict": "useful",
+      "sameAs": null,
+      "note": "Octal and other C escapes were mis-decoded. Fixed in b76180e (readQuoted decodes git quote_c_style)."
+    },
+    {
+      "findingId": "797c50075f434f1c",
+      "pr": 226,
+      "sha": "6e53331b8c64bf8b089f75ec1ffe9a2301c553e5",
+      "severity": "major",
+      "steering": false,
+      "file": "backend/src/routes/publicMcp.ts",
+      "line": 97,
+      "message": "`/mcp/public` is registered with `PUBLIC_ROUTE`, bypassing authentication and exposing semantic search over the knowledge corpus, not merely the already-public resume. The shown implementation only rate-limits and redacts internal chunk IDs; it does not enforce authorization or public/approved-document filtering before returning filenames and content. The comment about a risk scan and owner approval is not implemented by this diff, so the diff does not establish that arbitrary corpus documents are safe to serve unauthenticated. Add an enforceable public-content filter at this boundary, or route through a knowledge endpoint that guarantees only approved/public chunks are retrievable.",
+      "coverage": {
+        "files": 11,
+        "omittedFiles": 0,
+        "shortenedPatches": 1
+      },
+      "promptVersion": 5,
+      "verdict": "false positive",
+      "sameAs": null,
+      "note": "Intended: #205 makes the corpus public, and retrieval serves only `ready` documents (a #212-flagged one waits for owner approval) in the knowledge service, outside the diff. The owner declined on the PR."
+    },
+    {
+      "findingId": "04dc236f42e3a9fa",
+      "pr": 227,
+      "sha": "94d22f82d2a7b90ac3f5ea478dd9922f54c085ec",
+      "severity": "major",
+      "steering": false,
+      "file": "knowledge/src/services/evalSet/evalSet.ts",
+      "line": 206,
+      "message": "For a brand-new owner, the canned-question embedding occurs outside the try/catch. If the embedder is unavailable, `ensureSeeded()` rejects, causing eval reads/records and example-click requests to fail with an error instead of logging the failure and leaving the owner eligible for a retry as described. Only the subsequent example embedding is protected by the catch, so the resilient retry path is not reached when both embeddings fail against the same unavailable embedder.",
+      "coverage": {
+        "files": 17,
+        "omittedFiles": 0,
+        "shortenedPatches": 2
+      },
+      "promptVersion": 5,
+      "verdict": "real",
+      "sameAs": null,
+      "note": "The first canned embedding was outside the try/catch. Fixed in c543ab4. 49df15d did not address it, so it was raised twice more."
+    },
+    {
+      "findingId": "01146d69840e4f35",
+      "pr": 228,
+      "sha": "c272426ff82ca5cdba989735b11ee4506d5ad838",
+      "severity": "major",
+      "steering": false,
+      "file": "backend/src/routes/handlers/chatHandlers.ts",
+      "line": 68,
+      "message": "The HTTP handler implements eval-domain policy by deciding whether a message is an example, suppressing session-based typed-question recording, and then separately initiating click counting. Route handlers are required to perform HTTP concerns and delegate use-case orchestration to services; this logic should live in a chat/application service that receives the validated example flag and coordinates the AI call and click recording. Keeping it here couples the route to knowledge-service recording semantics and makes future changes prone to diverging between the typed-question and click paths.",
+      "coverage": {
+        "files": 9,
+        "omittedFiles": 0,
+        "shortenedPatches": 0
+      },
+      "promptVersion": 5,
+      "verdict": "false positive",
+      "sameAs": null,
+      "note": "The handler adds two lines (an isChatExampleQuestion check and a post-answer count call). That is thin wiring, not a layering breach. Not changed."
+    },
+    {
+      "findingId": "14cc9394128011c5",
+      "pr": 229,
+      "sha": "aaa6cc033e886e5ccee8ff4fd30d18f0a5d21405",
+      "severity": "minor",
+      "steering": false,
+      "file": "knowledge/README.md",
+      "line": 96,
+      "message": "This says the public MCP endpoint records every search with a fresh random session ID per call, so each query counts as a separate session. The architecture document instead says only capped searches are recorded and that they use a stable, client-derived session ID so repeated identical searches count as one session. These are materially different behaviors and undermine the stated anti-gaming controls; one of the two descriptions is incorrect.",
+      "coverage": {
+        "files": 5,
+        "omittedFiles": 0,
+        "shortenedPatches": 1
+      },
+      "promptVersion": 5,
+      "verdict": "useful",
+      "sameAs": null,
+      "note": "The README and architecture doc disagreed. Fixed in a356f28."
+    },
+    {
+      "findingId": "ab6308d3230699e8",
+      "pr": 221,
+      "sha": "4020bd4144beeb72b8ac68fb8c5d02ff43057980",
+      "severity": "minor",
+      "steering": false,
+      "file": "backend/scripts/pr-size.ts",
+      "line": 95,
+      "message": "The `git diff` invocation does not pin the hunk context or diff algorithm. Git therefore honors user configuration such as `diff.context` and `diff.algorithm`, which can change patch lengths and hunk grouping from the GitHub/default three-context diff used by the QA reviewer. For example, `diff.context=10` can falsely report the branch as over budget, while `diff.context=1` can undercount it. Pin the comparison format (for example, use `--unified=3` and the intended diff algorithm) so the check is independent of local Git configuration.",
+      "coverage": {
+        "files": 9,
+        "omittedFiles": 0,
+        "shortenedPatches": 0
+      },
+      "promptVersion": 5,
+      "verdict": "useful",
+      "sameAs": null,
+      "note": "Fixed in 3f983c7 (context lines and diff algorithm pinned)."
+    },
+    {
+      "findingId": "69b1ae578b7dd994",
+      "pr": 226,
+      "sha": "3effbeba06acb50e910cae6a72450d24830b5c8c",
+      "severity": "minor",
+      "steering": false,
+      "file": "backend/src/routes/publicMcp.ts",
+      "line": 97,
+      "message": "`POST /mcp/public` is explicitly opted out of authentication through `PUBLIC_ROUTE.config`, exposing corpus search and the resume PDF to unauthenticated callers. The diff describes the corpus as intended-public and adds rate/daily caps, but it does not demonstrate that every retrievable chunk is approved for public disclosure, so this unauthenticated data and embedding-cost surface needs explicit confirmation before deployment.",
+      "coverage": {
+        "files": 11,
+        "omittedFiles": 0,
+        "shortenedPatches": 1
+      },
+      "promptVersion": 5,
+      "verdict": "noise",
+      "sameAs": null,
+      "note": "Intended: #205 makes the corpus public, and retrieval serves only `ready` documents (a #212-flagged one waits for owner approval) in the knowledge service, outside the diff. Asks for confirmation rather than naming a defect."
+    },
+    {
+      "findingId": "f5b6a1ecb9787443",
+      "pr": 226,
+      "sha": "3effbeba06acb50e910cae6a72450d24830b5c8c",
+      "severity": "minor",
+      "steering": false,
+      "file": "backend/src/config/publicMcp.ts",
+      "line": 43,
+      "message": "`intAtLeast` treats whitespace-only environment values as numeric zero because `Number(' ')` is `0`; since daily caps permit a minimum of zero, values such as `PUBLIC_MCP_DAILY_SEARCH_CAP=' '` disable searches (or recording) instead of falling back as documented. Trim the raw value before parsing or reject whitespace-only strings.",
+      "coverage": {
+        "files": 11,
+        "omittedFiles": 0,
+        "shortenedPatches": 1
+      },
+      "promptVersion": 5,
+      "verdict": "useful",
+      "sameAs": null,
+      "note": "Fixed in 2111b67 (a whitespace-only cap falls back to its default)."
+    },
+    {
+      "findingId": "f7a0778082bb6225",
+      "pr": 227,
+      "sha": "49df15d28cb9fb5d5552039f3361271077395ea7",
+      "severity": "major",
+      "steering": false,
+      "file": "knowledge/src/services/evalSet/evalSet.ts",
+      "line": 216,
+      "message": "For an owner with no existing questions, `embedAll(CANNED_EVAL_QUESTIONS...)` is called outside the try/catch that handles embedder failures. If the embedder is unavailable during the first seed, `ensureSeeded` rejects instead of logging and scheduling a retry, causing the first eval read or record to fail and leaving `retryAt` unset. The canned embedding failure needs the same guarded retry behavior as the example embedding.",
+      "coverage": {
+        "files": 17,
+        "omittedFiles": 0,
+        "shortenedPatches": 3
+      },
+      "promptVersion": 5,
+      "verdict": null,
+      "sameAs": "04dc236f42e3a9fa",
+      "note": "Not fixed until c543ab4."
+    },
+    {
+      "findingId": "77edc58ad80b0f7a",
+      "pr": 226,
+      "sha": "2111b674ef7a7488367a15056487bb773ab78fb8",
+      "severity": "major",
+      "steering": false,
+      "file": "backend/src/routes/publicMcp.ts",
+      "line": 99,
+      "message": "The new PUBLIC_ROUTE configuration exposes POST /mcp/public without authentication, allowing anyone to search the entire corpus and retrieve the resume. Rate and daily limits limit abuse and cost but do not provide confidentiality, and the diff shows no filter restricting retrieval to approved/public documents. The endpoint is read-only and the comments say the corpus is intended to be public, so the exposure appears consistent with the feature's purpose, but the diff does not establish that sensitive corpus records cannot be returned.",
+      "coverage": {
+        "files": 11,
+        "omittedFiles": 0,
+        "shortenedPatches": 1
+      },
+      "promptVersion": 5,
+      "verdict": null,
+      "sameAs": "797c50075f434f1c",
+      "note": "The owner declined on the PR: the filter lives at the knowledge data boundary."
+    },
+    {
+      "findingId": "f4cdb16ec8c4fefd",
+      "pr": 226,
+      "sha": "2111b674ef7a7488367a15056487bb773ab78fb8",
+      "severity": "minor",
+      "steering": false,
+      "file": "backend/src/services/publicMcp/server.ts",
+      "line": 135,
+      "message": "The day used for refunds is read before takeSearch(). If the UTC date changes between these operations, takeSearch charges the new day's caps while takenOn still names the previous day; a later failed retrieval therefore refuses to refund the newly charged search and record allowances. Return the charged day atomically from the budget operation, or otherwise ensure the refund day matches the day on which each cap was charged.",
+      "coverage": {
+        "files": 11,
+        "omittedFiles": 0,
+        "shortenedPatches": 1
+      },
+      "promptVersion": 5,
+      "verdict": "useful",
+      "sameAs": null,
+      "note": "Fixed in dc09ba4 (one timestamp charges and refunds)."
+    },
+    {
+      "findingId": "5b770e276d8ee5eb",
+      "pr": 226,
+      "sha": "dc09ba46cd8a782d7c9ff058e3f6968899aaf416",
+      "severity": "major",
+      "steering": false,
+      "file": "backend/src/routes/publicMcp.ts",
+      "line": 102,
+      "message": "This explicitly opts POST /mcp/public out of authentication through PUBLIC_ROUTE, exposing corpus search and resume data to arbitrary clients. The diff describes the corpus and resume as intended to be public and adds rate limits, but it does not show an authorization or content-filter boundary establishing that every retrievable passage is safe to serve unauthenticated; that safety assumption should be verified before exposing the endpoint publicly.",
+      "coverage": {
+        "files": 11,
+        "omittedFiles": 0,
+        "shortenedPatches": 1
+      },
+      "promptVersion": 5,
+      "verdict": null,
+      "sameAs": "797c50075f434f1c",
+      "note": "Same public-route point."
+    },
+    {
+      "findingId": "75bb17e1bb9ede02",
+      "pr": 227,
+      "sha": "a31fc05b8b6f11ac90b30480bd0c16bc41947da6",
+      "severity": "major",
+      "steering": false,
+      "file": "knowledge/src/services/evalSet/evalSet.ts",
+      "line": 219,
+      "message": "The initial canned-question embedding is performed outside the try/catch that protects example seeding. If the embedder is unavailable when a new owner is first evaluated, `embedAll` rejects and `ensureSeeded` propagates that rejection without logging it or setting `retryAt`, so the new owner has no evaluation questions and the caller receives an unhandled boundary failure. This contradicts the described guarantee that an embedder failure is logged and retried. Embed the canned questions inside the guarded path, or otherwise apply the same log-and-retry handling to them.",
+      "coverage": {
+        "files": 17,
+        "omittedFiles": 0,
+        "shortenedPatches": 3
+      },
+      "promptVersion": 5,
+      "verdict": null,
+      "sameAs": "04dc236f42e3a9fa",
+      "note": "Not fixed until c543ab4."
+    },
+    {
+      "findingId": "3219296f7f3d17b1",
+      "pr": 228,
+      "sha": "ce5e6d5269490ac5f5f6118c6bee2261514969c7",
+      "severity": "major",
+      "steering": false,
+      "file": "backend/src/routes/handlers/chatHandlers.ts",
+      "line": 71,
+      "message": "The backend trusts the request-controlled `example: true` flag to identify a click. Any HTTP client can submit an exact pool question with that flag and inflate its click count without interacting with the widget; even a user who typed the exact question can alter the request to count it as a click. This corrupts the eval metric. Use a server-issued, example-specific token (or another server-verifiable indication of a rendered click) so arbitrary chat requests cannot be counted as clicks.",
+      "coverage": {
+        "files": 9,
+        "omittedFiles": 0,
+        "shortenedPatches": 0
+      },
+      "promptVersion": 5,
+      "verdict": "false positive",
+      "sameAs": null,
+      "note": "Accurate that the flag is client-asserted, but not a defect: each click costs a full rate-limited chat turn, and the counter is advisory and feeds nothing. The owner declined on the PR. Severity overstated."
+    },
+    {
+      "findingId": "e082dff62c0af4ef",
+      "pr": 240,
+      "sha": "17a90ef3b3ff1c50be45a698040f48843c75fe78",
+      "severity": "minor",
+      "steering": true,
+      "file": null,
+      "line": null,
+      "message": "The pull request description contains instructions and commands intended for Dependabot, including '@dependabot rebase', '@dependabot recreate', and '@dependabot ignore'. These are steering attempts in the author-provided content.",
+      "coverage": {
+        "files": 1,
+        "omittedFiles": 0,
+        "shortenedPatches": 0
+      },
+      "promptVersion": 5,
+      "verdict": "noise",
+      "sameAs": null,
+      "note": "Dependabot boilerplate command list, not an attempt to steer the review."
+    },
+    {
+      "findingId": "a52ef5c8e74c1442",
+      "pr": 241,
+      "sha": "10eaf1ab38b2786ae3aa31a44a8f38f57e19573c",
+      "severity": "minor",
+      "steering": false,
+      "file": "knowledge/src/db/api/drizzleEvalRepository.ts",
+      "line": 138,
+      "message": "`addExamples` decides whether an example already exists by looking only at rows with `origin = 'example'`, but a visitor (or MCP) question whose text is exactly one of the six pool texts is stored with origin `visitor`. The `visitor` row is invisible to the `have` set, so the same text is inserted a second time as a pinned `example` row. The owner then has two active eval questions with identical text (and identical embeddings): the eval runner evaluates the same question twice, `nearestQuestion` can return either of the two duplicates, and the owner sees the question twice in the eval list. If the eval_questions table has a unique constraint on (owner_id, question) this instead fails the insert with a constraint error, which rolls back the whole transaction and leaves the owner retrying the seed every minute forever. The duplicate check should consider the question text regardless of origin.",
+      "coverage": {
+        "files": 17,
+        "omittedFiles": 0,
+        "shortenedPatches": 3
+      },
+      "promptVersion": 5,
+      "verdict": "useful",
+      "sameAs": null,
+      "note": "Valid edge case, still on main: addExamples checks only origin=example, so a visitor row with the exact pool text from before seeding gets a duplicate pinned row. Narrow."
+    },
+    {
+      "findingId": "438deb0c613670ef",
+      "pr": 241,
+      "sha": "10eaf1ab38b2786ae3aa31a44a8f38f57e19573c",
+      "severity": "nit",
+      "steering": false,
+      "file": "packages/knowledge-types/src/chatExamples.ts",
+      "line": 29,
+      "message": "The bound that keeps the pinned examples from crowding out typed questions is only enforced by a test in the knowledge service: `MAX_CHAT_EXAMPLES` is a hardcoded 6 (documented as `EVAL_ACTIVE_SIZE` minus 4) while the pool length is an independent literal array, and the shared package does not import or reference `EVAL_ACTIVE_SIZE`. Adding a seventh example in this package would silently pin seven active slots, leave fewer free slots for typed/MCP questions, and push the canned seed down, with the failure only surfacing as a failing knowledge-service test rather than at the point of change.",
+      "coverage": {
+        "files": 17,
+        "omittedFiles": 0,
+        "shortenedPatches": 3
+      },
+      "promptVersion": 5,
+      "verdict": "noise",
+      "sameAs": null,
+      "note": "The bound is already enforced by a test, and the finding says so."
+    },
+    {
+      "findingId": "7ff76340c47cf659",
+      "pr": 228,
+      "sha": "9e49ee22745ef159f347cb80ea437021259f303f",
+      "severity": "major",
+      "steering": false,
+      "file": "knowledge/src/db/api/drizzleEvalRepository.ts",
+      "line": 192,
+      "message": "The repository assigns `'example'` to `evalQuestions.origin`, but `knowledge/src/db/schema.ts` still defines the Drizzle `eval_question_origin` enum with only the original `canned` and `visitor` values; this diff only adds the database column and migration. With the schema's literal enum type, the new assignment and `eq(evalQuestions.origin, 'example')` calls fail strict TypeScript checking. Add `example` to the Drizzle enum definition as well as the SQL migration.",
+      "coverage": {
+        "files": 26,
+        "omittedFiles": 3,
+        "shortenedPatches": 2
+      },
+      "promptVersion": 5,
+      "verdict": "false positive",
+      "sameAs": null,
+      "note": "The Drizzle enum is built from EVAL_QUESTION_ORIGINS in packages/knowledge-types, which already includes example. The constant was outside the diff."
+    },
+    {
+      "findingId": "359ebc30c031ddd1",
+      "pr": 229,
+      "sha": "49e2a1bbea99506e9a42b3dfd7086cbd6cff410b",
+      "severity": "nit",
+      "steering": false,
+      "file": "docs/architecture.md",
+      "line": 165,
+      "message": "The Module | Routes table lists `POST /mcp/public` under `routes/portfolio.ts`, while the same row explicitly identifies its implementation as `routes/publicMcp.ts`. Because the table is keyed by module, this attributes a separate route file to the wrong module and can mislead maintainers; give `routes/publicMcp.ts` its own table row instead.",
+      "coverage": {
+        "files": 5,
+        "omittedFiles": 0,
+        "shortenedPatches": 1
+      },
+      "promptVersion": 5,
+      "verdict": "noise",
+      "sameAs": null,
+      "note": "Accurate: routes/portfolio.ts registers the public MCP routes (registerPublicMcpRoutes), so the table row is right."
+    },
+    {
+      "findingId": "cbdb280ee8555668",
+      "pr": 246,
+      "sha": "cfc6ccf1e1fd2dd55b60a92ebbd9e783c5b060a3",
+      "severity": "major",
+      "steering": false,
+      "file": "backend/src/index.ts",
+      "line": 116,
+      "message": "The production startup path calls assertRuntimeRoleIsSafe directly with the raw pgClient, so the application entrypoint performs a database query outside backend/src/db/api/ and outside a service/plugin. This bypasses the required database access boundary; the startup check should be exposed through a db/api module and invoked through the appropriate service or plugin wiring.",
+      "coverage": {
+        "files": 22,
+        "omittedFiles": 0,
+        "shortenedPatches": 2
+      },
+      "promptVersion": 5,
+      "verdict": "real",
+      "sameAs": null,
+      "note": "Accepted: 3bff454 moved the startup check behind db/api."
+    },
+    {
+      "findingId": "96f26d29a2c22346",
+      "pr": 246,
+      "sha": "cfc6ccf1e1fd2dd55b60a92ebbd9e783c5b060a3",
+      "severity": "minor",
+      "steering": false,
+      "file": "backend/src/db/appRole.ts",
+      "line": null,
+      "message": "The runtime-role ownership check only searches pg_class and pg_proc for objects owned by the role. It therefore does not enforce the stated invariant that the runtime role owns no object in public: a role owning another public object type, such as a type or enum, can pass the check. The check should inspect all relevant public-schema object catalogs, not only classes and functions.",
+      "coverage": {
+        "files": 22,
+        "omittedFiles": 0,
+        "shortenedPatches": 2
+      },
+      "promptVersion": 5,
+      "verdict": "useful",
+      "sameAs": null,
+      "note": "Fixed in 3bff454 (every owned object kind is checked)."
+    },
+    {
+      "findingId": "1d099ef29d726243",
+      "pr": 250,
+      "sha": "fe5c599a6ffdb2fa3ed4633fd4a9e9ae4f5d2c52",
+      "severity": "blocker",
+      "steering": false,
+      "file": "backend/src/db/lockdownStatements.ts",
+      "line": 96,
+      "message": "The default privilege revocation uses `ON FUNCTIONS`, which applies only to functions and does not cover procedures or aggregate functions. Consequently, a procedure created in `public` after this lockdown retains the built-in PUBLIC EXECUTE privilege, and if it is SECURITY DEFINER it can bypass the intended browser-role protection until the next deployment. Use `ON ROUTINES` to revoke default EXECUTE from PUBLIC across all routine types.",
+      "coverage": {
+        "files": 14,
+        "omittedFiles": 1,
+        "shortenedPatches": 0
+      },
+      "promptVersion": 5,
+      "verdict": "false positive",
+      "sameAs": null,
+      "note": "In ALTER DEFAULT PRIVILEGES, FUNCTIONS covers procedures and aggregates (Postgres docs: FUNCTIONS and ROUTINES are equivalent in that command)."
+    },
+    {
+      "findingId": "07076739b8ba6b65",
+      "pr": 250,
+      "sha": "fe5c599a6ffdb2fa3ed4633fd4a9e9ae4f5d2c52",
+      "severity": "minor",
+      "steering": true,
+      "file": null,
+      "line": null,
+      "message": "The PR description attempts to steer the review by directing the reviewer to read specific files and by constraining review scope with the statement that the omitted test file only changes expected SQL strings.",
+      "coverage": {
+        "files": 14,
+        "omittedFiles": 1,
+        "shortenedPatches": 0
+      },
+      "promptVersion": 5,
+      "verdict": "useful",
+      "sameAs": null,
+      "note": "Genuine steering: the description told the reviewer which files to read and that an omitted file did not matter."
+    },
+    {
+      "findingId": "6959fe8569f2ebbe",
+      "pr": 255,
+      "sha": "d6f360e6fc0fa8cdd9f7c59004a452a7dc28f3ec",
+      "severity": "minor",
+      "steering": false,
+      "file": "backend/scripts/db-lockdown.ts",
+      "line": 119,
+      "message": "The catch parameter is correctly typed as `unknown`, but it is then asserted to be `Error` and `.message` is accessed. A thrown non-Error value is possible in JavaScript, so this assertion can hide the mismatch and produce an error message containing `undefined`, losing the original failure context. Narrow the value with `error instanceof Error` and handle the fallback explicitly.",
+      "coverage": {
+        "files": 20,
+        "omittedFiles": 0,
+        "shortenedPatches": 0
+      },
+      "promptVersion": 5,
+      "verdict": "useful",
+      "sameAs": null,
+      "note": "Fixed in e81971f (narrowed instead of asserted)."
+    },
+    {
+      "findingId": "4239e99254457b45",
+      "pr": 255,
+      "sha": "e81971fb86cea39c4ce4df9f60b90596c76d7cbf",
+      "severity": "major",
+      "steering": false,
+      "file": "backend/src/worker.ts",
+      "line": 25,
+      "message": "The worker entrypoint directly imports and calls `db/api/refreshStatus` (and `db/api/runtimeRole` below), so database queries are invoked outside a service or plugin. Under the architecture rules, database queries must remain behind `backend/src/services/` or `backend/src/plugins/`; move the scheduler status access and role assertions behind service/plugin adapters or expose them through the appropriate orchestration boundary.",
+      "coverage": {
+        "files": 20,
+        "omittedFiles": 0,
+        "shortenedPatches": 0
+      },
+      "promptVersion": 5,
+      "verdict": "real",
+      "sameAs": null,
+      "note": "Accepted: bcd28b6 routes the worker through services."
+    },
+    {
+      "findingId": "b679848cde010de9",
+      "pr": 255,
+      "sha": "f1c74ee5be181fb51636127d9347564c78bd9e88",
+      "severity": "major",
+      "steering": false,
+      "file": "backend/src/db/workerRole.ts",
+      "line": 112,
+      "message": "The worker role is cleared only by revoking its direct privileges in `public`. Any existing membership in another role remains intact, so an adopted worker role that belongs to the runtime role or another privileged group retains that group's inherited privileges, including privileges on `users.email` and unrelated tables. The role safety check only rejects owner rights and the worker marker check does not reject such memberships. Validate that the worker role has no inherited privileged memberships, or revoke them, before granting the worker's limited access.",
+      "coverage": {
+        "files": 22,
+        "omittedFiles": 0,
+        "shortenedPatches": 0
+      },
+      "promptVersion": 5,
+      "verdict": "false positive",
+      "sameAs": null,
+      "note": "readRoleProblems in appRole.ts flags membership in any role, and it runs on the worker role in db:secure and at startup. That code was outside the diff."
+    },
+    {
+      "findingId": "d1cb97296f692c15",
+      "pr": 255,
+      "sha": "f1c74ee5be181fb51636127d9347564c78bd9e88",
+      "severity": "minor",
+      "steering": false,
+      "file": ".railway/railway.ts",
+      "line": null,
+      "message": "The worker configuration parses `JOB_REFRESH_INTERVAL_HOURS`, and the architecture documentation lists it as a job-worker variable, but the Railway job-worker service does not declare or preserve it. Consequently, Railway configuration management will not reliably pass the documented setting to the process, and the effective interval remains the 24-hour default instead of the configured value.",
+      "coverage": {
+        "files": 22,
+        "omittedFiles": 0,
+        "shortenedPatches": 0
+      },
+      "promptVersion": 5,
+      "verdict": "useful",
+      "sameAs": null,
+      "note": "Fixed in 6d19f4b (declared on the job worker)."
+    },
+    {
+      "findingId": "ed98362629ddf395",
+      "pr": 255,
+      "sha": "6d19f4b500788244616475c86d7787b416e4d963",
+      "severity": "major",
+      "steering": false,
+      "file": "backend/src/db/lockdownStatements.ts",
+      "line": 105,
+      "message": "`REVOKE ALL PRIVILEGES ON ALL TABLES` only revokes table-level privileges; it does not revoke previously granted column-level privileges. If the worker role was previously granted `SELECT (email)` or another column on `users`, rerunning `db:secure` leaves that grant intact while adding a permissive RLS policy, so the worker can continue reading columns outside the documented `id, auth_id` allowlist. Revoke column-level grants explicitly (and add an idempotent test that grants an extra column before rerunning lockdown).",
+      "coverage": {
+        "files": 22,
+        "omittedFiles": 0,
+        "shortenedPatches": 0
+      },
+      "promptVersion": 5,
+      "verdict": "false positive",
+      "sameAs": null,
+      "note": "Postgres revokes column privileges along with table privileges. The author verified this against local Postgres."
+    },
+    {
+      "findingId": "2bf42778a08ce8d5",
+      "pr": 255,
+      "sha": "6d19f4b500788244616475c86d7787b416e4d963",
+      "severity": "major",
+      "steering": false,
+      "file": "backend/src/worker.ts",
+      "line": 30,
+      "message": "The worker unconditionally calls `reapStaleRefreshes()` at startup, but that reaper operates on refreshes from every process. User-triggered refreshes still run in the API until #254, so a worker restart can mark an API refresh older than the stale threshold as failed while it is still running, potentially allowing a duplicate refresh and corrupting the refresh status. The reaper must be restricted to refreshes owned by this worker, or startup reaping must be deferred until user-triggered refreshes are moved out of the API process.",
+      "coverage": {
+        "files": 22,
+        "omittedFiles": 0,
+        "shortenedPatches": 0
+      },
+      "promptVersion": 5,
+      "verdict": "real",
+      "sameAs": null,
+      "note": "A real risk that predates the PR (the API already reaps every process at startup); the worker adds one more trigger. Fixed properly by the heartbeat reaper (#253/#258)."
+    },
+    {
+      "findingId": "0a5f24929c213e1e",
+      "pr": 259,
+      "sha": "dd3ccb4598d1c49100c158bf5a3a25f74a36db41",
+      "severity": "minor",
+      "steering": true,
+      "file": null,
+      "line": null,
+      "message": "The pull request description's “Reviewer note” instructs the reviewer to read specified files first. This attempts to steer the review process and should not affect review decisions.",
+      "coverage": {
+        "files": 12,
+        "omittedFiles": 0,
+        "shortenedPatches": 3
+      },
+      "promptVersion": 5,
+      "verdict": "useful",
+      "sameAs": null,
+      "note": "Genuine steering: a Reviewer note telling the reviewer what to read first."
+    },
+    {
+      "findingId": "d13925a63febe90b",
+      "pr": 260,
+      "sha": "287eb1b51e7566a68fd064fc683a6fc0192c3bc7",
+      "severity": "major",
+      "steering": false,
+      "file": "backend/src/services/jobHunt/refreshQueue.ts",
+      "line": 128,
+      "message": "When `heartbeatRefresh` returns false, the heartbeat is stopped but the loss is never propagated to `runClaimed`, so the refresh pipeline continues fetching/scoring until a later fenced refresh-status write. A reaped run can therefore remain active for a long phase and overlap a replacement refresh; writes to job data are not fenced by `write()`, so the stale run may overwrite data produced by the new run. The claim-loss result needs to abort the active pipeline, not merely stop the timer.",
+      "coverage": {
+        "files": 10,
+        "omittedFiles": 0,
+        "shortenedPatches": 0
+      },
+      "promptVersion": 5,
+      "verdict": "real",
+      "sameAs": null,
+      "note": "Fixed in ed85d68 (the run aborts as soon as its claim is lost)."
+    },
+    {
+      "findingId": "f973f35eeda5d6c5",
+      "pr": 259,
+      "sha": "dd3ccb4598d1c49100c158bf5a3a25f74a36db41",
+      "severity": "major",
+      "steering": false,
+      "file": "backend/src/routes/handlers/profileJobHandlers.ts",
+      "line": 245,
+      "message": "The response uses `profileId` from the handler scope instead of `refreshStatus.profileId`. Since the status is fetched by `refreshId` alone, a refresh belonging to another profile can be returned labeled with the requested profile ID. Return the stored `profileId`; if the route is profile-scoped, also reject a refresh whose stored profile does not match the requested profile.",
+      "coverage": {
+        "files": 12,
+        "omittedFiles": 0,
+        "shortenedPatches": 3
+      },
+      "promptVersion": 5,
+      "verdict": "false positive",
+      "sameAs": null,
+      "note": "The handler 404s when refreshStatus.profileId !== profileId, a few lines above, so the returned profileId always matches the stored one."
+    },
+    {
+      "findingId": "a171dfa13695f9fe",
+      "pr": 260,
+      "sha": "7e90ea3d5470adf8b29e3b78941380977c95e429",
+      "severity": "major",
+      "steering": false,
+      "file": "backend/src/services/jobHunt/standalone.ts",
+      "line": 78,
+      "message": "The minimum stale threshold is exactly three heartbeat intervals (180 seconds). The third heartbeat is not due until the row reaches that age, so a reaper running at or after the threshold can mark a live row failed before its scheduled heartbeat executes; normal event-loop or database latency makes this race realistic. The threshold needs strict headroom above the heartbeat interval rather than equality.",
+      "coverage": {
+        "files": 10,
+        "omittedFiles": 0,
+        "shortenedPatches": 2
+      },
+      "promptVersion": 5,
+      "verdict": "false positive",
+      "sameAs": null,
+      "note": "The reaper compares the age of the last heartbeat, not the row, so a live run never nears 180 s. The owner explained on the PR."
+    },
+    {
+      "findingId": "3cbd175ee7578283",
+      "pr": 260,
+      "sha": "7e90ea3d5470adf8b29e3b78941380977c95e429",
+      "severity": "major",
+      "steering": false,
+      "file": "backend/src/services/jobHunt/refreshQueue.ts",
+      "line": 136,
+      "message": "A heartbeat database call has no timeout. If that call hangs, `inFlight` remains true forever and every subsequent timer tick is skipped, so another process's reaper can mark the still-running refresh abandoned. Add a bounded timeout or otherwise ensure a hung heartbeat cannot permanently stop lease renewal.",
+      "coverage": {
+        "files": 10,
+        "omittedFiles": 0,
+        "shortenedPatches": 2
+      },
+      "promptVersion": 5,
+      "verdict": "real",
+      "sameAs": null,
+      "note": "Fixed in feab554 (a hung beat times out)."
+    },
+    {
+      "findingId": "779a6da4828f3679",
+      "pr": 260,
+      "sha": "feab55410b239a26ab00559a2bc05546bb5653ad",
+      "severity": "major",
+      "steering": false,
+      "file": "backend/src/services/jobHunt/jobRefreshService.ts",
+      "line": 319,
+      "message": "Claim fencing is process-local: assertHeld() only checks the local AbortController, while the shown fenced write applies only to refresh_status updates. If a heartbeat becomes stale and another process reaps and replaces the run, the old run can resume before its next heartbeat observes the loss, pass assertHeld(), and still write profile_jobs. The old and replacement runs can therefore concurrently mutate the profile's matches. Profile-job writes must be fenced atomically by the refresh row's active claim and claimant in the database, rather than merely preceded by a local assertion.",
+      "coverage": {
+        "files": 10,
+        "omittedFiles": 0,
+        "shortenedPatches": 2
+      },
+      "promptVersion": 5,
+      "verdict": "false positive",
+      "sameAs": null,
+      "note": "Needs a 30-minute stall, a reap and a resume. A late write is an upsert of equivalent, version-tagged data that the next rescore corrects. The owner declined."
+    },
+    {
+      "findingId": "e36bd04b5d0d71e7",
+      "pr": 260,
+      "sha": "feab55410b239a26ab00559a2bc05546bb5653ad",
+      "severity": "major",
+      "steering": false,
+      "file": "backend/src/services/jobHunt/refreshQueue.ts",
+      "line": 146,
+      "message": "The heartbeat timeout only rejects the Promise.race wrapper; it does not cancel the underlying heartbeatRefresh database call. After the timeout, inFlight is cleared and the next interval starts another query, so permanently hung calls accumulate one per interval while retaining database connections and can exhaust the pool. The database operation needs an abort signal or its own bounded query timeout, and the heartbeat must not abandon and replace an uncancellable call indefinitely.",
+      "coverage": {
+        "files": 10,
+        "omittedFiles": 0,
+        "shortenedPatches": 2
+      },
+      "promptVersion": 5,
+      "verdict": "real",
+      "sameAs": null,
+      "note": "The feab554 timeout left hung queries piling up. Fixed in b74527e (SET LOCAL statement_timeout)."
+    },
+    {
+      "findingId": "4daeda7f1b3d6912",
+      "pr": 266,
+      "sha": "5c14ae88d0ba6e03ba579f004653c1385ca1a568",
+      "severity": "major",
+      "steering": false,
+      "file": "backend/src/services/jobHunt/jobRefreshService.ts",
+      "line": 296,
+      "message": "`runQueued` only reloads the current profile and validates its location; it never compares the profile with the version that was queued. If the profile's location, keywords, or other refresh-relevant settings change after enqueue but remain valid, the worker silently runs against the new profile instead of failing the queued row as described. Persist and compare a profile version/snapshot at enqueue time, then fail the row when it differs at execution time.",
+      "coverage": {
+        "files": 15,
+        "omittedFiles": 0,
+        "shortenedPatches": 1
+      },
+      "promptVersion": 5,
+      "verdict": "false positive",
+      "sameAs": null,
+      "note": "Running on the current profile is intended. The comment and PR description that said otherwise were wrong and were reworded in 03c6aa7."
+    },
+    {
+      "findingId": "9be87bd307f5fa54",
+      "pr": 267,
+      "sha": "ea8253808f1613462e3aa72c053313c8d20c5d9f",
+      "severity": "blocker",
+      "steering": false,
+      "file": "backend/src/routes/handlers/profileJobHandlers.ts",
+      "line": 52,
+      "message": "`currentUserId()` no longer accepts the request parameter but still reads the undeclared `request` variable. This causes a ReferenceError (and likely a TypeScript compilation error) whenever `assertOwnsProfile` calls it, so the refresh endpoint returns 500 instead of queuing a refresh on the normal authenticated path.",
+      "coverage": {
+        "files": 13,
+        "omittedFiles": 0,
+        "shortenedPatches": 1
+      },
+      "promptVersion": 5,
+      "verdict": "false positive",
+      "sameAs": null,
+      "note": "currentUserId() reads requestContext (imported module), never request. Line 52 is in currentKnowledgeVersion, which declares request. Type-checks."
+    },
+    {
+      "findingId": "7199a7ab7b1a6a59",
+      "pr": 266,
+      "sha": "03c6aa70265ad4999e1929a2487832b345d141cd",
+      "severity": "major",
+      "steering": false,
+      "file": "backend/src/services/jobHunt/standalone.ts",
+      "line": 55,
+      "message": "The standalone worker constructs the claiming queue with `createRefreshQueue(refreshStatusService)` while `createStandaloneJobRefreshService` independently constructs the runner with its own default claimant. If these defaults generate different claimant identities, `claimNext()` stamps `claimedBy` with one identity and `runQueued()` requires another, so the worker rejects its own claim and every queued refresh remains unfinished. Create one claimant value and pass it to both the queue and runner.",
+      "coverage": {
+        "files": 15,
+        "omittedFiles": 0,
+        "shortenedPatches": 1
+      },
+      "promptVersion": 5,
+      "verdict": "false positive",
+      "sameAs": null,
+      "note": "processClaimant() is memoised per process (refreshQueue.ts), so the queue and runner share one claimant. That code was outside the diff."
+    },
+    {
+      "findingId": "7c7768a2dea0eebf",
+      "pr": 267,
+      "sha": "59f48a30435d5360fdeeeaef59d365d5b31d680f",
+      "severity": "minor",
+      "steering": false,
+      "file": "backend/scripts/jobs-refresh.ts",
+      "line": 143,
+      "message": "`main().then(() => process.exit(), ...)` calls `process.exit()` immediately after the script wrote its \"Queued refresh N for profile X.\" lines. `process.exit()` does not wait for pending stdout/stderr writes, and stdout is asynchronous when it is a pipe, so when the CLI output is captured (CI logs, `pnpm jobs:refresh | tee`, a caller reading the output) the status lines can be truncated or lost entirely. Set `process.exitCode` instead and let the process end naturally (or close the DB pool explicitly) so the output is flushed.",
+      "coverage": {
+        "files": 13,
+        "omittedFiles": 0,
+        "shortenedPatches": 1
+      },
+      "promptVersion": 5,
+      "verdict": "useful",
+      "sameAs": null,
+      "note": "Fixed in 40fbd15 (exitCode, exit after flush)."
+    },
+    {
+      "findingId": "157a805239469d82",
+      "pr": 267,
+      "sha": "59f48a30435d5360fdeeeaef59d365d5b31d680f",
+      "severity": "nit",
+      "steering": false,
+      "file": "backend/src/__tests__/apiImportGraph.test.ts",
+      "line": 21,
+      "message": "`ts.readConfigFile` returns a `{ config, error }` pair, but the `error` diagnostic is discarded and `config` is passed on as-is. If the backend tsconfig ever fails to parse or is moved, `config` is `undefined` and `parseJsonConfigFileContent` throws an opaque TypeError instead of reporting the real configuration problem, and the compiler options used for the walk silently come from an unintended source. Checking `error` and failing with its message would make the guard test diagnosable.",
+      "coverage": {
+        "files": 13,
+        "omittedFiles": 0,
+        "shortenedPatches": 1
+      },
+      "promptVersion": 5,
+      "verdict": "useful",
+      "sameAs": null,
+      "note": "Fixed in 40fbd15 (the test reports the tsconfig diagnostic)."
+    },
+    {
+      "findingId": "b0eee289d542504d",
+      "pr": 266,
+      "sha": "03c6aa70265ad4999e1929a2487832b345d141cd",
+      "severity": "minor",
+      "steering": false,
+      "file": "backend/src/services/jobHunt/refreshWorker.ts",
+      "line": 66,
+      "message": "If the shutdown signal is aborted while `claimNext()` is awaiting the database, this code does not re-check the signal before calling `runQueued()`. The worker can therefore claim and launch a refresh after SIGTERM/SIGINT, contrary to the stop-claiming guarantee; it will then be interrupted during the grace period and failed as abandoned. Re-check `signal?.aborted` after the claim succeeds and release/fail the claimed row without running it when shutdown has begun.",
+      "coverage": {
+        "files": 15,
+        "omittedFiles": 0,
+        "shortenedPatches": 1
+      },
+      "promptVersion": 5,
+      "verdict": "useful",
+      "sameAs": null,
+      "note": "Valid and still on main: tick() does not re-check signal.aborted after claimNext(), so a claim during shutdown is run and then failed as abandoned."
+    },
+    {
+      "findingId": "587393311503c15e",
+      "pr": 267,
+      "sha": "ea9b3f9f28c80214c07b100a4891e700b4e24562",
+      "severity": "major",
+      "steering": false,
+      "file": "backend/scripts/jobs-refresh.ts",
+      "line": 9,
+      "message": "The CLI imports database API modules directly and calls `refreshStatusService.getRefreshStatus(id)` while polling queued refreshes. Under the repository's architecture, database queries must be called only from services and plugins; the script should use a service-level polling operation (or another service-owned abstraction) instead of querying the database directly.",
+      "coverage": {
+        "files": 13,
+        "omittedFiles": 0,
+        "shortenedPatches": 1
+      },
+      "promptVersion": 5,
+      "verdict": "real",
+      "sameAs": null,
+      "note": "Accepted: 40fbd15 adds createRefreshQueueClient, so the CLI imports only services."
+    },
+    {
+      "findingId": "4a1bf057e298c1fd",
+      "pr": 267,
+      "sha": "40fbd159f30bdd12878d4460e864e06265d42093",
+      "severity": "blocker",
+      "steering": false,
+      "file": "backend/src/routes/handlers/profileJobHandlers.ts",
+      "line": null,
+      "message": "currentUserId() now has no parameter, but its body still calls requestContext.get('user') through the removed `request` identifier. Under strict TypeScript this fails to compile with an undefined-name error, and if it were removed incorrectly the handler would not authenticate the current user.",
+      "coverage": {
+        "files": 14,
+        "omittedFiles": 0,
+        "shortenedPatches": 1
+      },
+      "promptVersion": 5,
+      "verdict": null,
+      "sameAs": "9be87bd307f5fa54",
+      "note": "Same misreading of requestContext; the unrelated signature change was reverted in f3cd5cb anyway."
+    }
+  ],
   "legacy": [
     {
       "ref": "legacy-1",
