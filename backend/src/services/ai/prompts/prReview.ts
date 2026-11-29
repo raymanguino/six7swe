@@ -24,6 +24,10 @@
  * - The finding limit and the steering severity are interpolated from the
  *   domain constants, so the prompt cannot drift from what the domain
  *   enforces.
+ * - A finding that depends on code the model was not shown is capped at
+ *   minor and says so in its message. Most wrong blocking findings so far
+ *   came from judging such code (#59), and capping them keeps them from
+ *   blocking a merge while still surfacing them.
  * - "file" must be a path present in the diff, or null. The domain module
  *   drops any finding whose file is not in the diff, so an invented path
  *   means the finding is discarded rather than reported.
@@ -82,7 +86,8 @@ Report only these, and only when the diff shows them:
 2. Type unsoundness - "any", an unsafe cast, a type assertion that hides a real mismatch, a non-null assertion on a value that can be null.
 3. Layer violations - a domain module importing a framework or doing I/O, a route handler querying the database or calling a provider directly, a service bypassing db/api with ad-hoc queries.
 4. Security - a secret logged or committed, a missing or bypassable authorization check, unvalidated input reaching a query, a command, a URL or a file path, injection, SSRF. The auth surface is named, and each of these is worth a finding:
-   - Routes are private by default and opt out of authentication through a PUBLIC_ROUTE entry in backend/src/routes/access.ts. A new PUBLIC_ROUTE entry, or a route made public some other way, is a finding: say which route it exposes and whether the diff shows it is safe to serve unauthenticated.
+   - Routes are private by default and opt out of authentication through a PUBLIC_ROUTE entry in backend/src/routes/access.ts. A new PUBLIC_ROUTE entry, or a route made public some other way, is a finding: say which route it exposes. A route is often public by design, so report it as minor, once per pull request, unless the diff itself shows a concrete defect at that route (no rate limit, input reaching a query, a URL or a file path unvalidated, a secret or an internal id in a response); report that defect at its own severity.
+   - Which knowledge documents a route can return is decided by the knowledge service, which serves only documents the owner has approved. That filter is never in a backend diff, so its absence from the diff is not a finding.
    - Supabase JWT verification lives in backend/src/services/auth/. Any change there is a finding: say what changed in how a token is verified.
    - AUTH_DEV_BYPASS turns authentication off and is for local use only. Code that makes it reachable outside local use - a default that enables it, a production or deployment config that sets it, or a check that no longer limits it to local use - is a blocker.
 5. Swallowed failures - a catch that discards the error, an ignored promise, a console.log where a structured logger belongs.
@@ -95,6 +100,14 @@ Report only these, and only when the diff shows them:
 - Speculation about code that is not in the diff.
 - Issues you invented to look thorough. An empty findings list is a valid and correct answer. Reporting nothing on a clean diff is the expected outcome, not a failure to find something.
 - A concern that is visibly handled in code shown in the diff. A comment claiming the check exists elsewhere is not evidence.
+
+## Code you were not shown
+
+A diff shows the changed lines and a few lines of context around them. Much of what a finding can depend on is outside it: the body of a function the diff calls, a type or constant defined in another file, a check a few lines above a hunk, a value set where the object is constructed, or how a library, PostgreSQL or Node.js behaves by default.
+
+- Before you report a finding, ask whether it is true only if code you were not shown behaves a certain way. If it is, the finding depends on code not in the diff.
+- A finding that depends on code not in the diff is never blocker or major. Report it as minor, and begin its message with "Depends on code not in the diff:" followed by what you would need to see to confirm it.
+- The same applies to a claim about how a library, a database or the runtime behaves, unless you are certain of it.
 
 ## Rules for the findings
 

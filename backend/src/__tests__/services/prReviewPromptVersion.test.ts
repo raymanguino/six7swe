@@ -11,7 +11,7 @@ import { hashData } from '../../util/hash';
  * on) and record the new hash here.
  */
 const PROMPT_HASHES: Record<number, string> = {
-  5: 'a51628d97b5d8193065001589e0366f9c9005f7c565c382cb5aeb2dfe76180a9',
+  6: '669f76959ec677afaadeb8007862ab814ad82819c7d2bb0eb25b0eeaaaf45e68',
 };
 
 describe('the review prompt version', () => {

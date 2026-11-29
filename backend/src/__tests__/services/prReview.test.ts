@@ -348,6 +348,19 @@ describe('the review prompt and the diff builder agree', () => {
     expect(systemPrompt()).toContain('AUTH_DEV_BYPASS');
   });
 
+  it('reports a new public route as minor unless the diff shows a defect there', () => {
+    expect(systemPrompt()).toContain('report it as minor, once per pull request');
+    expect(systemPrompt()).toContain('its absence from the diff is not a finding');
+  });
+
+  it('caps a finding that depends on code not in the diff at minor', () => {
+    expect(systemPrompt()).toContain('## Code you were not shown');
+    expect(systemPrompt()).toContain(
+      'A finding that depends on code not in the diff is never blocker or major.',
+    );
+    expect(systemPrompt()).toContain('"Depends on code not in the diff:"');
+  });
+
   it('does not let a comment claiming a check exists suppress a finding', () => {
     expect(systemPrompt()).not.toContain('already handled elsewhere');
     expect(systemPrompt()).toContain(
