@@ -454,7 +454,7 @@ imports:
 | `RESEND_FROM_EMAIL` | backend | Sender address for outbound mail |
 | `RESEND_FROM_NAME` | backend | Display name for the sender (optional) |
 | `CONTACT_TO_EMAIL` | backend | Where contact form messages go (the form answers 503 without it) |
-| `SUPABASE_URL` | backend | Auth provider; derives the JWKS endpoint |
+| `SUPABASE_URL` | backend (knowledge references it) | Auth provider; derives the JWKS endpoint |
 | `SUPABASE_JWKS_URL` | backend | Explicit JWKS endpoint (optional) |
 | `SUPABASE_JWT_SECRET` | backend | Legacy HS256 mode (optional) |
 | `AUTH_DEV_BYPASS` | backend | Dev-only user impersonation |
