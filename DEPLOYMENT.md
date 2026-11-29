@@ -89,7 +89,8 @@ policy and the watch paths.
    `AUTH_DEV_BYPASS` set.
 3. Set environment variables on the service. `.railway/railway.ts` lists each secret as
    `preserve()`, which keeps the value set in Railway, so a new variable has to be added there as
-   well or the next apply deletes it:
+   well or the next apply deletes it. A secret other services use is set only here, and they
+   reference it ([Variable sources and references](#variable-sources-and-references)):
    - `DATABASE_URL` - PostgreSQL connection string for the backend's **runtime role**, which reads and writes the job hunter's rows and owns no table (see [Database roles](#database-roles))
    - `DATABASE_MIGRATION_URL` - PostgreSQL connection string for the **table owner** (`postgres`), used only by the pre-deploy command. The start command removes it from the server's environment
    - `DATABASE_WORKER_URL` - PostgreSQL connection string for the **scraper worker's role** (`six7swe_worker`), used only by the pre-deploy's `db:secure` to provision it (see [Scraper worker](#6-scraper-worker-and-scheduled-refreshes)). Unset, no worker role is provisioned and a former one is shut out. The start command removes it
@@ -105,10 +106,10 @@ policy and the watch paths.
    - `SUPABASE_URL` - Supabase project URL; the JWKS endpoint is derived from it. Required for the job-hunter routes
    - `SUPABASE_JWKS_URL` - Optional explicit JWKS endpoint
    - `JOB_REFRESH_STALE_MINUTES` - Optional; how long a refresh may go without a heartbeat before it is considered abandoned (default 30, at least 3)
-   - `OWNER_AUTH_ID` - The knowledge base owner's Supabase auth user id; the same value as on the knowledge service. Only this user gets the Knowledge page (`/hunter/knowledge`); everyone else gets 403 on `/knowledge/*`
+   - `OWNER_AUTH_ID` - The knowledge base owner's Supabase auth user id; the only copy (job-worker and knowledge reference it). Only this user gets the Knowledge page (`/hunter/knowledge`); everyone else gets 403 on `/knowledge/*`
    - `KNOWLEDGE_URL` - Written in `railway.ts` as `http://six7sweknowledge.railway.internal:3100`, the knowledge service's private address. **Required in production** with `KNOWLEDGE_SERVICE_KEY`: chat, the fit check, `/resume` and the job hunter all retrieve from the knowledge service, and the server refuses to start without them
-   - `KNOWLEDGE_SERVICE_KEY` - The knowledge service's `KNOWLEDGE_SERVICE_KEY` (same value); opens retrieval, `/version` and `/resume.pdf`
-   - `KNOWLEDGE_OWNER_KEY` - The knowledge service's `KNOWLEDGE_OWNER_KEY` (same value). The backend sends it to the service only after checking the caller is the owner
+   - `KNOWLEDGE_SERVICE_KEY` - The only copy (job-worker and knowledge reference it); opens retrieval, `/version` and `/resume.pdf`
+   - `KNOWLEDGE_OWNER_KEY` - The only copy (knowledge references it). The backend sends it to the service only after checking the caller is the owner
 
 > `AUTH_DEV_BYPASS` must **not** be set in production. The server refuses to
 > start with it enabled when `NODE_ENV=production`.
@@ -376,6 +377,10 @@ else (`backend/src/db/workerRole.ts`; a table added to the refresh goes there to
 `OWNER_AUTH_ID` (a user id, not a credential) picks the profiles scored against it. In production
 it refuses to start with a forbidden variable (`backend/src/config/worker.ts`: the owner URL,
 `RESEND_*`, `SUPABASE_*`, `KNOWLEDGE_OWNER_KEY`, ...) or a role other than the worker role.
+Its `DATABASE_URL`, the secrets and `OWNER_AUTH_ID` reference the backend's (`DATABASE_URL` is
+the backend's `DATABASE_WORKER_URL`); `NODE_ENV`, `KNOWLEDGE_URL` and the refresh schedule are its
+own. A reference reaches the worker under the name `railway.ts` gives it, so referencing a
+forbidden variable fails the same check.
 
 Provisioning, in this order (the role has to exist before the worker can connect):
 
@@ -385,16 +390,13 @@ Provisioning, in this order (the role has to exist before the worker can connect
 3. Deploy the backend with the new code. The pre-deploy log shows `The scraper worker connects
    as six7swe_worker`.
 4. Apply `.railway/railway.ts` ([Changing Railway config](#changing-railway-config)). The plan
-   creates `@six7swe/job-worker`, whose first deploy fails (`Invalid worker configuration`) until
-   step 5.
-5. On the worker, set `DATABASE_URL` (the same value as `DATABASE_WORKER_URL`),
-   `MINIMAX_API_KEY`, `MINIMAX_API_KEY_SECONDARY`, `KNOWLEDGE_SERVICE_KEY`, `OWNER_AUTH_ID` (the
-   backend's values) and `JOB_REFRESH_PROFILE_IDS`, then redeploy it. The log shows
-   `Job worker started`.
+   creates `@six7swe/job-worker` with every variable but `JOB_REFRESH_PROFILE_IDS` already set,
+   as references to the backend's values.
+5. On the worker, set `JOB_REFRESH_PROFILE_IDS` (empty runs only the refreshes users queue), then
+   redeploy it. The log shows `Job worker started`.
 6. Remove any cron that runs `jobs:refresh` on the backend service.
 
-To rotate its password, change `DATABASE_WORKER_URL` and the worker's `DATABASE_URL`, deploy the
-backend, then the worker. Ship a schema change the refresh needs through the backend first.
+To rotate its password, see [Rotating](#variable-sources-and-references). Ship a schema change the refresh needs through the backend first.
 
 `pnpm jobs:refresh -- --profile <id>` queues one by hand for the worker to run (`--wait` follows
 it, and says when no worker picked it up). It launches no Chrome itself.
@@ -607,3 +609,36 @@ After an apply, `railway config plan` should report no changes.
 > export PATH="$(cygpath -u "$(npm root -g)")/@railway/cli/bin:$PATH"
 > railway config plan    # now works
 > ```
+
+### Variable sources and references
+
+A secret several services use is set only on the backend; the others reference it
+(`backend.env.NAME`), getting that one variable under the name `railway.ts` gives it.
+
+| Variable | Referenced by |
+|---|---|
+| `MINIMAX_API_KEY`, `MINIMAX_API_KEY_SECONDARY`, `KNOWLEDGE_SERVICE_KEY`, `OWNER_AUTH_ID` | job-worker, knowledge |
+| `KNOWLEDGE_OWNER_KEY`, `SUPABASE_URL` | knowledge |
+| `DATABASE_WORKER_URL` | job-worker, as its `DATABASE_URL` |
+
+**Rotating.** Keep the old value in a password manager until the services are healthy. Change it
+on the backend. That alone updates no referencing service: redeploy each, in this order.
+
+- `KNOWLEDGE_SERVICE_KEY`, `KNOWLEDGE_OWNER_KEY`: knowledge first, then the backend and the worker;
+  calls answer 401 in between. The two must differ (`knowledge/src/config/env.ts`).
+- MiniMax keys: all three; revoke the old key only once all three run the new one.
+- `DATABASE_WORKER_URL`: the backend first (its pre-deploy sets the role's password), then the
+  worker, which fails until then, so pick a quiet window. To roll back, restore the old value and
+  redeploy the backend, then the worker.
+
+**Switching from per-service copies (once).**
+
+1. `railway config plan` shows only `preserve() → @six7swe/backend.NAME` updates, nothing
+   destroyed.
+2. Save the job-worker's and knowledge service's current values in a password manager, the only
+   rollback. Each must match the backend's (the worker's `DATABASE_URL` against
+   `DATABASE_WORKER_URL`); stop if one differs. Set any the backend lacks (e.g.
+   `MINIMAX_API_KEY_SECONDARY`) on the backend first.
+3. `railway config apply`.
+4. Check each service's resolved values against the saved ones. Once the services are healthy and
+   the worker logs `Job worker started`, discard the copy.
