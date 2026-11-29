@@ -10,9 +10,8 @@
  * knowledge service build with Railpack, and their commands `cd` into the package. The backend
  * builds from `backend/Dockerfile`, whose build context is that same root.
  * Secrets are never written here: `preserve()` keeps the value already set in Railway.
- * A secret several services use is set once (#256): a shared variable (`shared.*`, created in
- * the dashboard, never here) or a backend variable the others reference (`backend.env.*`). See
- * docs/railway-shared-variables.md.
+ * A secret several services use is set once, on the backend, and the other services reference
+ * it (`backend.env.*`, #256). See DEPLOYMENT.md, "Variable sources and references".
  */
 import { defineRailway, github, preserve, project, service } from 'railway/iac';
 
@@ -44,7 +43,7 @@ const backendImage = {
 // service variable holds the whole URL, and the SDK cannot compose one.
 const knowledgeUrl = 'http://six7sweknowledge.railway.internal:3100';
 
-export default defineRailway(({ shared }) => {
+export default defineRailway(() => {
   const frontend = service('@six7swe/frontend', {
     source: repo,
     // Railpack runs `pnpm install` at the workspace root before the build command.
@@ -116,8 +115,10 @@ export default defineRailway(({ shared }) => {
       // The worker role's URL (#243), here so the pre-deploy's `db:secure` provisions its role.
       // The only copy: the job-worker's DATABASE_URL references it.
       DATABASE_WORKER_URL: preserve(),
-      MINIMAX_API_KEY: shared.MINIMAX_API_KEY,
-      MINIMAX_API_KEY_SECONDARY: shared.MINIMAX_API_KEY_SECONDARY,
+      // The only copies of the MiniMax keys: the job-worker and the knowledge service reference
+      // them.
+      MINIMAX_API_KEY: preserve(),
+      MINIMAX_API_KEY_SECONDARY: preserve(),
       RESEND_API_KEY: preserve(),
       RESEND_FROM_EMAIL: preserve(),
       RESEND_FROM_NAME: preserve(),
@@ -132,17 +133,19 @@ export default defineRailway(({ shared }) => {
       CORS_ORIGINS: 'https://ray-manguino.dev,https://six7swe.up.railway.app',
       // The knowledge service's private address, one variable for both clients: retrieval (chat,
       // fitcheck, /resume and the job hunter, the only source of background) and the owner proxy
-      // below. The retrieval key is the shared KNOWLEDGE_SERVICE_KEY the knowledge service checks.
-      // The backend refuses to start in production without both.
+      // below. The retrieval key is the KNOWLEDGE_SERVICE_KEY the knowledge service checks, here
+      // its only copy: the job-worker and the knowledge service reference it. The backend refuses
+      // to start in production without both.
       KNOWLEDGE_URL: knowledgeUrl,
-      KNOWLEDGE_SERVICE_KEY: shared.KNOWLEDGE_SERVICE_KEY,
+      KNOWLEDGE_SERVICE_KEY: preserve(),
       // Chunks retrieved per chat question. Chosen from the #84 chat eval (10 seed questions:
       // stuffed mean 8.50 vs retrieved 9.20 at k=10; the default of 6 did not match stuffed).
       // The service caps it at MAX_RETRIEVE_K (20).
       KNOWLEDGE_RETRIEVE_K: '10',
       // The knowledge owner proxy (/knowledge/*): the backend checks the owner's JWT, then
-      // calls the knowledge service over the private network with its owner key.
-      OWNER_AUTH_ID: shared.OWNER_AUTH_ID,
+      // calls the knowledge service over the private network with its owner key. OWNER_AUTH_ID is
+      // the only copy; the job-worker and the knowledge service reference it.
+      OWNER_AUTH_ID: preserve(),
       // The only copy: the knowledge service references it.
       KNOWLEDGE_OWNER_KEY: preserve(),
     },
@@ -166,13 +169,15 @@ export default defineRailway(({ shared }) => {
       NODE_ENV: 'production',
       // The worker role: a reference to the backend's DATABASE_WORKER_URL.
       DATABASE_URL: backend.env.DATABASE_WORKER_URL,
-      MINIMAX_API_KEY: shared.MINIMAX_API_KEY,
-      MINIMAX_API_KEY_SECONDARY: shared.MINIMAX_API_KEY_SECONDARY,
+      // References to the backend's values, like every variable below but KNOWLEDGE_URL and the
+      // refresh schedule.
+      MINIMAX_API_KEY: backend.env.MINIMAX_API_KEY,
+      MINIMAX_API_KEY_SECONDARY: backend.env.MINIMAX_API_KEY_SECONDARY,
       // Scoring retrieves the owner's background (services/jobHunt/knowledgeSource.ts). OWNER_AUTH_ID
       // (a user id, not a credential) decides which profiles are scored against it.
       KNOWLEDGE_URL: knowledgeUrl,
-      KNOWLEDGE_SERVICE_KEY: shared.KNOWLEDGE_SERVICE_KEY,
-      OWNER_AUTH_ID: shared.OWNER_AUTH_ID,
+      KNOWLEDGE_SERVICE_KEY: backend.env.KNOWLEDGE_SERVICE_KEY,
+      OWNER_AUTH_ID: backend.env.OWNER_AUTH_ID,
       // Comma-separated search profile ids refreshed on schedule; empty, the worker runs only the
       // refreshes users queue through the API.
       JOB_REFRESH_PROFILE_IDS: preserve(),
@@ -229,11 +234,13 @@ export default defineRailway(({ shared }) => {
       // it is pinned here so a change to that default cannot break the private network.
       HOST: '::',
       DATABASE_URL: preserve(),
-      KNOWLEDGE_SERVICE_KEY: shared.KNOWLEDGE_SERVICE_KEY,
+      // References to the backend's values (the only copies), like OWNER_AUTH_ID, SUPABASE_URL and
+      // the MiniMax keys below.
+      KNOWLEDGE_SERVICE_KEY: backend.env.KNOWLEDGE_SERVICE_KEY,
       KNOWLEDGE_OWNER_KEY: backend.env.KNOWLEDGE_OWNER_KEY,
       // Bearer token for the /mcp adapter; unset disables /mcp.
       KNOWLEDGE_MCP_KEY: preserve(),
-      OWNER_AUTH_ID: shared.OWNER_AUTH_ID,
+      OWNER_AUTH_ID: backend.env.OWNER_AUTH_ID,
       // Embeddings only (EMBEDDER defaults to openai). The risk scan and eval use MiniMax below.
       OPENAI_API_KEY: preserve(),
       SUPABASE_URL: backend.env.SUPABASE_URL,
@@ -246,11 +253,10 @@ export default defineRailway(({ shared }) => {
       // (#212). Unset, it is `minimax` whenever MINIMAX_API_KEY is set, and production refuses
       // `none`; named here so the choice is explicit. RISK_SCAN_MODEL overrides MiniMax-M3.
       RISK_SCANNER: 'minimax',
-      // Shared variables, like the backend's and the worker's.
       // The service refuses to boot with RISK_SCANNER=minimax and no MINIMAX_API_KEY. The
       // secondary key is optional: it is tried once when MiniMax answers 429.
-      MINIMAX_API_KEY: shared.MINIMAX_API_KEY,
-      MINIMAX_API_KEY_SECONDARY: shared.MINIMAX_API_KEY_SECONDARY,
+      MINIMAX_API_KEY: backend.env.MINIMAX_API_KEY,
+      MINIMAX_API_KEY_SECONDARY: backend.env.MINIMAX_API_KEY_SECONDARY,
     },
   });
 
