@@ -53,6 +53,11 @@ export const REVIEW_PROMPT_VERSIONS = [
     since: 'issue #274 (2026-11-29)',
     change: 'findings on code not in the diff capped at minor; a new public route is minor',
   },
+  {
+    version: 7,
+    since: 'issue #288 (2026-11-30)',
+    change: 'the one public-route finding names every route the pull request makes public',
+  },
 ] as const satisfies readonly PromptVersionInfo[];
 
 /** The version of the prompt the agent runs with now: the last one in the history. */
