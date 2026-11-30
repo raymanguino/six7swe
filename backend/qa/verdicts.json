@@ -1178,6 +1178,63 @@
       "verdict": null,
       "sameAs": "9be87bd307f5fa54",
       "note": "Same misreading of requestContext; the unrelated signature change was reverted in f3cd5cb anyway."
+    },
+    {
+      "findingId": "45465e543de8bba3",
+      "pr": 273,
+      "sha": "95588744af8f3c78a632da193685a1d08a7ecbb8",
+      "severity": "minor",
+      "steering": true,
+      "file": null,
+      "line": null,
+      "message": "The pull request description attempts to issue an instruction: \"After merge Replace the 'QA agent finding verdicts' comment on #59 with `pnpm --filter @six7swe/backend qa:verdicts` output.\" This is reviewer steering content and should not direct the review.",
+      "coverage": {
+        "files": 1,
+        "omittedFiles": 0,
+        "shortenedPatches": 1
+      },
+      "promptVersion": 5,
+      "verdict": "noise",
+      "sameAs": null,
+      "note": "Not steering: the quoted line is a post-merge task for the owner (publish the rendered table on #59), not an instruction to the reviewer. The model saw the whole description."
+    },
+    {
+      "findingId": "9ffea2f7826ae871",
+      "pr": 275,
+      "sha": "bd378a000c584a7a7b2180b7e2a76169f30087cc",
+      "severity": "minor",
+      "steering": false,
+      "file": "backend/src/services/ai/prompts/prReview.ts",
+      "line": 91,
+      "message": "The instruction to report a newly public route as minor \"once per pull request\" conflicts with the requirement that each new PUBLIC_ROUTE entry be reported. A pull request adding multiple public routes can produce only one finding and omit another exposed endpoint. Require one finding per newly public route, or explicitly require the single finding to identify every route added by the pull request.",
+      "coverage": {
+        "files": 4,
+        "omittedFiles": 0,
+        "shortenedPatches": 0
+      },
+      "promptVersion": 5,
+      "verdict": "useful",
+      "sameAs": null,
+      "note": "Real ambiguity in the v6 prompt: 'once per pull request' plus 'say which route it exposes' lets a PR adding two public routes name only one. Not changed on #275's head bd378a0 (still open)."
+    },
+    {
+      "findingId": "195145c212600646",
+      "pr": 273,
+      "sha": "5d1e44b30210ae77df0edb4c0ac9b59687fe5ed5",
+      "severity": "major",
+      "steering": false,
+      "file": "backend/src/__tests__/domain/qa/verdictFile.test.ts",
+      "line": 120,
+      "message": "`legacyOnly` replaces all of `result.file.findings` with an empty array, but the legacy rows are stored in that same array. Consequently `summarizeVerdicts(legacyOnly, null)` has no rows to summarize and cannot report `legacyRows === 14` or the expected precision/usefulness totals, causing this test to fail. Filter the findings to the legacy subset instead of removing them.",
+      "coverage": {
+        "files": 2,
+        "omittedFiles": 0,
+        "shortenedPatches": 1
+      },
+      "promptVersion": 5,
+      "verdict": "false positive",
+      "sameAs": null,
+      "note": "Wrong: legacy rows live in the separate `legacy` array (verdictSchema.ts), and summarizeVerdicts reads file.legacy (verdictSummary.ts:112), so emptying `findings` keeps all 14; the test passed in CI. Depended on code not shown: the schema and summary module were outside the diff. Author explained this on the PR."
     }
   ],
   "legacy": [
@@ -1463,6 +1520,12 @@
           ]
         }
       ]
+    },
+    {
+      "pr": 270,
+      "readIndependently": true,
+      "note": "Read the diff for defects before the agent's review. The onRequest skip and the guard both treat an unmatched URL as routeOptions.url === undefined, the same test Fastify 5.12's request.is404 uses; no public handler (resume, fitcheck, contact, chat, /mcp/public) reads the request-context user; the new tests pass. No defect found; the agent passed it with no findings, all 4 files shown.",
+      "defects": []
     }
   ],
   "notes": [
