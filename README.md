@@ -55,7 +55,7 @@ The public site at `/`:
   documents retrieved for each question
 - A public MCP server (`POST /mcp/public` on the backend) so anyone's AI client
   can search the same background and fetch the resume, with no key:
-  `claude mcp add --transport http six7swe https://<backend-host>/mcp/public`
+  `claude mcp add --transport http ray-manguino https://mcp.ray-manguino.dev/mcp/public`
   (see `docs/architecture.md`)
 
 ## Job Hunter (signed in)

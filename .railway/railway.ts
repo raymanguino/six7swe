@@ -99,10 +99,20 @@ export default defineRailway(() => {
     preDeploy: 'pnpm db:deploy',
     deploy: { ...restartPolicy },
     replicas: { 'us-west2': 1 },
-    networking: { privateNetworkEndpoint: 'six7swebackend' },
+    // The public MCP server (#206) is the backend's /mcp/public, on its own custom domain. The
+    // Railway-generated domain is declared too: an apply is declarative, and an undeclared one
+    // could be dropped. Both target the pinned PORT below. Check `railway config plan` for the
+    // generated domain's exact key.
+    domains: [{ domain: 'mcp.ray-manguino.dev', port: 8080 }],
+    networking: {
+      privateNetworkEndpoint: 'six7swebackend',
+      serviceDomains: { 'six7swe-backend.up.railway.app': { port: 8080 } },
+    },
     env: {
       NODE_ENV: preserve(),
-      PORT: preserve(),
+      // Pinned (the server listens on $PORT) so the domains above can name the port: a domain
+      // that targets a port the server does not listen on answers 502.
+      PORT: '8080',
       // The runtime role (#242): reads and writes the job hunter's rows and owns no table.
       // `db:secure` creates the role from this URL's user and password (Supabase pooler user
       // `six7swe_app.<project-ref>`). `DATABASE_URL` stays on its current value until the deploy of
@@ -218,7 +228,8 @@ export default defineRailway(() => {
     replicas: { 'us-west2': 1 },
     // Private networking only (six7sweknowledge.railway.internal); the backends call it there.
     // The owner's Knowledge page goes through the backend's /knowledge/* proxy, and the public
-    // MCP server is the backend's /mcp/public (#205), so the service never needs a public domain.
+    // MCP server is the backend's /mcp/public (#205, on mcp.ray-manguino.dev, #206), so this
+    // service never needs a public domain.
     networking: { privateNetworkEndpoint: 'six7sweknowledge' },
     // Only the variables the service requires. Optional ones (EMBEDDER, EMBEDDING_MODEL,
     // FILE_STORE, STORAGE_BUCKET, MAX_UPLOAD_BYTES, RESUME_INGESTION_ON_BOOT, ...) are left

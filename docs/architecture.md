@@ -191,7 +191,7 @@ stays the owner's private server; the knowledge service keeps no public
 domain. Add it to Claude Code with:
 
 ```sh
-claude mcp add --transport http six7swe https://<backend-host>/mcp/public
+claude mcp add --transport http ray-manguino https://mcp.ray-manguino.dev/mcp/public
 ```
 
 - **Tools**, both `readOnlyHint: true`: `search_background { query, k? }`

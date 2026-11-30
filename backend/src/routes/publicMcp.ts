@@ -12,7 +12,7 @@ import { chatClientKey } from './chatRateLimit';
 /**
  * The public MCP endpoint (#205), `POST /mcp/public`: stateless streamable
  * HTTP, no auth, for anyone's MCP client (`claude mcp add --transport http
- * <name> https://<backend-host>/mcp/public`). Not the knowledge service's
+ * <name> https://mcp.ray-manguino.dev/mcp/public`). Not the knowledge service's
  * `/mcp`, which stays the owner's private server.
  *
  * Server-to-server MCP clients send no `Origin`, which CORS does not block
