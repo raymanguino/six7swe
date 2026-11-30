@@ -348,8 +348,10 @@ describe('the review prompt and the diff builder agree', () => {
     expect(systemPrompt()).toContain('AUTH_DEV_BYPASS');
   });
 
-  it('reports a new public route as minor unless the diff shows a defect there', () => {
-    expect(systemPrompt()).toContain('report it as minor, once per pull request');
+  it('reports the new public routes as one minor finding that names each of them', () => {
+    expect(systemPrompt()).toContain(
+      'report every new public route in the pull request together as one minor finding that names each route it makes public',
+    );
     expect(systemPrompt()).toContain('its absence from the diff is not a finding');
   });
 
