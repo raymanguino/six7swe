@@ -71,7 +71,7 @@ policy and the watch paths.
 The backend also declares its public addresses (#206): the custom domain `mcp.ray-manguino.dev`
 (the public MCP server, `https://mcp.ray-manguino.dev/mcp/public`; its DNS record is set at the
 DNS provider) and the Railway-generated `six7swe-backend.up.railway.app`, both targeting the
-pinned port `8080`. The generated domain is declared so an apply does not drop it.
+pinned port `3000`. The generated domain is declared so an apply does not drop it.
 
 1. Leave the **Root Directory** at the default (`/`), the repository root. It is the
    Dockerfile's build context: the image needs the root `package.json`, `pnpm-lock.yaml`,
@@ -99,7 +99,7 @@ pinned port `8080`. The generated domain is declared so an apply does not drop i
    - `DATABASE_URL` - PostgreSQL connection string for the backend's **runtime role**, which reads and writes the job hunter's rows and owns no table (see [Database roles](#database-roles))
    - `DATABASE_MIGRATION_URL` - PostgreSQL connection string for the **table owner** (`postgres`), used only by the pre-deploy command. The start command removes it from the server's environment
    - `DATABASE_WORKER_URL` - PostgreSQL connection string for the **scraper worker's role** (`six7swe_worker`), used only by the pre-deploy's `db:secure` to provision it (see [Scraper worker](#6-scraper-worker-and-scheduled-refreshes)). Unset, no worker role is provisioned and a former one is shut out. The start command removes it
-   - `PORT` - `8080`, pinned in `.railway/railway.ts` so the backend's domains can name the port
+   - `PORT` - `3000`, pinned in `.railway/railway.ts` so the backend's domains can name the port
    - `NODE_ENV` - Set to `production`
    - `MINIMAX_API_KEY` - MiniMax API key
    - `MINIMAX_API_KEY_SECONDARY` - Optional MiniMax key used for one retry when the primary request receives HTTP 429
