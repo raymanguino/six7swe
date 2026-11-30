@@ -48,6 +48,11 @@ export const REVIEW_PROMPT_VERSIONS = [
     since: 'issue #213 (2026-11-20)',
     change: 'the portfolioService layering exception removed with the service',
   },
+  {
+    version: 6,
+    since: 'issue #274 (2026-11-29)',
+    change: 'findings on code not in the diff capped at minor; a new public route is minor',
+  },
 ] as const satisfies readonly PromptVersionInfo[];
 
 /** The version of the prompt the agent runs with now: the last one in the history. */
