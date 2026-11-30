@@ -3,6 +3,7 @@ import { apiRequest, apiUrl } from '../utils/api';
 import { useResumeAvailable } from '../hooks/useResumeAvailable';
 import { INPUT_LIMITS } from '../constants';
 import { CONTACT } from '../content/contact';
+import McpConnect from '../components/McpConnect';
 import {
   ABOUT_STRENGTH_COLUMNS,
   EXPERIENCE,
@@ -740,6 +741,8 @@ export default function Landing({ onSectionChange }: LandingProps) {
           </div>
         </div>
       </section>
+
+      <McpConnect />
 
       <footer className="mt-24 pt-8 border-t border-gray-200 dark:border-gray-700 text-center text-sm text-gray-500 dark:text-gray-400">
         © 2026 Ray Manguino | All rights reserved.

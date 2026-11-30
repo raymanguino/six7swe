@@ -329,6 +329,17 @@ describe('public MCP rate limit', () => {
       },
     });
     expect(browser.headers['access-control-allow-origin']).toBeUndefined();
+
+    // The configured browser origin keeps its grant.
+    const allowed = await h.app.inject({
+      method: 'OPTIONS',
+      url: PUBLIC_MCP_PATH,
+      headers: {
+        origin: 'https://ray-manguino.dev',
+        'access-control-request-method': 'POST',
+      },
+    });
+    expect(allowed.headers['access-control-allow-origin']).toBe('https://ray-manguino.dev');
   });
 
   it('marks every method of the route public', async () => {
