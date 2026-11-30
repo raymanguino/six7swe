@@ -103,16 +103,16 @@ export default defineRailway(() => {
     // Railway-generated domain is declared too: an apply is declarative, and an undeclared one
     // could be dropped. Both target the pinned PORT below. Read `railway config plan` before
     // applying.
-    domains: [{ domain: 'mcp.ray-manguino.dev', port: 8080 }],
+    domains: [{ domain: 'mcp.ray-manguino.dev', port: 3000 }],
     networking: {
       privateNetworkEndpoint: 'six7swebackend',
-      serviceDomains: { 'six7swe-backend.up.railway.app': { port: 8080 } },
+      serviceDomains: { 'six7swe-backend.up.railway.app': { port: 3000 } },
     },
     env: {
       NODE_ENV: preserve(),
       // Pinned (the server listens on $PORT) so the domains above can name the port: a domain
       // that targets a port the server does not listen on answers 502.
-      PORT: '8080',
+      PORT: '3000',
       // The runtime role (#242): reads and writes the job hunter's rows and owns no table.
       // `db:secure` creates the role from this URL's user and password (Supabase pooler user
       // `six7swe_app.<project-ref>`). `DATABASE_URL` stays on its current value until the deploy of
