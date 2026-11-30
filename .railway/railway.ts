@@ -101,8 +101,8 @@ export default defineRailway(() => {
     replicas: { 'us-west2': 1 },
     // The public MCP server (#206) is the backend's /mcp/public, on its own custom domain. The
     // Railway-generated domain is declared too: an apply is declarative, and an undeclared one
-    // could be dropped. Both target the pinned PORT below. Check `railway config plan` for the
-    // generated domain's exact key.
+    // could be dropped. Both target the pinned PORT below. Read `railway config plan` before
+    // applying.
     domains: [{ domain: 'mcp.ray-manguino.dev', port: 8080 }],
     networking: {
       privateNetworkEndpoint: 'six7swebackend',
