@@ -1,5 +1,7 @@
 import { z } from 'zod';
+import { MAX_RETRIEVE_K } from '../contract.js';
 import { isSafeKeySegment } from '../lib/storageKeys.js';
+import { DEFAULT_RERANK_CANDIDATES, MAX_RERANK_CANDIDATES } from '../services/rerank/index.js';
 
 /** Hard ceiling for MAX_UPLOAD_BYTES: uploads are buffered in memory. */
 export const MAX_UPLOAD_BYTES_CEILING = 50 * 1024 * 1024;
@@ -111,6 +113,23 @@ const EnvSchema = z
      */
     EVAL_GAP_SIMILARITY: z.coerce.number().min(-1).max(1).optional(),
     EVAL_OFF_TOPIC_SIMILARITY: z.coerce.number().min(-1).max(1).optional(),
+
+    /**
+     * The optional rerank stage of retrieval (#218). `none` (the default) is
+     * cosine order only; `cohere` reorders a larger cosine pool with Cohere
+     * Rerank; `stub` is offline and deterministic, for development and tests.
+     */
+    RERANKER: z.enum(['none', 'cohere', 'stub']).default('none'),
+    COHERE_API_KEY: z.string().optional(),
+    /** Overrides the default Cohere Rerank model. */
+    RERANK_MODEL: z.string().min(1).optional(),
+    /** Chunks pgvector returns before the rerank cut to `k` (default 40, at most 100). */
+    RERANK_CANDIDATES: z.coerce
+      .number()
+      .int()
+      .min(MAX_RETRIEVE_K, `RERANK_CANDIDATES must be at least ${MAX_RETRIEVE_K}`)
+      .max(MAX_RERANK_CANDIDATES, `RERANK_CANDIDATES must be at most ${MAX_RERANK_CANDIDATES}`)
+      .default(DEFAULT_RERANK_CANDIDATES),
 
     /** Where raw uploaded files are kept. */
     FILE_STORE: z.enum(['supabase', 'local']).default('supabase'),
@@ -255,10 +274,37 @@ const EnvSchema = z
     }
     const riskScanner = chatModel('RISK_SCANNER', riskScannerKind, env.RISK_SCAN_MODEL);
 
-    if (!embedder || !fileStore || !evalAnswerer || !riskScanner) {
+    let reranker: RerankerConfig | undefined;
+    if (env.RERANKER === 'none') {
+      reranker = { kind: 'none' };
+    } else if (env.RERANKER === 'stub') {
+      if (env.NODE_ENV === 'production') {
+        ctx.addIssue({
+          code: 'custom',
+          path: ['RERANKER'],
+          message: 'RERANKER=stub is for development and tests only',
+        });
+      }
+      reranker = { kind: 'stub', candidates: env.RERANK_CANDIDATES };
+    } else if (env.COHERE_API_KEY) {
+      reranker = {
+        kind: 'cohere',
+        apiKey: env.COHERE_API_KEY,
+        model: env.RERANK_MODEL ?? DEFAULT_COHERE_RERANK_MODEL,
+        candidates: env.RERANK_CANDIDATES,
+      };
+    } else {
+      ctx.addIssue({
+        code: 'custom',
+        path: ['COHERE_API_KEY'],
+        message: 'COHERE_API_KEY is required when RERANKER=cohere',
+      });
+    }
+
+    if (!embedder || !fileStore || !evalAnswerer || !riskScanner || !reranker) {
       return z.NEVER;
     }
-    return { ...env, embedder, fileStore, evalAnswerer, riskScanner };
+    return { ...env, embedder, fileStore, evalAnswerer, riskScanner, reranker };
   });
 
 /** Providers with an OpenAI-compatible embeddings API. */
@@ -322,6 +368,20 @@ export type ChatModelConfig =
       secondaryApiKey?: string;
       model: string;
     };
+
+/**
+ * Cohere's current Rerank generation (v5). Pro rather than Fast: the queries
+ * that gain most are whole job descriptions, and at our volume the price
+ * difference is small. `RERANK_MODEL=rerank-v5.0-fast` trades some quality
+ * for latency.
+ */
+export const DEFAULT_COHERE_RERANK_MODEL = 'rerank-v5.0-pro';
+
+/** The rerank stage of retrieval (#218); `candidates` is RERANK_CANDIDATES. */
+export type RerankerConfig =
+  | { kind: 'none' }
+  | { kind: 'stub'; candidates: number }
+  | { kind: 'cohere'; apiKey: string; model: string; candidates: number };
 
 export type FileStoreConfig =
   | { kind: 'local'; dir: string }

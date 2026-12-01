@@ -71,7 +71,7 @@ export function createMcpServer(
       annotations: { readOnlyHint: true },
     },
     guarded(log, 'search_background', async ({ query, k }) =>
-      json(toRetrieveResponse(await retrieve(ctx, ownerId, query, k))),
+      json(toRetrieveResponse(await retrieve(ctx, ownerId, query, k, log))),
     ),
   );
 

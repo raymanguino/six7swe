@@ -84,6 +84,9 @@ export function toChunkDto(chunk: RetrievedChunk): RetrievedChunkDto {
     heading: chunk.heading,
     content: chunk.content,
     similarity: Math.round(chunk.similarity * 10_000) / 10_000,
+    ...(chunk.rerankScore === undefined
+      ? {}
+      : { rerankScore: Math.round(chunk.rerankScore * 10_000) / 10_000 }),
   };
 }
 

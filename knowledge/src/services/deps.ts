@@ -1,5 +1,6 @@
 import type { KnowledgeRepository } from '../db/api/repository.js';
 import type { Embedder } from './embedding/index.js';
+import type { RerankStage } from './rerank/index.js';
 import type { FileStore } from './storage/index.js';
 
 /**
@@ -11,4 +12,6 @@ export interface KnowledgeDeps {
   repo: KnowledgeRepository;
   files: FileStore;
   embedder: Embedder;
+  /** The optional rerank stage of retrieval (#218); null or unset: cosine order only. */
+  rerank?: RerankStage | null;
 }
