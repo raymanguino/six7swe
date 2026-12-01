@@ -73,12 +73,12 @@ Everything uploaded is treated as public: the chat answers from it and quotes it
 
 ## Rerank (#218)
 
-An optional stage of retrieval (`src/services/rerank/`). Without it, retrieval returns the `k` closest chunks by cosine similarity. With it, pgvector returns a larger pool (`RERANK_CANDIDATES`, default 40), a cross-encoder reads the query with each chunk (its heading, then its text) and reorders them, and the best `k` are returned. A long query, such as the whole job description that fitcheck and the job hunter send, matches short background chunks much better this way than through one embedding. It runs behind the existing `/retrieve` contract, so chat, fitcheck and the job hunter all get it with no backend change, and so do `/search`, the MCP `search_background` tool and eval runs.
+An optional stage of retrieval (`src/services/rerank/`): pgvector returns `RERANK_CANDIDATES` chunks (default 40) by cosine similarity, a cross-encoder reorders them and the best `k` are returned. It sits behind `/retrieve`, so chat, fitcheck, the job hunter, `/search`, the MCP `search_background` tool and eval runs all use it.
 
-- **`RERANKER`**: `none` (default: cosine order only, exactly as before), `cohere` (Cohere Rerank, `POST https://api.cohere.com/v2/rerank`; needs `COHERE_API_KEY`; `RERANK_MODEL` overrides `rerank-v5.0-pro`) or `stub` (offline and deterministic: ranks by shared query words; refused in production).
-- **Never fails retrieval.** If the rerank call fails, answers with an invalid index, or takes longer than 5 s, the chunks come back in cosine order and a warning is logged (the error, the reranker's name and the pool size; never the query or the chunks).
-- **Scores.** Each chunk keeps its cosine `similarity`; a reranked one also carries `rerankScore` (Cohere's relevance score in [0, 1], comparable only within one call). The eval set's gap and off-topic thresholds stay on cosine: they read the best cosine similarity of the pool, not of the first reranked chunk.
-- **Cost.** Cohere bills per search, one search covering up to 100 documents, so `RERANK_CANDIDATES` is capped at 100.
+- **`RERANKER`**: `none` (default, cosine order only), `cohere` (Cohere Rerank v2; needs `COHERE_API_KEY`; `RERANK_MODEL` overrides `rerank-v5.0-pro`) or `stub` (offline, ranks by shared query words; refused in production). With `cohere`, every query and its candidate chunks are sent to Cohere.
+- **Never fails retrieval.** A failed, invalid or slow (over 5 s) rerank falls back to the cosine order with a warning.
+- **Scores.** Chunks keep their cosine `similarity` and gain `rerankScore`. The eval gap and off-topic thresholds stay on cosine.
+- **Cost.** Cohere bills per search (up to 100 documents each). Chat, fitcheck and each job make one search per retrieval; an eval run makes one per active question.
 
 ## MCP adapter (#89)
 

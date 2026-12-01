@@ -302,7 +302,24 @@ describe('RERANKER configuration', () => {
         RERANKER: 'stub',
       }),
     ).toThrow(/RERANKER=stub is for development/);
-    expect(() => loadEnv({ ...base, RERANK_CANDIDATES: '101' })).toThrow(/at most 100/);
-    expect(() => loadEnv({ ...base, RERANK_CANDIDATES: '5' })).toThrow(/at least 20/);
+    const bounds = /RERANK_CANDIDATES must be an integer from 20 to 100/;
+    for (const value of ['5', '101', '30.5', 'many']) {
+      expect(() => loadEnv({ ...base, RERANKER: 'stub', RERANK_CANDIDATES: value })).toThrow(
+        bounds,
+      );
+    }
+    // Empty is unset.
+    expect(loadEnv({ ...base, RERANKER: 'stub', RERANK_CANDIDATES: '' }).reranker).toEqual({
+      kind: 'stub',
+      candidates: 40,
+    });
+  });
+
+  it('never blocks boot on RERANK_CANDIDATES when the reranker is off', () => {
+    for (const value of ['', '5', '101']) {
+      expect(loadEnv({ ...base, RERANKER: 'none', RERANK_CANDIDATES: value }).reranker).toEqual({
+        kind: 'none',
+      });
+    }
   });
 });

@@ -44,10 +44,6 @@ export interface RerankStage {
   timeoutMs?: number;
 }
 
-/** The default `RERANK_CANDIDATES`. */
-export const DEFAULT_RERANK_CANDIDATES = 40;
-/** One Cohere search covers up to 100 documents; more would bill as a second search. */
-export const MAX_RERANK_CANDIDATES = 100;
 /** Long enough for a normal call, short enough that chat never waits long on a slow one. */
 export const DEFAULT_RERANK_TIMEOUT_MS = 5_000;
 
@@ -125,7 +121,8 @@ function applyRanking(
   const ranked: RetrievedChunk[] = [];
   for (const { index, score } of results) {
     const chunk = candidates[index];
-    if (!Number.isInteger(index) || !chunk || seen.has(index) || !Number.isFinite(score)) {
+    // A fractional or out-of-range index finds no chunk.
+    if (!chunk || seen.has(index) || !Number.isFinite(score)) {
       throw new Error(`The reranker returned an invalid result (index ${index})`);
     }
     seen.add(index);

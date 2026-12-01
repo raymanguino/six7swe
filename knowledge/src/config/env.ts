@@ -1,7 +1,6 @@
 import { z } from 'zod';
 import { MAX_RETRIEVE_K } from '../contract.js';
 import { isSafeKeySegment } from '../lib/storageKeys.js';
-import { DEFAULT_RERANK_CANDIDATES, MAX_RERANK_CANDIDATES } from '../services/rerank/index.js';
 
 /** Hard ceiling for MAX_UPLOAD_BYTES: uploads are buffered in memory. */
 export const MAX_UPLOAD_BYTES_CEILING = 50 * 1024 * 1024;
@@ -12,6 +11,11 @@ export const MAX_UPLOAD_BYTES_CEILING = 50 * 1024 * 1024;
  * Everything the service reads from the environment goes through here, so a
  * missing or malformed variable fails the boot instead of the first request.
  */
+
+/** The default `RERANK_CANDIDATES` (#218). */
+export const DEFAULT_RERANK_CANDIDATES = 40;
+/** One Cohere search covers up to 100 documents; more would bill as a second search. */
+export const MAX_RERANK_CANDIDATES = 100;
 
 const booleanish = z.enum(['true', 'false', '1', '0']).transform((v) => v === 'true' || v === '1');
 
@@ -123,13 +127,14 @@ const EnvSchema = z
     COHERE_API_KEY: z.string().optional(),
     /** Overrides the default Cohere Rerank model. */
     RERANK_MODEL: z.string().min(1).optional(),
-    /** Chunks pgvector returns before the rerank cut to `k` (default 40, at most 100). */
-    RERANK_CANDIDATES: z.coerce
-      .number()
-      .int()
-      .min(MAX_RETRIEVE_K, `RERANK_CANDIDATES must be at least ${MAX_RETRIEVE_K}`)
-      .max(MAX_RERANK_CANDIDATES, `RERANK_CANDIDATES must be at most ${MAX_RERANK_CANDIDATES}`)
-      .default(DEFAULT_RERANK_CANDIDATES),
+    /**
+     * Chunks pgvector returns before the rerank cut to `k` (default 40, 20 to
+     * 100). Empty is unset; the bounds are checked only when a reranker is on.
+     */
+    RERANK_CANDIDATES: z
+      .string()
+      .optional()
+      .transform((v) => (v === undefined || v.trim() === '' ? undefined : Number(v))),
 
     /** Where raw uploaded files are kept. */
     FILE_STORE: z.enum(['supabase', 'local']).default('supabase'),
@@ -275,6 +280,19 @@ const EnvSchema = z
     const riskScanner = chatModel('RISK_SCANNER', riskScannerKind, env.RISK_SCAN_MODEL);
 
     let reranker: RerankerConfig | undefined;
+    const candidates = env.RERANK_CANDIDATES ?? DEFAULT_RERANK_CANDIDATES;
+    const candidatesValid =
+      Number.isInteger(candidates) &&
+      candidates >= MAX_RETRIEVE_K &&
+      candidates <= MAX_RERANK_CANDIDATES;
+    const candidatesRejected = env.RERANKER !== 'none' && !candidatesValid;
+    if (candidatesRejected) {
+      ctx.addIssue({
+        code: 'custom',
+        path: ['RERANK_CANDIDATES'],
+        message: `RERANK_CANDIDATES must be an integer from ${MAX_RETRIEVE_K} to ${MAX_RERANK_CANDIDATES}`,
+      });
+    }
     if (env.RERANKER === 'none') {
       reranker = { kind: 'none' };
     } else if (env.RERANKER === 'stub') {
@@ -285,13 +303,13 @@ const EnvSchema = z
           message: 'RERANKER=stub is for development and tests only',
         });
       }
-      reranker = { kind: 'stub', candidates: env.RERANK_CANDIDATES };
+      reranker = { kind: 'stub', candidates };
     } else if (env.COHERE_API_KEY) {
       reranker = {
         kind: 'cohere',
         apiKey: env.COHERE_API_KEY,
         model: env.RERANK_MODEL ?? DEFAULT_COHERE_RERANK_MODEL,
-        candidates: env.RERANK_CANDIDATES,
+        candidates,
       };
     } else {
       ctx.addIssue({
@@ -301,7 +319,14 @@ const EnvSchema = z
       });
     }
 
-    if (!embedder || !fileStore || !evalAnswerer || !riskScanner || !reranker) {
+    if (
+      !embedder ||
+      !fileStore ||
+      !evalAnswerer ||
+      !riskScanner ||
+      !reranker ||
+      candidatesRejected
+    ) {
       return z.NEVER;
     }
     return { ...env, embedder, fileStore, evalAnswerer, riskScanner, reranker };

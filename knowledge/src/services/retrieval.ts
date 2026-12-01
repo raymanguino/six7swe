@@ -49,11 +49,8 @@ export async function searchRanked(
 ): Promise<RankedSearch> {
   const limit = Math.min(Math.max(Math.trunc(k), 1), MAX_RETRIEVE_K);
   const stage = deps.rerank ?? null;
-  if (!stage) {
-    const chunks = await deps.repo.search(ownerId, embedding, limit);
-    return { chunks, topSimilarity: chunks[0]?.similarity ?? null };
-  }
-  const candidates = await deps.repo.search(ownerId, embedding, Math.max(stage.candidates, limit));
+  const pool = stage ? Math.max(stage.candidates, limit) : limit;
+  const candidates = await deps.repo.search(ownerId, embedding, pool);
   return {
     chunks: await rerankChunks(stage, query, candidates, limit, log),
     topSimilarity: candidates[0]?.similarity ?? null,
