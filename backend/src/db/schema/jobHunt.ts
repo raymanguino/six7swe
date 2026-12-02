@@ -95,6 +95,12 @@ export const jobs = pgTable('jobs', {
   // Raw relative label from the source (e.g. "2 days ago"), not a timestamp.
   datePosted: varchar('date_posted', { length: 64 }),
   hash: varchar('hash', { length: 64 }).notNull(),
+  // The posting's requirements, extracted by a model call to serve as the
+  // retrieval query when the description is longer than the query limit
+  // (#294), and the `hash` they were extracted from. A rescrape that changes
+  // `hash` leaves them mismatched, so the next scoring extracts again.
+  requirements: text('requirements'),
+  requirementsHash: varchar('requirements_hash', { length: 64 }),
   createdAt: timestamp('created_at').defaultNow(),
   updatedAt: timestamp('updated_at').defaultNow(),
 }, (table) => ({

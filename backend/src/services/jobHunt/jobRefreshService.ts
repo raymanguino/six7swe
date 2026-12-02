@@ -10,6 +10,10 @@ import type { JobFetchService } from '../jobFetchers';
 // exports the chat and fitcheck agents, which pull the portfolio database
 // client in and would make this service untestable without a database.
 import { matchJob } from '../ai/jobMatch';
+import {
+  createRoleRequirementsExtractor,
+  type RoleRequirementsExtractor,
+} from '../ai/roleRequirements';
 import { mapWithConcurrency } from '../../util';
 import {
   buildJobSearchQuery,
@@ -135,6 +139,11 @@ export interface JobRefreshServiceOptions {
   claimant?: string;
   /** How often a running refresh heartbeats (`REFRESH_HEARTBEAT_MS` by default). */
   heartbeatMs?: number;
+  /**
+   * Extracts a long posting's requirements for its retrieval query; the
+   * MiniMax extractor by default. The result is stored on the job row.
+   */
+  requirements?: RoleRequirementsExtractor;
 }
 
 export interface JobRefreshRunnerOptions extends JobRefreshServiceOptions {
@@ -158,8 +167,11 @@ interface RunBackground {
   degraded: boolean;
 }
 
-/** A job to score, with the hash its match row records. */
-type JobToScore = JobForMatching & Pick<Job, 'id' | 'hash'>;
+/**
+ * A job to score, with the hash its match row records and any requirements
+ * already extracted for it.
+ */
+type JobToScore = JobForMatching & Pick<Job, 'id' | 'hash' | 'requirements' | 'requirementsHash'>;
 
 interface ScoredBatch {
   scored: number;
@@ -222,6 +234,7 @@ function buildJobRefresh(options: JobRefreshServiceOptions) {
     matchConcurrency = DEFAULT_MATCH_CONCURRENCY,
     claimant = processClaimant(),
     heartbeatMs = REFRESH_HEARTBEAT_MS,
+    requirements = createRoleRequirementsExtractor(),
   } = options;
   const queue = createRefreshQueue(refreshStatusService, claimant);
 
@@ -536,6 +549,29 @@ function buildJobRefresh(options: JobRefreshServiceOptions) {
   }
 
   /**
+   * The requirements to retrieve with in place of a long posting's
+   * description, or null to use the plain cut. Extracted once per posting
+   * and stored on the job row with the hash it was extracted from, so every
+   * profile and every rescore reuses it until the posting changes. A failed
+   * extraction is not stored, so the next scoring tries again; a failed
+   * store only costs a later extraction.
+   */
+  async function requirementsFor(job: JobToScore): Promise<string | null> {
+    if (job.requirements && job.requirementsHash === job.hash) return job.requirements;
+    const extracted = await requirements.extract(job.description, {
+      log: logger,
+      prefixChars: job.position.length + 1,
+    });
+    if (extracted === null) return null;
+    try {
+      await jobService.setJobRequirements(job.id, job.hash, extracted);
+    } catch (error) {
+      logger.warn({ err: error, jobId: job.id }, 'Could not store the extracted requirements');
+    }
+    return extracted;
+  }
+
+  /**
    * Retrieves background for each job, scores it and stores the matches.
    * Each row records the corpus version its chunks came from, so a corpus
    * change during the run leaves that row stale rather than mislabelled.
@@ -557,7 +593,9 @@ function buildJobRefresh(options: JobRefreshServiceOptions) {
           // A job whose background cannot be retrieved fails on its own,
           // rather than being scored as if the candidate had none.
           const retrieved = background.source
-            ? await background.source.retrieve(buildJobRetrievalQuery(job))
+            ? await background.source.retrieve(
+                buildJobRetrievalQuery(job, await requirementsFor(job)),
+              )
             : null;
           const chunks = retrieved?.chunks ?? [];
 

@@ -7,6 +7,7 @@ import {
   KnowledgeUnavailableError,
 } from '../../services/jobHunt/jobRefreshService';
 import type { JobKnowledgeSource } from '../../services/jobHunt/knowledgeSource';
+import type { RoleRequirementsExtractor } from '../../services/ai/roleRequirements';
 import type { InsertProfileJobInput, MatchKey } from '../../db/api/profileJob';
 import type { JobInput } from '../../db/api/job';
 import type { Job, Profile, RefreshStatus } from '../../db/schema/jobHunt';
@@ -81,6 +82,8 @@ function makeJob(id: number, hash: string): Job {
     location: 'Remote',
     datePosted: null,
     hash,
+    requirements: null,
+    requirementsHash: null,
     createdAt: new Date(),
     updatedAt: new Date(),
   };
@@ -155,12 +158,15 @@ function build(options: {
   failTerminalWrite?: boolean;
   /** The auth subject of the profile's user; the knowledge owner by default. */
   profileAuthId?: string | null;
+  /** Extracts nothing by default, so every query is the plain description. */
+  requirements?: RoleRequirementsExtractor;
 }) {
   const status = terminalStatus(options.failTerminalWrite ?? false);
   const newProfileRefreshStatus = jest.fn(async () => ({ id: 42 }));
   const inserted: InsertProfileJobInput[] = [];
   const existing = options.existing ?? [];
   const jobsById = new Map(existing.map((match) => [match.job.id, match.job]));
+  const setJobRequirements = jest.fn(async () => undefined);
   const service = createJobRefreshRunner({
     jobFetchService: {
       runJobFetch: async (_keywords, _geo, onJobsFetched) => {
@@ -171,6 +177,7 @@ function build(options: {
       bulkInsertJobs: async () => options.fetched ?? [],
       getJobsByIds: async (ids: number[]) =>
         ids.map((id) => jobsById.get(id)).filter((job): job is Job => job !== undefined),
+      setJobRequirements,
     } as never,
     profileJobService: {
       getMatchKeysForProfile: async () => existing.map((match) => match.key),
@@ -192,8 +199,9 @@ function build(options: {
     knowledge: { source: options.knowledge, ownerAuthId: OWNER_SUB },
     logger,
     claimant: 'worker-1',
+    requirements: options.requirements ?? { extract: async () => null },
   });
-  return { service, inserted, done: status.done, newProfileRefreshStatus };
+  return { service, inserted, done: status.done, newProfileRefreshStatus, setJobRequirements };
 }
 
 /** Lets the background run's remaining microtasks settle. */
@@ -490,5 +498,116 @@ describe('rescore', () => {
     await expect(service.rescore({ profileId: 1 })).rejects.toBeInstanceOf(
       KnowledgeNotConfiguredError,
     );
+  });
+});
+
+describe('requirements extracted for the retrieval query', () => {
+  const REQUIREMENTS = 'Go, end-to-end ownership, testing, distributed systems';
+
+  /** A posting whose requirements come after the query limit's cut. */
+  function makeLongJob(id: number, hash: string, stored?: { text: string; hash: string }): Job {
+    return {
+      ...makeJob(id, hash),
+      description: `${'About us, our mission and funding. '.repeat(80)}What we look for: Go.`,
+      requirements: stored?.text ?? null,
+      requirementsHash: stored?.hash ?? null,
+    };
+  }
+
+  function extractor(result: string | null = REQUIREMENTS): jest.Mocked<RoleRequirementsExtractor> {
+    return { extract: jest.fn().mockResolvedValue(result) };
+  }
+
+  it('extracts once on first scoring, stores it with the hash, and retrieves with it', async () => {
+    const knowledge = makeKnowledge(7);
+    const requirements = extractor();
+    const job = makeLongJob(1, 'h1');
+    const { service, done, setJobRequirements } = build({
+      knowledge,
+      fetched: [job],
+      requirements,
+    });
+
+    await service.runQueued(CLAIMED);
+    expect(await done).toMatch(/^COMPLETED/);
+
+    expect(requirements.extract).toHaveBeenCalledTimes(1);
+    expect(requirements.extract).toHaveBeenCalledWith(job.description, {
+      log: logger,
+      prefixChars: job.position.length + 1,
+    });
+    expect(setJobRequirements).toHaveBeenCalledWith(1, 'h1', REQUIREMENTS);
+    expect(knowledge.retrieve).toHaveBeenCalledWith(`Engineer 1\n${REQUIREMENTS}`);
+  });
+
+  it('reuses the stored extraction on a rescore, with no new call', async () => {
+    const knowledge = makeKnowledge(5);
+    const requirements = extractor('should not be used');
+    const job = makeLongJob(1, 'h1', { text: REQUIREMENTS, hash: 'h1' });
+    const { service, done, setJobRequirements } = build({
+      knowledge,
+      existing: [makeMatch(job, 4)],
+      requirements,
+    });
+
+    await service.rescore({ profileId: 1 });
+    expect(await done).toMatch(/^COMPLETED/);
+
+    expect(requirements.extract).not.toHaveBeenCalled();
+    expect(setJobRequirements).not.toHaveBeenCalled();
+    expect(knowledge.retrieve).toHaveBeenCalledWith(`Engineer 1\n${REQUIREMENTS}`);
+  });
+
+  it('extracts again when the job hash no longer matches the stored extraction', async () => {
+    const knowledge = makeKnowledge(5);
+    const requirements = extractor('Rust, Kafka');
+    // Rescraped in place: the row's hash moved on, the extraction did not.
+    const job = makeLongJob(1, 'h2', { text: REQUIREMENTS, hash: 'h1' });
+    const { service, done, setJobRequirements } = build({
+      knowledge,
+      existing: [makeMatch(job, 4, 'h1')],
+      requirements,
+    });
+
+    await service.rescore({ profileId: 1 });
+    expect(await done).toMatch(/^COMPLETED/);
+
+    expect(requirements.extract).toHaveBeenCalledTimes(1);
+    expect(setJobRequirements).toHaveBeenCalledWith(1, 'h2', 'Rust, Kafka');
+    expect(knowledge.retrieve).toHaveBeenCalledWith('Engineer 1\nRust, Kafka');
+  });
+
+  it('falls back to the plain description, storing nothing, when extraction fails', async () => {
+    const knowledge = makeKnowledge(7);
+    const requirements = extractor(null);
+    const job = makeLongJob(1, 'h1');
+    const { service, inserted, done, setJobRequirements } = build({
+      knowledge,
+      fetched: [job],
+      requirements,
+    });
+
+    await service.runQueued(CLAIMED);
+    expect(await done).toMatch(/^COMPLETED/);
+
+    expect(setJobRequirements).not.toHaveBeenCalled();
+    expect(knowledge.retrieve).toHaveBeenCalledWith(`Engineer 1\n${job.description}`);
+    expect(inserted).toHaveLength(1);
+  });
+
+  it('still scores the job when the extraction cannot be stored', async () => {
+    const knowledge = makeKnowledge(7);
+    const { service, inserted, done, setJobRequirements } = build({
+      knowledge,
+      fetched: [makeLongJob(1, 'h1')],
+      requirements: extractor(),
+    });
+    setJobRequirements.mockRejectedValue(new Error('database unavailable'));
+
+    await service.runQueued(CLAIMED);
+    expect(await done).toMatch(/^COMPLETED/);
+
+    expect(knowledge.retrieve).toHaveBeenCalledWith(`Engineer 1\n${REQUIREMENTS}`);
+    expect(inserted).toHaveLength(1);
   });
 });
