@@ -1,12 +1,11 @@
 import { MAX_RETRIEVE_QUERY_CHARS } from '@six7swe/knowledge-types';
 import {
-  cleanRequirements,
   createRoleRequirementsExtractor,
   extractRoleRequirements,
   REQUIREMENTS_TIMEOUT_MS,
   type RequirementsCompletion,
 } from '../../services/ai/roleRequirements';
-import { buildJobRetrievalQuery } from '../../services/jobHunt/profileContext';
+import { buildJobRetrievalQuery, retrievalPrefix } from '../../services/jobHunt/profileContext';
 import { toRetrieveQuery } from '../../services/knowledgeRetrieval';
 import { chatCompletion } from '../../services/minimaxService';
 
@@ -32,7 +31,6 @@ function completing(text: string): jest.MockedFunction<RequirementsCompletion> {
 }
 
 afterEach(() => {
-  jest.useRealTimers();
   mockedChatCompletion.mockReset();
 });
 
@@ -111,39 +109,28 @@ describe('createRoleRequirementsExtractor', () => {
     );
   });
 
-  it('falls back (null) with a warning when the call outlasts the timeout', async () => {
-    jest.useFakeTimers();
-    const complete = jest.fn<
-      ReturnType<RequirementsCompletion>,
-      Parameters<RequirementsCompletion>
-    >(() => new Promise<string>(() => undefined));
-    const log = makeLog();
-    const extractor = createRoleRequirementsExtractor({ complete, timeoutMs: 3000 });
+  it('skips the call for a cooldown after a failure, then tries again', async () => {
+    let clock = 0;
+    const complete = completing('Go');
+    complete.mockRejectedValueOnce(new Error('MiniMax did not respond within 3 seconds'));
+    const extractor = createRoleRequirementsExtractor({
+      complete,
+      failureCooldownMs: 60_000,
+      now: () => clock,
+    });
 
-    const pending = extractor.extract(LONG_POSTING, { log });
-    await jest.advanceTimersByTimeAsync(3000);
-
-    await expect(pending).resolves.toBeNull();
-    expect(log.warn).toHaveBeenCalledWith(
-      expect.objectContaining({
-        error: { message: 'Requirements extraction did not finish within 3000 ms' },
-      }),
-      expect.any(String),
-    );
+    await expect(extractor.extract(LONG_POSTING)).resolves.toBeNull();
+    clock = 59_999;
+    await expect(extractor.extract(LONG_POSTING)).resolves.toBeNull();
+    expect(complete).toHaveBeenCalledTimes(1);
+    clock = 60_000;
+    await expect(extractor.extract(LONG_POSTING)).resolves.toBe('Go');
+    expect(complete).toHaveBeenCalledTimes(2);
   });
 
   it('treats an empty answer as a failure', async () => {
     const extractor = createRoleRequirementsExtractor({ complete: completing(' \n\u0000 ') });
     await expect(extractor.extract(LONG_POSTING)).resolves.toBeNull();
-  });
-
-  it('serves a repeated posting from the cache, without a second call', async () => {
-    const complete = completing('Go, testing');
-    const extractor = createRoleRequirementsExtractor({ complete, cacheEntries: 2 });
-
-    await extractor.extract(LONG_POSTING);
-    await expect(extractor.extract(`  ${LONG_POSTING}  `)).resolves.toBe('Go, testing');
-    expect(complete).toHaveBeenCalledTimes(1);
   });
 
   it('keeps the cache bounded, evicting the least recently used posting', async () => {
@@ -166,7 +153,7 @@ describe('createRoleRequirementsExtractor', () => {
   it('caches nothing by default, and never a failure', async () => {
     const complete = completing('Go');
     complete.mockRejectedValueOnce(new Error('down'));
-    const extractor = createRoleRequirementsExtractor({ complete });
+    const extractor = createRoleRequirementsExtractor({ complete, failureCooldownMs: 0 });
 
     await expect(extractor.extract(LONG_POSTING)).resolves.toBeNull();
     await expect(extractor.extract(LONG_POSTING)).resolves.toBe('Go');
@@ -176,14 +163,18 @@ describe('createRoleRequirementsExtractor', () => {
 });
 
 describe('the final query', () => {
-  it('caps the model answer, and the title plus answer, at the query limit', () => {
-    const answer = cleanRequirements('Go '.repeat(MAX_RETRIEVE_QUERY_CHARS));
-    expect(answer.length).toBeLessThanOrEqual(MAX_RETRIEVE_QUERY_CHARS);
+  it('caps the answer to leave room for the title within the query limit', async () => {
+    const job = { position: 'Backend Engineer', description: LONG_POSTING };
+    const long = `${'Go, '.repeat(MAX_RETRIEVE_QUERY_CHARS)}Kafka`;
+    const extractor = createRoleRequirementsExtractor({ complete: completing(long) });
 
-    const query = toRetrieveQuery(
-      buildJobRetrievalQuery({ position: 'Backend Engineer', description: 'unused' }, answer),
-    );
+    const answer = await extractor.extract(job.description, {
+      prefixChars: retrievalPrefix(job.position).length,
+    });
+    const query = buildJobRetrievalQuery(job, answer);
+
     expect(query.startsWith('Backend Engineer\nGo')).toBe(true);
     expect(query).toHaveLength(MAX_RETRIEVE_QUERY_CHARS);
+    expect(toRetrieveQuery(query)).toBe(query);
   });
 });

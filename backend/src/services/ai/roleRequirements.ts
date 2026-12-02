@@ -13,9 +13,11 @@ import { ROLE_REQUIREMENTS_SYSTEM_PROMPT } from './prompts/roleRequirements';
  * MiniMax call extracts the requirements and responsibilities, and that text
  * becomes the query. A posting that fits is used as it is, with no call.
  *
- * The extraction is an optimisation, never a dependency: on any failure, or
- * after `REQUIREMENTS_TIMEOUT_MS`, the caller falls back to the plain cut
- * (`toRetrieveQuery`) and a warning is logged. The model's answer is
+ * The extraction is an optimisation, never a dependency: on any failure,
+ * including `chatCompletion`'s own `REQUIREMENTS_TIMEOUT_MS` deadline, the
+ * caller falls back to the plain cut (`toRetrieveQuery`) and a warning is
+ * logged; for `REQUIREMENTS_FAILURE_COOLDOWN_MS` afterwards no call is
+ * made. The model's answer is
  * untrusted text: it is cleaned and capped, and only ever used as a search
  * query.
  */
@@ -82,40 +84,28 @@ export function fitsRetrieveQuery(description: string, prefixChars = 0): boolean
 }
 
 /**
- * The model's answer as query text: control characters dropped, runs of
- * blank space folded, and capped at the query limit. Empty when nothing is
- * left.
+ * The model's answer as query text: control and format characters (other
+ * than newlines) dropped, runs of blank space folded, and capped at
+ * the query limit. Empty when nothing is left.
  */
 export function cleanRequirements(text: string): string {
   return text
     .normalize('NFKC')
-    .replace(/[^\S\n]+/gu, ' ')
-    .replace(/[\p{Cc}\p{Cf}]/gu, (char) => (char === '\n' ? char : ''))
+    .replace(/[\p{Cc}\p{Cf}]/gu, (char) => (/\s/.test(char) ? char : ''))
+    .replace(/[^\S\n]+/g, ' ')
     .replace(/ *\n\s*/g, '\n')
     .trim()
     .slice(0, MAX_RETRIEVE_QUERY_CHARS);
 }
 
-class RequirementsTimeoutError extends Error {
-  constructor(timeoutMs: number) {
-    super(`Requirements extraction did not finish within ${timeoutMs} ms`);
-    this.name = 'RequirementsTimeoutError';
-  }
-}
-
-/** Resolves with `work`, or rejects once `timeoutMs` passes, whichever comes first. */
-function withTimeout<T>(work: Promise<T>, timeoutMs: number): Promise<T> {
-  let timer: ReturnType<typeof setTimeout> | undefined;
-  const deadline = new Promise<never>((_resolve, reject) => {
-    timer = setTimeout(() => reject(new RequirementsTimeoutError(timeoutMs)), timeoutMs);
-  });
-  return Promise.race([work, deadline]).finally(() => clearTimeout(timer));
-}
+/** After a failed extraction, long postings skip the call (plain cut) for this long. */
+export const REQUIREMENTS_FAILURE_COOLDOWN_MS = 60_000;
 
 export interface RoleRequirementsExtractorOptions {
   /** The model call; `extractRoleRequirements` by default. */
   complete?: RequirementsCompletion;
   timeoutMs?: number;
+  failureCooldownMs?: number;
   /**
    * Successful extractions kept in process, by a hash of the description,
    * least recently used first out. 0 (the default) keeps none: the job
@@ -132,6 +122,8 @@ export function createRoleRequirementsExtractor(
   const timeoutMs = options.timeoutMs ?? REQUIREMENTS_TIMEOUT_MS;
   const maxEntries = options.cacheEntries ?? 0;
   const now = options.now ?? Date.now;
+  const failureCooldownMs = options.failureCooldownMs ?? REQUIREMENTS_FAILURE_COOLDOWN_MS;
+  let lastFailureAt: number | null = null;
   // A Map keeps insertion order; re-inserting on a hit makes it an LRU.
   const cache = new Map<string, string>();
 
@@ -156,14 +148,14 @@ export function createRoleRequirementsExtractor(
       const hit = cache.get(key);
       if (hit !== undefined) {
         remember(key, hit);
-        return hit;
+        return hit.slice(0, MAX_RETRIEVE_QUERY_CHARS - prefixChars);
       }
+      // An outage would otherwise add a timeout to every long posting.
+      if (lastFailureAt !== null && now() - lastFailureAt < failureCooldownMs) return null;
 
       const started = now();
       try {
-        const text = cleanRequirements(
-          await withTimeout(complete(posting, { timeoutMs }), timeoutMs),
-        );
+        const text = cleanRequirements(await complete(posting, { timeoutMs }));
         if (!text) throw new Error('The extraction was empty');
         log?.info?.(
           {
@@ -174,9 +166,12 @@ export function createRoleRequirementsExtractor(
           },
           'Role requirements extracted for the retrieval query',
         );
+        lastFailureAt = null;
         remember(key, text);
-        return text;
+        // Room is left for the caller's prefix, so the cut never drops the tail.
+        return text.slice(0, MAX_RETRIEVE_QUERY_CHARS - prefixChars);
       } catch (error) {
+        lastFailureAt = now();
         log?.warn(
           {
             source: 'requirements',

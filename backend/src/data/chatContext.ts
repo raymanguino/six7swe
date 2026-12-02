@@ -191,21 +191,16 @@ export interface FitcheckContextOptions {
   retriever?: CachedRetriever | null;
   /** Defaults to the process-wide extractor, which caches by posting. */
   requirements?: RoleRequirementsExtractor;
-  log?: ContextLogger & RequirementsLogger;
+  log?: RequirementsLogger;
 }
-
-let defaultRequirements: RoleRequirementsExtractor | undefined;
 
 /**
  * The process-wide extractor for fitcheck: a small LRU keyed by a hash of
  * the posting, so rerunning the same posting skips the model call.
  */
-function getDefaultRequirementsExtractor(): RoleRequirementsExtractor {
-  defaultRequirements ??= createRoleRequirementsExtractor({
-    cacheEntries: REQUIREMENTS_CACHE_ENTRIES,
-  });
-  return defaultRequirements;
-}
+const defaultRequirements = createRoleRequirementsExtractor({
+  cacheEntries: REQUIREMENTS_CACHE_ENTRIES,
+});
 
 /**
  * Fitcheck's context: the chunks most relevant to the job description, the
@@ -218,7 +213,7 @@ function getDefaultRequirementsExtractor(): RoleRequirementsExtractor {
 export async function getFitcheckContext(
   options: FitcheckContextOptions,
 ): Promise<KnowledgeChatContext> {
-  const extractor = options.requirements ?? getDefaultRequirementsExtractor();
+  const extractor = options.requirements ?? defaultRequirements;
   const extracted = await extractor.extract(options.jobDescription, {
     log: options.log,
   });

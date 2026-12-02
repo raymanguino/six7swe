@@ -125,5 +125,10 @@ export function buildJobRetrievalQuery(
   job: Pick<Job, 'position' | 'description'>,
   requirements?: string | null,
 ): string {
-  return `${job.position}\n${requirements ?? job.description}`;
+  return `${retrievalPrefix(job.position)}${requirements ?? job.description.trim()}`;
+}
+
+/** What a job's retrieval query puts in front of its description or requirements. */
+export function retrievalPrefix(position: string): string {
+  return `${position}\n`;
 }

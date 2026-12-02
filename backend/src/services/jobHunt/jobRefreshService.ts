@@ -29,6 +29,7 @@ import {
   buildSearchProfileContext,
   buildJobDescription,
   buildJobRetrievalQuery,
+  retrievalPrefix,
   evidenceFromChunks,
   type JobForMatching,
 } from './profileContext';
@@ -143,7 +144,7 @@ export interface JobRefreshServiceOptions {
    * Extracts a long posting's requirements for its retrieval query; the
    * MiniMax extractor by default. The result is stored on the job row.
    */
-  requirements?: RoleRequirementsExtractor;
+  requirementsExtractor?: RoleRequirementsExtractor;
 }
 
 export interface JobRefreshRunnerOptions extends JobRefreshServiceOptions {
@@ -234,7 +235,7 @@ function buildJobRefresh(options: JobRefreshServiceOptions) {
     matchConcurrency = DEFAULT_MATCH_CONCURRENCY,
     claimant = processClaimant(),
     heartbeatMs = REFRESH_HEARTBEAT_MS,
-    requirements = createRoleRequirementsExtractor(),
+    requirementsExtractor = createRoleRequirementsExtractor(),
   } = options;
   const queue = createRefreshQueue(refreshStatusService, claimant);
 
@@ -558,9 +559,9 @@ function buildJobRefresh(options: JobRefreshServiceOptions) {
    */
   async function requirementsFor(job: JobToScore): Promise<string | null> {
     if (job.requirements && job.requirementsHash === job.hash) return job.requirements;
-    const extracted = await requirements.extract(job.description, {
+    const extracted = await requirementsExtractor.extract(job.description, {
       log: logger,
-      prefixChars: job.position.length + 1,
+      prefixChars: retrievalPrefix(job.position).length,
     });
     if (extracted === null) return null;
     try {
