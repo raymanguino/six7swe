@@ -46,7 +46,9 @@ export function toEvalQuestionDto(q: EvalQuestionRecord): EvalQuestionDto {
   };
 }
 
-const roundSimilarity = (n: number | null) => (n === null ? null : Math.round(n * 10_000) / 10_000);
+/** Four decimals: scores on the wire, never compared at a finer grain. */
+const round4 = (n: number) => Math.round(n * 10_000) / 10_000;
+const roundSimilarity = (n: number | null) => (n === null ? null : round4(n));
 
 /** A run with each result's diff against `previous` (the newest completed run at an older version). */
 export function toEvalRunDto(
@@ -83,7 +85,8 @@ export function toChunkDto(chunk: RetrievedChunk): RetrievedChunkDto {
     filename: chunk.filename,
     heading: chunk.heading,
     content: chunk.content,
-    similarity: Math.round(chunk.similarity * 10_000) / 10_000,
+    similarity: round4(chunk.similarity),
+    ...(chunk.rerankScore === undefined ? {} : { rerankScore: round4(chunk.rerankScore) }),
   };
 }
 

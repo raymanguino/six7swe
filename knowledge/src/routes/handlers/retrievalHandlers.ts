@@ -15,7 +15,7 @@ export function retrievalHandlers(ctx: KnowledgeContext) {
     async retrieve(req: FastifyRequest): Promise<RetrieveResponse> {
       const ownerId = requireOwner(req);
       const { query, k, record, sessionId } = RetrieveRequestSchema.parse(req.body);
-      const result = await retrieve(ctx, ownerId, query, k);
+      const result = await retrieve(ctx, ownerId, query, k, req.log);
       if (record && sessionId) {
         // In the background: recording never delays or fails the answer.
         ctx.evalSet.enqueueRecord({
@@ -23,7 +23,7 @@ export function retrievalHandlers(ctx: KnowledgeContext) {
           question: query,
           sessionId,
           embedding: result.embedding,
-          topSimilarity: result.chunks[0]?.similarity ?? null,
+          topSimilarity: result.topSimilarity,
         });
       }
       return toRetrieveResponse(result);
@@ -33,7 +33,7 @@ export function retrievalHandlers(ctx: KnowledgeContext) {
     async search(req: FastifyRequest): Promise<RetrieveResponse> {
       const ownerId = requireOwner(req);
       const { query, k } = SearchRequestSchema.parse(req.body);
-      return toRetrieveResponse(await retrieve(ctx, ownerId, query, k));
+      return toRetrieveResponse(await retrieve(ctx, ownerId, query, k, req.log));
     },
 
     async version(req: FastifyRequest) {

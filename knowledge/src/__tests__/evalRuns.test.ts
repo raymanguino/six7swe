@@ -26,6 +26,7 @@ import {
   type EvalRunnerDeps,
 } from '../services/evalSet/runner.js';
 import { ModelError } from '../services/llm/minimax.js';
+import type { Reranker } from '../services/rerank/index.js';
 import { createMemoryFileStore, multipartFile, silentLogger, utf8 } from './support/fixtures.js';
 import { createMemoryEvalRepository } from './support/memoryEvalRepository.js';
 import { createMemoryRepository } from './support/memoryRepository.js';
@@ -63,7 +64,7 @@ async function addDocument(repo: KnowledgeRepository, name: string, axes: number
 
 function runnerSetup(
   answerer: EvalAnswerer | null = createStubEvalAnswerer(),
-  options: Pick<EvalRunnerDeps, 'answerTimeoutMs' | 'concurrency'> = {},
+  options: Pick<EvalRunnerDeps, 'answerTimeoutMs' | 'concurrency' | 'rerank'> = {},
 ) {
   const repo = createMemoryRepository();
   const evalRepo = createMemoryEvalRepository();
@@ -107,6 +108,25 @@ describe('eval runs', () => {
     expect(alsoCovered?.answer).toBe('From resume.md: resume chunk 1');
     expect(uncovered).toMatchObject({ topSimilarity: 0, gap: true });
     expect(run?.results.filter((r) => r.gap)).toHaveLength(CANNED_EVAL_QUESTIONS.length - 2);
+  });
+
+  it('retrieves through the rerank stage, with the gap still on cosine (#218)', async () => {
+    // Reverses the cosine order, so the closest chunk comes last.
+    const reversing: Reranker = {
+      name: 'reversing',
+      rerank: async (_query, documents, topN) =>
+        documents.map((_, i) => ({ index: documents.length - 1 - i, score: 1 })).slice(0, topN),
+    };
+    const { repo, evalRepo, runner } = runnerSetup(createStubEvalAnswerer(), {
+      rerank: { reranker: reversing, candidates: 20 },
+    });
+    await addDocument(repo, 'resume', [0, 1]);
+    await runOnce(runner, 'manual');
+
+    const run = await evalRepo.getLatestRun(OWNER);
+    const covered = run?.results.find((r) => r.question === CANNED_EVAL_QUESTIONS[0]);
+    expect(covered).toMatchObject({ topSimilarity: 1, gap: false });
+    expect(covered?.answer).toBe('From resume.md: resume chunk 1');
   });
 
   it('flags every question as a gap on an empty corpus', async () => {

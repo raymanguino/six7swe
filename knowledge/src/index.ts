@@ -7,6 +7,7 @@ import { createDrizzleRepository } from './db/api/drizzleRepository.js';
 import { createDb } from './db/index.js';
 import { EMBEDDING_DIMENSIONS } from './db/schema.js';
 import { createEmbedder } from './services/embedding/index.js';
+import { createRerankStage } from './services/rerank/index.js';
 import { createRiskScanner } from './services/risk/scanner.js';
 import { createFileStore } from './services/storage/index.js';
 import { createShutdown } from './shutdown.js';
@@ -20,12 +21,13 @@ async function main(): Promise<void> {
   const evalRepo = createDrizzleEvalRepository(db);
   const answerer = createEvalAnswerer(env.evalAnswerer);
   const riskScanner = createRiskScanner(env.riskScanner);
+  const rerank = createRerankStage(env.reranker);
 
   // Runs cut off by the last shutdown never finish; say so instead of "running" forever.
   const abandoned = await evalRepo.abandonRunning(RUN_INTERRUPTED);
 
   const app = await buildApp({
-    deps: { repo, files, embedder },
+    deps: { repo, files, embedder, rerank },
     evaluation: {
       repo: evalRepo,
       answerer,
@@ -53,6 +55,7 @@ async function main(): Promise<void> {
       files: files.name,
       evalAnswerer: answerer?.name ?? 'off',
       riskScanner: riskScanner?.name ?? 'patterns only',
+      reranker: rerank ? `${rerank.reranker.name} (${rerank.candidates} candidates)` : 'off',
     },
     'Knowledge service configured',
   );

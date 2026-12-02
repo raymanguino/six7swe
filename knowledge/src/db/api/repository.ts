@@ -65,6 +65,8 @@ export interface RetrievedChunk {
   ordinal: number;
   /** Cosine similarity in [-1, 1]; higher is closer. */
   similarity: number;
+  /** The reranker's relevance score (#218); set only when a rerank stage ordered the chunk. */
+  rerankScore?: number;
 }
 
 /**

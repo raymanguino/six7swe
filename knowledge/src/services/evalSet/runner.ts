@@ -8,13 +8,16 @@ import type {
 import type { KnowledgeRepository, RetrievedChunk } from '../../db/api/repository.js';
 import { SerialQueue } from '../ingestion/queue.js';
 import { ModelError } from '../llm/minimax.js';
+import type { RerankStage } from '../rerank/index.js';
+import { searchRanked } from '../retrieval.js';
 import type { EvalAnswerer } from './answerer.js';
 import type { EvalSet } from './evalSet.js';
 
 /**
  * Runs the active eval questions against the corpus (#85): for each, the
- * chunks retrieval returns (reusing the question's stored embedding), the
- * best similarity, a gap flag when that is below the gap threshold, and an
+ * chunks retrieval returns (reusing the question's stored embedding, and
+ * through the rerank stage when one is configured, #218), the best cosine
+ * similarity, a gap flag when that is below the gap threshold, and an
  * answer when an answering model is configured.
  *
  * A run is queued on every corpus change and on the owner's request. Runs go
@@ -39,6 +42,8 @@ export interface EvalRunnerDeps {
   evalRepo: EvalRepository;
   repo: Pick<KnowledgeRepository, 'search' | 'getVersion'>;
   evalSet: Pick<EvalSet, 'ensureSeeded' | 'settings'>;
+  /** Retrieval's rerank stage (#218), so a run measures what the chat gets. */
+  rerank?: RerankStage | null;
   answerer: EvalAnswerer | null;
   log: FastifyBaseLogger;
   /** Chunks retrieved per question; the chat's default. */
@@ -165,8 +170,14 @@ export function createEvalRunner(deps: EvalRunnerDeps): EvalRunner {
     q: EvalQuestionWithEmbedding,
     signal: AbortSignal,
   ): Promise<EvalResultRecord> {
-    const chunks = await repo.search(ownerId, q.embedding, k);
-    const topSimilarity = chunks[0]?.similarity ?? null;
+    const { chunks, topSimilarity } = await searchRanked(
+      { repo, rerank: deps.rerank },
+      ownerId,
+      q.question,
+      q.embedding,
+      k,
+      log,
+    );
     return {
       questionId: q.id,
       question: q.question,

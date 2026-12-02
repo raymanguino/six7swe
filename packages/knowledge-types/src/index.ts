@@ -212,7 +212,10 @@ export const RetrievedChunkDtoSchema = z.object({
   filename: z.string(),
   heading: z.string().nullable(),
   content: z.string(),
+  /** Cosine similarity to the query. */
   similarity: z.number(),
+  /** The reranker's relevance score, present only when the service reranks (`RERANKER`, #218). */
+  rerankScore: z.number().optional(),
 });
 export type RetrievedChunkDto = z.infer<typeof RetrievedChunkDtoSchema>;
 

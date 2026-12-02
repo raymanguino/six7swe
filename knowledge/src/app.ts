@@ -101,6 +101,7 @@ export async function buildApp(options: BuildAppOptions): Promise<FastifyInstanc
   const evalRunner = createEvalRunner({
     evalRepo: options.evaluation.repo,
     repo: deps.repo,
+    rerank: deps.rerank ?? null,
     evalSet,
     answerer: options.evaluation.answerer,
     log: app.log,
