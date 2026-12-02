@@ -5,21 +5,26 @@
  * for API responses. Connection strings, credentials and bound query params are
  * masked, and a cyclic or very deep chain is cut short.
  *
- * Keep in sync with `backend/src/util/describeError.ts` (a copy: the knowledge
- * service cannot import backend code).
+ * Keep in sync with `knowledge/src/lib/describeError.ts`, which is a copy of
+ * this file (the knowledge service cannot import backend code).
  */
 
 /** Deepest cause shown; the root error is depth 0. */
 export const MAX_CAUSE_DEPTH = 8;
 
-const POSTGRES_URL = /postgres(?:ql)?:\/\/[^\s'"]+/gi;
+const POSTGRES_URL = /postgres(?:ql)?:\/\/\S+/gi;
 // scheme://user:pass@host, up to the last '@' before the path, so a password
 // holding an unencoded '@' does not leak its tail.
 const URL_CREDENTIALS = /([a-z][a-z0-9+.-]*:\/\/)[^\s/]*@/gi;
-const KEY_VALUE_SECRET = /\b(password|passwd|pwd|secret|token|api[-_]?key)\s*[=:]\s*\S+/gi;
+// name=value, name: value and "name":"value", including prefixed names
+// (access_token, DB_PASSWORD) and quoted values holding spaces.
+const KEY_VALUE_SECRET =
+  /(["']?[\w.-]*(?:password|passwd|pwd|secret|token|api[-_]?key)[\w.-]*["']?\s*[=:]\s*)("[^"]*"|'[^']*'|\S+)/gi;
 const BEARER = /\bBearer\s+\S+/gi;
-// Drizzle appends the bound params to a failed query's message.
-const QUERY_PARAMS = /\bparams:[\s\S]*$/i;
+const JWT = /\beyJ[\w-]+\.[\w-]+\.[\w-]*/g;
+// Drizzle appends the bound params to a failed query's message. Stops before a
+// stack frame so the frames of a stack survive.
+const QUERY_PARAMS = /\bparams:[\s\S]*?(?=\n\s+at |$)/i;
 
 /** Masks credentials, connection strings and bound params in error text. */
 export function scrub(text: string): string {
@@ -27,8 +32,9 @@ export function scrub(text: string): string {
     .replace(QUERY_PARAMS, 'params: [redacted]')
     .replace(POSTGRES_URL, 'postgres://[redacted]')
     .replace(URL_CREDENTIALS, '$1[redacted]@')
-    .replace(KEY_VALUE_SECRET, '$1=[redacted]')
-    .replace(BEARER, 'Bearer [redacted]');
+    .replace(KEY_VALUE_SECRET, '$1[redacted]')
+    .replace(BEARER, 'Bearer [redacted]')
+    .replace(JWT, '[redacted]');
 }
 
 function propertyOf(value: unknown, key: string): unknown {
@@ -56,8 +62,12 @@ function line(error: unknown): string {
 }
 
 function walk(error: unknown, depth: number, seen: Set<unknown>, lines: string[]): void {
-  if (depth > MAX_CAUSE_DEPTH || seen.has(error)) return;
-  seen.add(error);
+  if (depth > MAX_CAUSE_DEPTH) return;
+  // Only objects can form a cycle; two equal strings are two separate errors.
+  if (typeof error === 'object' && error !== null) {
+    if (seen.has(error)) return;
+    seen.add(error);
+  }
   lines.push(depth === 0 ? line(error) : `  cause: ${line(error)}`);
   const errors = propertyOf(error, 'errors');
   if (error instanceof Error && Array.isArray(errors)) {

@@ -94,4 +94,33 @@ describe('describeError', () => {
     expect(scrubbedStack(error)).not.toContain('pw@');
     expect(scrubbedStack('nope')).toBeUndefined();
   });
+
+  it('keeps the stack frames after redacted params', () => {
+    const error = new Error('Failed query: select 1\nparams: secret');
+    const stack = scrubbedStack(error) ?? '';
+    expect(stack).toContain('params: [redacted]');
+    expect(stack).not.toContain('secret');
+    expect(stack).toContain('    at ');
+  });
+
+  it('masks prefixed, JSON-style and quoted secrets and JWTs', () => {
+    const text = [
+      'access_token=abc1',
+      'DB_PASSWORD: abc2',
+      'x_api_key=abc3',
+      '{"password":"abc4"}',
+      'client_secret="abc 5 six"',
+      'jwt eyJhbGciOi.eyJzdWIiOiIx.sig-nature',
+      'postgres://u:p"w@host/db',
+    ].join(' ');
+    const output = describeError(new Error(text));
+    for (const leaked of ['abc1', 'abc2', 'abc3', 'abc4', 'abc 5', 'six', 'eyJ', 'p"w']) {
+      expect(output).not.toContain(leaked);
+    }
+  });
+
+  it('shows two identical string sub-errors twice', () => {
+    const aggregate = Object.assign(new Error('multi'), { errors: ['refused', 'refused'] });
+    expect(describeError(aggregate)).toBe('multi\n  cause: refused\n  cause: refused');
+  });
 });
