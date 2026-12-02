@@ -7,7 +7,11 @@ import {
 } from '../../services/ai/roleRequirements';
 import { buildJobRetrievalQuery, retrievalPrefix } from '../../services/jobHunt/profileContext';
 import { toRetrieveQuery } from '../../services/knowledgeRetrieval';
-import { chatCompletion } from '../../services/minimaxService';
+import {
+  chatCompletion,
+  MiniMaxApiError,
+  MiniMaxEmptyAnswerError,
+} from '../../services/minimaxService';
 
 jest.mock('../../services/minimaxService', () => ({
   ...jest.requireActual('../../services/minimaxService'),
@@ -109,10 +113,10 @@ describe('createRoleRequirementsExtractor', () => {
     );
   });
 
-  it('skips the call for a cooldown after a failure, then tries again', async () => {
+  it('skips the call for a cooldown after an outage, then tries again', async () => {
     let clock = 0;
     const complete = completing('Go');
-    complete.mockRejectedValueOnce(new Error('MiniMax did not respond within 3 seconds'));
+    complete.mockRejectedValueOnce(new MiniMaxApiError('MiniMax did not respond within 3 seconds'));
     const extractor = createRoleRequirementsExtractor({
       complete,
       failureCooldownMs: 60_000,
@@ -128,9 +132,30 @@ describe('createRoleRequirementsExtractor', () => {
     expect(complete).toHaveBeenCalledTimes(2);
   });
 
-  it('treats an empty answer as a failure', async () => {
-    const extractor = createRoleRequirementsExtractor({ complete: completing(' \n\u0000 ') });
+  it.each([
+    ['an empty answer', () => completing(' \n\u0000 ')],
+    [
+      'an out-of-tokens answer',
+      () =>
+        completing('Go').mockRejectedValueOnce(
+          new MiniMaxEmptyAnswerError('MiniMax response hit the token limit'),
+        ),
+    ],
+  ])('falls back on %s without starting the cooldown', async (_label, makeComplete) => {
+    const complete = makeComplete();
+    const extractor = createRoleRequirementsExtractor({ complete, now: () => 0 });
     await expect(extractor.extract(LONG_POSTING)).resolves.toBeNull();
+    await extractor.extract(`B ${LONG_POSTING}`);
+    expect(complete).toHaveBeenCalledTimes(2);
+  });
+
+  it('makes no call when the prefix leaves no room', async () => {
+    const complete = completing('Go');
+    const extractor = createRoleRequirementsExtractor({ complete });
+    await expect(
+      extractor.extract(LONG_POSTING, { prefixChars: MAX_RETRIEVE_QUERY_CHARS }),
+    ).resolves.toBeNull();
+    expect(complete).not.toHaveBeenCalled();
   });
 
   it('keeps the cache bounded, evicting the least recently used posting', async () => {

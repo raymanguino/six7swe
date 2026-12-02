@@ -522,7 +522,7 @@ describe('requirements extracted for the retrieval query', () => {
     const knowledge = makeKnowledge(7);
     const requirementsExtractor = extractor();
     const job = makeLongJob(1, 'h1');
-    const { service, done, setJobRequirements } = build({
+    const { service, inserted, done, setJobRequirements } = build({
       knowledge,
       fetched: [job],
       requirementsExtractor,
@@ -531,6 +531,7 @@ describe('requirements extracted for the retrieval query', () => {
     await service.runQueued(CLAIMED);
     expect(await done).toMatch(/^COMPLETED/);
 
+    expect(inserted[0]).toMatchObject({ knowledge_version: 7 });
     expect(requirementsExtractor.extract).toHaveBeenCalledTimes(1);
     expect(requirementsExtractor.extract).toHaveBeenCalledWith(job.description, {
       log: logger,
@@ -577,6 +578,20 @@ describe('requirements extracted for the retrieval query', () => {
     expect(knowledge.retrieve).toHaveBeenCalledWith('Engineer 1\nRust, Kafka');
   });
 
+  it('writes a normal row when the posting fits and no extraction is needed', async () => {
+    const knowledge = makeKnowledge(7);
+    const { service, inserted, done } = build({
+      knowledge,
+      fetched: [makeJob(1, 'h1')],
+      requirementsExtractor: extractor(null),
+    });
+
+    await service.runQueued(CLAIMED);
+    expect(await done).toMatch(/^COMPLETED/);
+
+    expect(inserted[0]).toMatchObject({ knowledge_version: 7 });
+  });
+
   it('falls back to the plain description, storing nothing, when extraction fails', async () => {
     const knowledge = makeKnowledge(7);
     const requirementsExtractor = extractor(null);
@@ -592,7 +607,9 @@ describe('requirements extracted for the retrieval query', () => {
 
     expect(setJobRequirements).not.toHaveBeenCalled();
     expect(knowledge.retrieve).toHaveBeenCalledWith(`Engineer 1\n${job.description}`);
+    // Degraded: left stale, so the next rescore retries the extraction.
     expect(inserted).toHaveLength(1);
+    expect(inserted[0]).toMatchObject({ knowledge_version: null });
   });
 
   it('still scores the job when the extraction cannot be stored', async () => {

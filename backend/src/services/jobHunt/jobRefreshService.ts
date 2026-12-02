@@ -12,6 +12,7 @@ import type { JobFetchService } from '../jobFetchers';
 import { matchJob } from '../ai/jobMatch';
 import {
   createRoleRequirementsExtractor,
+  fitsRetrieveQuery,
   type RoleRequirementsExtractor,
 } from '../ai/roleRequirements';
 import { mapWithConcurrency } from '../../util';
@@ -554,22 +555,30 @@ function buildJobRefresh(options: JobRefreshServiceOptions) {
    * description, or null to use the plain cut. Extracted once per posting
    * and stored on the job row with the hash it was extracted from, so every
    * profile and every rescore reuses it until the posting changes. A failed
-   * extraction is not stored, so the next scoring tries again; a failed
-   * store only costs a later extraction.
+   * extraction is not stored, and the long posting's plain-cut score is
+   * `degraded` so the next rescore retries it; a failed store only costs a
+   * later extraction.
    */
-  async function requirementsFor(job: JobToScore): Promise<string | null> {
-    if (job.requirements && job.requirementsHash === job.hash) return job.requirements;
+  async function requirementsFor(
+    job: JobToScore,
+  ): Promise<{ text: string | null; degraded: boolean }> {
+    if (job.requirements && job.requirementsHash === job.hash) {
+      return { text: job.requirements, degraded: false };
+    }
+    const prefixChars = retrievalPrefix(job.position).length;
     const extracted = await requirementsExtractor.extract(job.description, {
       log: logger,
-      prefixChars: retrievalPrefix(job.position).length,
+      prefixChars,
     });
-    if (extracted === null) return null;
+    if (extracted === null) {
+      return { text: null, degraded: !fitsRetrieveQuery(job.description, prefixChars) };
+    }
     try {
       await jobService.setJobRequirements(job.id, job.hash, extracted);
     } catch (error) {
       logger.warn({ err: error, jobId: job.id }, 'Could not store the extracted requirements');
     }
-    return extracted;
+    return { text: extracted, degraded: false };
   }
 
   /**
@@ -593,11 +602,11 @@ function buildJobRefresh(options: JobRefreshServiceOptions) {
           claim.assertHeld();
           // A job whose background cannot be retrieved fails on its own,
           // rather than being scored as if the candidate had none.
+          const requirements = background.source ? await requirementsFor(job) : null;
           const retrieved = background.source
-            ? await background.source.retrieve(
-                buildJobRetrievalQuery(job, await requirementsFor(job)),
-              )
+            ? await background.source.retrieve(buildJobRetrievalQuery(job, requirements?.text))
             : null;
+          const degraded = background.degraded || (requirements?.degraded ?? false);
           const chunks = retrieved?.chunks ?? [];
 
           const result = await matchJob({
@@ -635,8 +644,9 @@ function buildJobRefresh(options: JobRefreshServiceOptions) {
               second_skill_match: result.matchedSkills[1] ?? null,
               third_skill_match: result.matchedSkills[2] ?? null,
               summary: result.summary,
-              // A degraded run's rows stay stale so a later run redoes them.
-              knowledge_version: background.degraded ? null : (retrieved?.version ?? null),
+              // A degraded run's rows, and a long posting scored on the plain
+              // cut, stay stale so a later run redoes them.
+              knowledge_version: degraded ? null : (retrieved?.version ?? null),
               evidence: evidenceFromChunks(chunks),
             },
           };

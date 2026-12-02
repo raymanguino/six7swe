@@ -1,5 +1,5 @@
 import { MAX_RETRIEVE_QUERY_CHARS } from '@six7swe/knowledge-types';
-import { chatCompletion } from '../minimaxService';
+import { chatCompletion, MiniMaxApiError, MiniMaxEmptyAnswerError } from '../minimaxService';
 import { JOB_POSTING_TAG, untrusted } from '../jobHunt/profileContext';
 import { hashData } from '../../util';
 import { ROLE_REQUIREMENTS_SYSTEM_PROMPT } from './prompts/roleRequirements';
@@ -16,8 +16,8 @@ import { ROLE_REQUIREMENTS_SYSTEM_PROMPT } from './prompts/roleRequirements';
  * The extraction is an optimisation, never a dependency: on any failure,
  * including `chatCompletion`'s own `REQUIREMENTS_TIMEOUT_MS` deadline, the
  * caller falls back to the plain cut (`toRetrieveQuery`) and a warning is
- * logged; for `REQUIREMENTS_FAILURE_COOLDOWN_MS` afterwards no call is
- * made. The model's answer is
+ * logged; after an outage (not an empty answer) no call is made for
+ * `REQUIREMENTS_FAILURE_COOLDOWN_MS`. The model's answer is
  * untrusted text: it is cleaned and capped, and only ever used as a search
  * query.
  */
@@ -142,13 +142,15 @@ export function createRoleRequirementsExtractor(
     async extract(description, extractOptions = {}) {
       const { log, prefixChars = 0 } = extractOptions;
       const posting = description.trim();
-      if (fitsRetrieveQuery(posting, prefixChars)) return null;
+      // Room is left for the caller's prefix, so the cut never drops the tail.
+      const room = MAX_RETRIEVE_QUERY_CHARS - prefixChars;
+      if (room <= 0 || fitsRetrieveQuery(posting, prefixChars)) return null;
 
       const key = hashData(posting);
       const hit = cache.get(key);
       if (hit !== undefined) {
         remember(key, hit);
-        return hit.slice(0, MAX_RETRIEVE_QUERY_CHARS - prefixChars);
+        return hit.slice(0, room);
       }
       // An outage would otherwise add a timeout to every long posting.
       if (lastFailureAt !== null && now() - lastFailureAt < failureCooldownMs) return null;
@@ -156,7 +158,7 @@ export function createRoleRequirementsExtractor(
       const started = now();
       try {
         const text = cleanRequirements(await complete(posting, { timeoutMs }));
-        if (!text) throw new Error('The extraction was empty');
+        if (!text) throw new MiniMaxEmptyAnswerError('The extraction was empty');
         log?.info?.(
           {
             source: 'requirements',
@@ -168,10 +170,13 @@ export function createRoleRequirementsExtractor(
         );
         lastFailureAt = null;
         remember(key, text);
-        // Room is left for the caller's prefix, so the cut never drops the tail.
-        return text.slice(0, MAX_RETRIEVE_QUERY_CHARS - prefixChars);
+        return text.slice(0, room);
       } catch (error) {
-        lastFailureAt = now();
+        // Only an outage (API error or timeout) cools down; an empty or
+        // out-of-tokens answer is about this posting alone.
+        const outage =
+          error instanceof MiniMaxApiError && !(error instanceof MiniMaxEmptyAnswerError);
+        if (outage) lastFailureAt = now();
         log?.warn(
           {
             source: 'requirements',
