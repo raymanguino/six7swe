@@ -286,8 +286,12 @@ are no portfolio tables and no published profile. Full details are in
   uncached questions skip the service instead of waiting on it again (cached
   questions are still served).
 - **Fitcheck retrieval.** Fitcheck retrieves with the job description as the
-  query (cut to the service's 2000-character limit), through the same cached
-  retriever. When the service is unavailable it answers 503 rather than guess.
+  query, through the same cached retriever. A posting longer than the
+  service's 2000-character limit is searched by its requirements, extracted by
+  one small MiniMax call (`backend/src/services/ai/roleRequirements.ts`, #294)
+  and cached in process by a hash of the posting; on failure or after 3 s it
+  falls back to the plain cut. When the service is unavailable it answers 503
+  rather than guess.
 - **Chat eval.** `pnpm --filter @six7swe/backend chat:eval` compares the stuffed
   context (the extracted text of every ready knowledge document, read with
   `KNOWLEDGE_OWNER_KEY`) with the retrieved one on the seed eval questions
@@ -417,7 +421,11 @@ For the owner, each job is scored against the knowledge base: an overall
 background (one fixed retrieval for "Professional summary, current role and
 core skills", cached by corpus version so it runs once per corpus change) plus
 the top-k chunks retrieved with the job description as the query
-(`services/jobHunt/knowledgeSource.ts`, `services/jobHunt/profileContext.ts`). The match row records the corpus
+(`services/jobHunt/knowledgeSource.ts`, `services/jobHunt/profileContext.ts`).
+A posting longer than the query limit is retrieved for by its title plus its
+extracted requirements (#294), stored on the job row (`jobs.requirements`, with
+the `requirements_hash` they came from, so a changed posting is extracted
+again; migration `0004_job_requirements`). The match row records the corpus
 version the chunks came from (`profile_jobs.knowledge_version`) and the
 documents they belong to (`evidence`). When the current `corpus_version`
 differs, the match is stale (`isScoreStale` in `domain/jobHunt/filtering.ts`):
