@@ -166,9 +166,9 @@ export function createCohereReranker(options: CohereRerankerOptions): Reranker {
         signal,
       });
       if (!res.ok) {
-        // Cohere's error body is a short message about the request; never the documents.
-        const detail = (await res.text().catch(() => '')).slice(0, 300);
-        throw new Error(`Cohere rerank request failed (${res.status}): ${detail}`);
+        // The body is never read: it could echo the query or the documents into the log.
+        await res.body?.cancel().catch(() => undefined);
+        throw new Error(`Cohere rerank request failed (${res.status})`);
       }
       let body: unknown;
       try {

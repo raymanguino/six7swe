@@ -230,11 +230,13 @@ describe('Cohere reranker', () => {
     const failing = createCohereReranker({
       apiKey: 'k',
       model: 'm',
-      fetchImpl: async () => new Response('rate limited', { status: 429 }),
+      fetchImpl: async () => new Response('echoed: secret chunk text', { status: 429 }),
     });
-    await expect(failing.rerank('q', ['a'], 1, new AbortController().signal)).rejects.toThrow(
-      /Cohere rerank request failed \(429\)/,
-    );
+    const error = await failing
+      .rerank('q', ['a'], 1, new AbortController().signal)
+      .catch((e: unknown) => e);
+    expect(error).toBeInstanceOf(Error);
+    expect((error as Error).message).toBe('Cohere rerank request failed (429)');
     const garbled = createCohereReranker({
       apiKey: 'k',
       model: 'm',
