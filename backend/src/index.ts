@@ -16,6 +16,7 @@ import { PUBLIC_ROUTE, requireAuthenticatedUser } from './routes/access';
 import { assertServerRoleIsSafe } from './services/databaseRole';
 import { startStaleRefreshReaper } from './services/jobHunt/staleRefreshReaper';
 import { setRetrievalLogger } from './services/knowledgeRetrieval';
+import { describeError } from './util/describeError';
 import Fastify from 'fastify';
 import path from 'path';
 
@@ -119,7 +120,7 @@ const start = async () => {
     await fastify.listen({ port, host });
     fastify.log.info(`Server listening on port ${port}`);
   } catch (err) {
-    fastify.log.error(err);
+    fastify.log.error({ reason: describeError(err) }, 'Server failed to start');
     process.exit(1);
   }
 };

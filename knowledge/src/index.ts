@@ -10,6 +10,7 @@ import { createEmbedder } from './services/embedding/index.js';
 import { createRiskScanner } from './services/risk/scanner.js';
 import { createFileStore } from './services/storage/index.js';
 import { createShutdown } from './shutdown.js';
+import { describeError } from './lib/describeError.js';
 
 async function main(): Promise<void> {
   const env = loadEnv();
@@ -94,6 +95,6 @@ async function main(): Promise<void> {
 }
 
 main().catch((error: unknown) => {
-  console.error(error instanceof Error ? error.message : error);
+  console.error(describeError(error));
   process.exit(1);
 });

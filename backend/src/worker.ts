@@ -1,6 +1,7 @@
 import 'dotenv/config';
 
 import pino from 'pino';
+import { describeError } from './util/describeError';
 import { assertKnowledgeRetrievalConfigured } from './config/knowledgeRetrieval';
 import { dropMigrationUrl } from './config/migrationUrl';
 import {
@@ -87,6 +88,6 @@ async function main(): Promise<void> {
 }
 
 main().catch((error: unknown) => {
-  logger.fatal({ err: error }, 'Job worker failed to start');
+  logger.fatal({ reason: describeError(error) }, 'Job worker failed to start');
   process.exit(1);
 });
