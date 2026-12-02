@@ -1,49 +1,80 @@
 /**
- * An error's message plus its chain of causes, which is where postgres.js and
- * Drizzle put the underlying database error (ECONNREFUSED, auth failures). For
- * CLI and startup output, not for API responses. Connection strings and
- * credentials are masked, and a cyclic or very long chain is cut short.
+ * An error's message plus its chain of causes (and an AggregateError's
+ * sub-errors), which is where postgres.js and Drizzle put the underlying
+ * database error (ECONNREFUSED, auth failures). For CLI and startup output, not
+ * for API responses. Connection strings, credentials and bound query params are
+ * masked, and a cyclic or very deep chain is cut short.
+ *
+ * Keep in sync with `backend/src/util/describeError.ts` (a copy: the knowledge
+ * service cannot import backend code).
  */
 
-const MAX_CAUSE_DEPTH = 8;
+/** Deepest cause shown; the root error is depth 0. */
+export const MAX_CAUSE_DEPTH = 8;
 
-// Any scheme://user:pass@host, and whole postgres URLs, so a URL embedded in a
-// message never reaches the output.
-const URL_CREDENTIALS = /([a-z][a-z0-9+.-]*:\/\/)[^\s/@]*@/gi;
 const POSTGRES_URL = /postgres(?:ql)?:\/\/[^\s'"]+/gi;
+// scheme://user:pass@host, up to the last '@' before the path, so a password
+// holding an unencoded '@' does not leak its tail.
+const URL_CREDENTIALS = /([a-z][a-z0-9+.-]*:\/\/)[^\s/]*@/gi;
+const KEY_VALUE_SECRET = /\b(password|passwd|pwd|secret|token|api[-_]?key)\s*[=:]\s*\S+/gi;
+const BEARER = /\bBearer\s+\S+/gi;
+// Drizzle appends the bound params to a failed query's message.
+const QUERY_PARAMS = /\bparams:[\s\S]*$/i;
 
-function scrub(text: string): string {
+/** Masks credentials, connection strings and bound params in error text. */
+export function scrub(text: string): string {
   return text
+    .replace(QUERY_PARAMS, 'params: [redacted]')
     .replace(POSTGRES_URL, 'postgres://[redacted]')
-    .replace(URL_CREDENTIALS, '$1[redacted]@');
+    .replace(URL_CREDENTIALS, '$1[redacted]@')
+    .replace(KEY_VALUE_SECRET, '$1=[redacted]')
+    .replace(BEARER, 'Bearer [redacted]');
 }
 
-function codeOf(error: unknown): string | undefined {
-  if (typeof error !== 'object' || error === null) return undefined;
-  const code = (error as { code?: unknown }).code;
-  return typeof code === 'string' || typeof code === 'number' ? String(code) : undefined;
+function propertyOf(value: unknown, key: string): unknown {
+  return typeof value === 'object' && value !== null
+    ? (value as Record<string, unknown>)[key]
+    : undefined;
+}
+
+function stringify(value: unknown): string {
+  const message = propertyOf(value, 'message');
+  if (typeof message === 'string' && message) return message;
+  try {
+    return String(value);
+  } catch {
+    return '[unprintable]';
+  }
 }
 
 function line(error: unknown): string {
-  const message = error instanceof Error ? error.message : String(error);
-  const code = codeOf(error);
-  return scrub(code && !message.includes(code) ? `${message} (${code})` : message);
+  let text = error instanceof Error ? error.message || error.name : stringify(error);
+  const rawCode = propertyOf(error, 'code');
+  const code = typeof rawCode === 'string' || typeof rawCode === 'number' ? String(rawCode) : '';
+  if (code && !text.includes(code)) text = text ? `${text} (${code})` : `(${code})`;
+  return scrub(text);
+}
+
+function walk(error: unknown, depth: number, seen: Set<unknown>, lines: string[]): void {
+  if (depth > MAX_CAUSE_DEPTH || seen.has(error)) return;
+  seen.add(error);
+  lines.push(depth === 0 ? line(error) : `  cause: ${line(error)}`);
+  const errors = propertyOf(error, 'errors');
+  if (error instanceof Error && Array.isArray(errors)) {
+    for (const sub of errors as unknown[]) walk(sub, depth + 1, seen, lines);
+  }
+  const cause = error instanceof Error ? propertyOf(error, 'cause') : undefined;
+  if (cause !== undefined && cause !== null) walk(cause, depth + 1, seen, lines);
 }
 
 export function describeError(error: unknown): string {
-  const lines = [line(error)];
-  const seen = new Set<unknown>([error]);
-  let current: unknown = causeOf(error);
-  while (current !== undefined && current !== null && lines.length <= MAX_CAUSE_DEPTH) {
-    if (seen.has(current)) break;
-    seen.add(current);
-    lines.push(`  cause: ${line(current)}`);
-    current = causeOf(current);
-  }
+  const lines: string[] = [];
+  walk(error, 0, new Set(), lines);
   return lines.join('\n');
 }
 
-// The backend's tsconfig lib predates Error.cause (ES2022), so read it untyped.
-function causeOf(error: unknown): unknown {
-  return error instanceof Error ? (error as { cause?: unknown }).cause : undefined;
+/** The error's stack with the same masking, or undefined when it has none. */
+export function scrubbedStack(error: unknown): string | undefined {
+  const stack = propertyOf(error, 'stack');
+  return typeof stack === 'string' ? scrub(stack) : undefined;
 }

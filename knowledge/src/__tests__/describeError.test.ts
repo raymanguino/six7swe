@@ -1,0 +1,105 @@
+import { describe, expect, it } from 'vitest';
+import { describeError, MAX_CAUSE_DEPTH, scrubbedStack } from '../lib/describeError.js';
+
+function withCause(message: string, cause: unknown): Error {
+  return Object.assign(new Error(message), { cause });
+}
+
+function econnrefused(address: string): Error {
+  return Object.assign(new Error(`connect ECONNREFUSED ${address}`), { code: 'ECONNREFUSED' });
+}
+
+describe('describeError', () => {
+  it('names the connection error behind a Drizzle failed-query wrapper', () => {
+    const output = describeError(
+      withCause('Failed query: select 1', econnrefused('127.0.0.1:54322')),
+    );
+    expect(output).toContain('Failed query');
+    expect(output).toContain('ECONNREFUSED 127.0.0.1:54322');
+  });
+
+  it('walks the whole cause chain', () => {
+    const error = withCause('a', withCause('b', new Error('c')));
+    expect(describeError(error)).toBe('a\n  cause: b\n  cause: c');
+  });
+
+  it('stops on a cyclic cause chain and a self-referential cause', () => {
+    const a = new Error('a');
+    Object.assign(a, { cause: withCause('b', a) });
+    expect(describeError(a)).toBe('a\n  cause: b');
+    const e = new Error('e');
+    Object.assign(e, { cause: e });
+    expect(describeError(e)).toBe('e');
+  });
+
+  it('caps the chain depth', () => {
+    let error: Error = new Error('e0');
+    for (let i = 1; i < 30; i += 1) error = withCause(`e${i}`, error);
+    expect(describeError(error).split('\n')).toHaveLength(MAX_CAUSE_DEPTH + 1);
+  });
+
+  it('redacts bound query params and keeps later cause lines', () => {
+    const error = withCause(
+      'Failed query: select * from users where email = $1\nparams: a@b.c,hunter2',
+      new Error('connection refused'),
+    );
+    const output = describeError(error);
+    expect(output).toContain('Failed query: select * from users');
+    expect(output).toContain('params: [redacted]');
+    expect(output).not.toContain('hunter2');
+    expect(output).toContain('cause: connection refused');
+  });
+
+  it('masks connection strings, credentials and key-value secrets', () => {
+    const error = withCause(
+      'bad url postgresql://user:hunter2@db.example.com:5432/app password=abc123 end',
+      new Error('fetch https://admin:p@ss@host.example/x failed, Bearer abc.def-ghi'),
+    );
+    const output = describeError(error);
+    for (const leaked of ['hunter2', 'abc123', 'ss@', 'p@ss', 'abc.def', 'user:']) {
+      expect(output).not.toContain(leaked);
+    }
+    expect(output).toContain('bad url');
+    expect(output).toContain('end');
+    expect(output).toContain('failed');
+  });
+
+  it('lists each sub-error of an AggregateError', () => {
+    const aggregate = Object.assign(new Error(''), {
+      name: 'AggregateError',
+      code: 'ECONNREFUSED',
+      errors: [econnrefused('::1:54322'), econnrefused('127.0.0.1:54322')],
+    });
+    expect(describeError(withCause('Failed query: select 1', aggregate))).toBe(
+      [
+        'Failed query: select 1',
+        '  cause: AggregateError (ECONNREFUSED)',
+        '  cause: connect ECONNREFUSED ::1:54322',
+        '  cause: connect ECONNREFUSED 127.0.0.1:54322',
+      ].join('\n'),
+    );
+  });
+
+  it('survives values that cannot be stringified', () => {
+    const bare = Object.create(null) as Record<string, unknown>;
+    expect(describeError(bare)).toBe('[unprintable]');
+    expect(describeError(withCause('outer', { message: 'plain object' }))).toBe(
+      'outer\n  cause: plain object',
+    );
+    expect(describeError('plain')).toBe('plain');
+  });
+
+  it('scrubs the stack', () => {
+    const error = new Error('connect postgres://u:pw@host/db failed');
+    expect(scrubbedStack(error)).not.toContain('pw@');
+    expect(scrubbedStack('nope')).toBeUndefined();
+  });
+
+  it('prints a lone message, a non-Error cause and non-Error values', () => {
+    expect(describeError(new Error('Failed query'))).toBe('Failed query');
+    expect(describeError(withCause('outer', 'just a string'))).toBe(
+      'outer\n  cause: just a string',
+    );
+    expect(describeError(42)).toBe('42');
+  });
+});

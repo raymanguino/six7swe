@@ -10,7 +10,7 @@ import { createEmbedder } from './services/embedding/index.js';
 import { createRiskScanner } from './services/risk/scanner.js';
 import { createFileStore } from './services/storage/index.js';
 import { createShutdown } from './shutdown.js';
-import { describeError } from './lib/describeError.js';
+import { describeError, scrubbedStack } from './lib/describeError.js';
 
 async function main(): Promise<void> {
   const env = loadEnv();
@@ -96,5 +96,7 @@ async function main(): Promise<void> {
 
 main().catch((error: unknown) => {
   console.error(describeError(error));
+  const stack = scrubbedStack(error);
+  if (stack) console.error(stack);
   process.exit(1);
 });
