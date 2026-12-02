@@ -18,7 +18,10 @@ export interface RetrievalResult {
   topSimilarity: number | null;
 }
 
-export type RetrievalDeps = Pick<KnowledgeDeps, 'repo' | 'embedder' | 'rerank'>;
+/** What `retrieve` reads: only the repository's search and version. */
+export type RetrievalDeps = Pick<KnowledgeDeps, 'embedder' | 'rerank'> & {
+  repo: Pick<KnowledgeRepository, 'search' | 'getVersion'>;
+};
 
 /** The owner's corpus version: bumped whenever the set of retrievable chunks changes. */
 export async function getCorpusVersion(

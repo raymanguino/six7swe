@@ -41,16 +41,14 @@ function chunk(n: number, content: string, similarity: number): RetrievedChunk {
 /** A repository that serves CANDIDATES (in cosine order) and records each search's `k`. */
 function fakeRepo() {
   const searches: number[] = [];
-  return {
-    searches,
-    repo: {
-      search: async (_owner: string, _embedding: number[], k: number) => {
-        searches.push(k);
-        return CANDIDATES.slice(0, k);
-      },
-      getVersion: async () => 7,
-    } as unknown as RetrievalDeps['repo'],
+  const repo: RetrievalDeps['repo'] = {
+    search: async (_owner, _embedding, k) => {
+      searches.push(k);
+      return CANDIDATES.slice(0, k);
+    },
+    getVersion: async () => 7,
   };
+  return { searches, repo };
 }
 
 function setup(rerank: RerankStage | null) {
