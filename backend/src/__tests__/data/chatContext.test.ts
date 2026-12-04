@@ -10,6 +10,10 @@ import {
 } from '../../data/chatContext';
 import type { RetrievalOutcome } from '../../domain/chatEval';
 import { KnowledgeRetrievalError, type CachedRetriever } from '../../services/knowledgeRetrieval';
+import {
+  createRoleRequirementsExtractor,
+  type RoleRequirementsExtractor,
+} from '../../services/ai/roleRequirements';
 
 const chunk: RetrievedChunkDto = {
   chunkId: '00000000-0000-4000-8000-000000000001',
@@ -177,10 +181,39 @@ describe('getFitcheckContext', () => {
     expect(result.context).toContain('[1] resume.md > Acme');
   });
 
-  it('cuts a long posting to the service query limit', async () => {
+  const noExtraction: RoleRequirementsExtractor = { extract: async () => null };
+  /** Requirements that only appear past the query limit's cut. */
+  const longPosting = `${'About us and our mission. '.repeat(100)}Must know Go and Kafka.`;
+
+  it('cuts a long posting to the service query limit when nothing is extracted', async () => {
     const retriever = retrieverReturning(async () => [chunk]);
-    await getFitcheckContext({ jobDescription: 'x'.repeat(5000), retriever });
+    await getFitcheckContext({
+      jobDescription: 'x'.repeat(5000),
+      retriever,
+      requirements: noExtraction,
+    });
     expect(jest.mocked(retriever.retrieve).mock.calls[0]?.[0]).toHaveLength(2000);
+  });
+
+  it('retrieves with the extracted requirements of a long posting', async () => {
+    const retriever = retrieverReturning(async () => [chunk]);
+    const requirements = { extract: jest.fn(async () => 'Go, Kafka') };
+    await getFitcheckContext({ jobDescription: longPosting, retriever, requirements });
+    expect(requirements.extract).toHaveBeenCalledWith(longPosting, { log: undefined });
+    expect(retriever.retrieve).toHaveBeenCalledWith('Go, Kafka');
+  });
+
+  it('serves a rerun of the same posting from the extraction cache', async () => {
+    const retriever = retrieverReturning(async () => [chunk]);
+    const complete = jest.fn(async () => 'Go, Kafka');
+    const requirements = createRoleRequirementsExtractor({ complete, cacheEntries: 10 });
+    await getFitcheckContext({ jobDescription: longPosting, retriever, requirements });
+    await getFitcheckContext({ jobDescription: longPosting, retriever, requirements });
+    expect(complete).toHaveBeenCalledTimes(1);
+    expect(jest.mocked(retriever.retrieve).mock.calls.map((call) => call[0])).toEqual([
+      'Go, Kafka',
+      'Go, Kafka',
+    ]);
   });
 
   it('reports an outage as unavailable, without throwing', async () => {

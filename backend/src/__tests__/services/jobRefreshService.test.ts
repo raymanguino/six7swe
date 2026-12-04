@@ -282,6 +282,8 @@ describe('job refresh claim loss', () => {
       location: 'Remote',
       datePosted: null,
       hash: `hash-${id}`,
+      requirements: null,
+      requirementsHash: null,
       createdAt: new Date(),
       updatedAt: new Date(),
     };
