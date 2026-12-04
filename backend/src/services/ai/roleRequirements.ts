@@ -14,16 +14,19 @@ import { ROLE_REQUIREMENTS_SYSTEM_PROMPT } from './prompts/roleRequirements';
  * becomes the query. A posting that fits is used as it is, with no call.
  *
  * The extraction is an optimisation, never a dependency: on any failure,
- * including `chatCompletion`'s own `REQUIREMENTS_TIMEOUT_MS` deadline, the
- * caller falls back to the plain cut (`toRetrieveQuery`) and a warning is
+ * including the caller's own deadline (each caller sets it: fitcheck 8 s, the
+ * job hunter 30 s), the caller falls back to the plain cut (`toRetrieveQuery`) and a warning is
  * logged; after an outage (not an empty answer) no call is made for
  * `REQUIREMENTS_FAILURE_COOLDOWN_MS`. The model's answer is
  * untrusted text: it is cleaned and capped, and only ever used as a search
  * query.
  */
 
-/** How long retrieval may wait for the extraction before using the plain cut. */
-export const REQUIREMENTS_TIMEOUT_MS = 3_000;
+/** How long fitcheck, which a person waits on, may wait before using the plain cut. */
+export const FITCHECK_REQUIREMENTS_TIMEOUT_MS = 8_000;
+
+/** The job hunter runs in the background, so it can wait for the extraction. */
+export const JOB_REQUIREMENTS_TIMEOUT_MS = 30_000;
 
 /**
  * Completion budget: about 300 tokens of answer plus a low-effort reasoning
@@ -119,7 +122,7 @@ export function createRoleRequirementsExtractor(
   options: RoleRequirementsExtractorOptions = {},
 ): RoleRequirementsExtractor {
   const complete = options.complete ?? extractRoleRequirements;
-  const timeoutMs = options.timeoutMs ?? REQUIREMENTS_TIMEOUT_MS;
+  const timeoutMs = options.timeoutMs ?? FITCHECK_REQUIREMENTS_TIMEOUT_MS;
   const maxEntries = options.cacheEntries ?? 0;
   const now = options.now ?? Date.now;
   const failureCooldownMs = options.failureCooldownMs ?? REQUIREMENTS_FAILURE_COOLDOWN_MS;

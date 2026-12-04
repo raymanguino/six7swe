@@ -8,6 +8,7 @@ import {
 } from '../services/knowledgeRetrieval';
 import {
   createRoleRequirementsExtractor,
+  FITCHECK_REQUIREMENTS_TIMEOUT_MS,
   REQUIREMENTS_CACHE_ENTRIES,
   type RequirementsLogger,
   type RoleRequirementsExtractor,
@@ -200,6 +201,7 @@ export interface FitcheckContextOptions {
  */
 const defaultRequirements = createRoleRequirementsExtractor({
   cacheEntries: REQUIREMENTS_CACHE_ENTRIES,
+  timeoutMs: FITCHECK_REQUIREMENTS_TIMEOUT_MS,
 });
 
 /**

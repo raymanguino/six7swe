@@ -12,8 +12,13 @@ import type { InsertProfileJobInput, MatchKey } from '../../db/api/profileJob';
 import type { JobInput } from '../../db/api/job';
 import type { Job, Profile, RefreshStatus } from '../../db/schema/jobHunt';
 import { matchJob } from '../../services/ai/jobMatch';
+import { chatCompletion } from '../../services/minimaxService';
 
 jest.mock('../../services/ai/jobMatch', () => ({ matchJob: jest.fn() }));
+jest.mock('../../services/minimaxService', () => ({
+  ...jest.requireActual('../../services/minimaxService'),
+  chatCompletion: jest.fn(async () => 'Go'),
+}));
 
 /**
  * Job matching against the knowledge base: each job is scored with chunks
@@ -159,7 +164,7 @@ function build(options: {
   /** The auth subject of the profile's user; the knowledge owner by default. */
   profileAuthId?: string | null;
   /** Extracts nothing by default, so every query is the plain description. */
-  requirementsExtractor?: RoleRequirementsExtractor;
+  requirementsExtractor?: RoleRequirementsExtractor | 'default';
 }) {
   const status = terminalStatus(options.failTerminalWrite ?? false);
   const newProfileRefreshStatus = jest.fn(async () => ({ id: 42 }));
@@ -199,7 +204,10 @@ function build(options: {
     knowledge: { source: options.knowledge, ownerAuthId: OWNER_SUB },
     logger,
     claimant: 'worker-1',
-    requirementsExtractor: options.requirementsExtractor ?? { extract: async () => null },
+    requirementsExtractor:
+      options.requirementsExtractor === 'default'
+        ? undefined
+        : (options.requirementsExtractor ?? { extract: async () => null }),
   });
   return { service, inserted, done: status.done, newProfileRefreshStatus, setJobRequirements };
 }
@@ -539,6 +547,22 @@ describe('requirements extracted for the retrieval query', () => {
     });
     expect(setJobRequirements).toHaveBeenCalledWith(1, 'h1', REQUIREMENTS);
     expect(knowledge.retrieve).toHaveBeenCalledWith(`Engineer 1\n${REQUIREMENTS}`);
+  });
+
+  it('gives the default extractor the job hunter deadline of 30 s', async () => {
+    const { service, done } = build({
+      knowledge: makeKnowledge(7),
+      fetched: [makeLongJob(1, 'h1')],
+      requirementsExtractor: 'default',
+    });
+
+    await service.runQueued(CLAIMED);
+    expect(await done).toMatch(/^COMPLETED/);
+
+    expect(chatCompletion).toHaveBeenCalledWith(
+      expect.anything(),
+      expect.objectContaining({ timeoutMs: 30_000 }),
+    );
   });
 
   it('reuses the stored extraction on a rescore, with no new call', async () => {

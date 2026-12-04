@@ -13,6 +13,7 @@ import { matchJob } from '../ai/jobMatch';
 import {
   createRoleRequirementsExtractor,
   fitsRetrieveQuery,
+  JOB_REQUIREMENTS_TIMEOUT_MS,
   type RoleRequirementsExtractor,
 } from '../ai/roleRequirements';
 import { mapWithConcurrency } from '../../util';
@@ -236,7 +237,9 @@ function buildJobRefresh(options: JobRefreshServiceOptions) {
     matchConcurrency = DEFAULT_MATCH_CONCURRENCY,
     claimant = processClaimant(),
     heartbeatMs = REFRESH_HEARTBEAT_MS,
-    requirementsExtractor = createRoleRequirementsExtractor(),
+    requirementsExtractor = createRoleRequirementsExtractor({
+      timeoutMs: JOB_REQUIREMENTS_TIMEOUT_MS,
+    }),
   } = options;
   const queue = createRefreshQueue(refreshStatusService, claimant);
 

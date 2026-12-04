@@ -289,7 +289,7 @@ are no portfolio tables and no published profile. Full details are in
   query, through the same cached retriever. A posting longer than the
   service's 2000-character limit is searched by its requirements, extracted by
   one small MiniMax call (`backend/src/services/ai/roleRequirements.ts`, #294)
-  and cached in process by a hash of the posting; on failure or after 3 s it
+  and cached in process by a hash of the posting; on failure, or after 8 s (30 s for the job hunter), it
   falls back to the plain cut. When the service is unavailable it answers 503
   rather than guess.
 - **Chat eval.** `pnpm --filter @six7swe/backend chat:eval` compares the stuffed

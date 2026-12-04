@@ -2,7 +2,7 @@ import { MAX_RETRIEVE_QUERY_CHARS } from '@six7swe/knowledge-types';
 import {
   createRoleRequirementsExtractor,
   extractRoleRequirements,
-  REQUIREMENTS_TIMEOUT_MS,
+  FITCHECK_REQUIREMENTS_TIMEOUT_MS,
   type RequirementsCompletion,
 } from '../../services/ai/roleRequirements';
 import { buildJobRetrievalQuery, retrievalPrefix } from '../../services/jobHunt/profileContext';
@@ -71,7 +71,7 @@ describe('createRoleRequirementsExtractor', () => {
 
     expect(text).toBe('Go, end-to-end ownership,\ntesting');
     expect(complete).toHaveBeenCalledWith(LONG_POSTING.trim(), {
-      timeoutMs: REQUIREMENTS_TIMEOUT_MS,
+      timeoutMs: FITCHECK_REQUIREMENTS_TIMEOUT_MS,
     });
     expect(log.info).toHaveBeenCalledWith(
       expect.objectContaining({ durationMs: 850, postingChars: LONG_POSTING.trim().length }),
