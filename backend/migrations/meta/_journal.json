@@ -36,6 +36,13 @@
       "when": 1796229952138,
       "tag": "0004_job_requirements",
       "breakpoints": true
+    },
+    {
+      "idx": 5,
+      "version": "7",
+      "when": 1796674005469,
+      "tag": "0005_profile_search_filters",
+      "breakpoints": true
     }
   ]
 }

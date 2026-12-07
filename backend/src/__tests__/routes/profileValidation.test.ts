@@ -23,6 +23,11 @@ describe('profile geo id validation', () => {
     keywords: ['Engineer'],
     location: '105149290',
     additionalContext: null,
+    datePosted: '24h',
+    experienceLevels: ['4'],
+    jobTypes: [],
+    workplaceTypes: ['1', '2', '3'],
+    verifiedOnly: false,
     createdAt: new Date(),
     updatedAt: new Date(),
   };

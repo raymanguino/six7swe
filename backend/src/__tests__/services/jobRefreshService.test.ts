@@ -41,6 +41,11 @@ function makeProfile(overrides: Partial<Profile> = {}): Profile {
     keywords: ['Software', 'Engineer'],
     location: '105149290',
     additionalContext: null,
+    datePosted: '24h',
+    experienceLevels: ['4'],
+    jobTypes: [],
+    workplaceTypes: ['1', '2', '3'],
+    verifiedOnly: false,
     createdAt: new Date(),
     updatedAt: new Date(),
     ...overrides,
@@ -60,6 +65,7 @@ function claimedRow(claimedBy = 'worker-1'): RefreshStatus {
     claimedBy,
     claimedAt: new Date(),
     heartbeatAt: new Date(),
+    searchWindowSeconds: null,
   };
 }
 
