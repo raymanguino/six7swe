@@ -1,3 +1,5 @@
+import pino from 'pino';
+import { loggerOptions } from '../../util/logError';
 import * as refreshStatusService from '../../db/api/refreshStatus';
 import { startStaleRefreshReaper } from '../../services/jobHunt/staleRefreshReaper';
 
@@ -20,14 +22,15 @@ describe('startStaleRefreshReaper', () => {
         }),
       }),
     );
-    const logger = { warn: jest.fn(), error: jest.fn() };
+    const chunks: string[] = [];
+    const logger = pino(loggerOptions, { write: (chunk: string) => void chunks.push(chunk) });
 
     const stop = await startStaleRefreshReaper(logger);
     await jest.advanceTimersByTimeAsync(60 * 60_000);
     stop();
 
-    expect(logger.error).toHaveBeenCalled();
-    const text = JSON.stringify(logger.error.mock.calls);
+    const text = chunks.join('');
+    expect(text).toContain('Stale refresh reap failed');
     expect(text).not.toContain(SECRET);
     expect(text).toContain('ECONNREFUSED');
   });

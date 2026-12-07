@@ -1,3 +1,5 @@
+import pino from 'pino';
+import { loggerOptions } from '../../util/logError';
 import type { RefreshStatus } from '../../db/schema/jobHunt';
 import {
   ABANDONED_ON_SHUTDOWN,
@@ -62,6 +64,12 @@ function hold(runQueued: jest.Mock): { finish: () => void } {
 
 const tickSoon = (): Promise<void> => new Promise((resolve) => setTimeout(resolve, 10));
 
+function capturingLogger(): { logger: pino.Logger; lines: () => string } {
+  const chunks: string[] = [];
+  const stream = { write: (chunk: string) => void chunks.push(chunk) };
+  return { logger: pino(loggerOptions, stream), lines: () => chunks.join('') };
+}
+
 describe('createRefreshWorker error logs', () => {
   const SECRET = 'hunter2-s3cret';
   const failure = (): Error =>
@@ -72,7 +80,9 @@ describe('createRefreshWorker error logs', () => {
     });
 
   it('logs a failed claim without bound params and with the cause chain', async () => {
-    const { worker, logger } = setup([], {
+    const { logger, lines } = capturingLogger();
+    const { worker } = setup([], {
+      logger,
       queue: {
         claimNext: jest.fn(async () => {
           throw failure();
@@ -80,13 +90,15 @@ describe('createRefreshWorker error logs', () => {
       },
     });
     await worker.tick();
-    const text = JSON.stringify(logger.error.mock.calls);
+    const text = lines();
     expect(text).not.toContain(SECRET);
     expect(text).toContain('ECONNREFUSED');
   });
 
   it('logs a crashed run without bound params and with the cause chain', async () => {
-    const { worker, logger } = setup([row(1)], {
+    const { logger, lines } = capturingLogger();
+    const { worker } = setup([row(1)], {
+      logger,
       runner: {
         runQueued: jest.fn(async () => {
           throw failure();
@@ -94,7 +106,7 @@ describe('createRefreshWorker error logs', () => {
       },
     });
     await worker.tick();
-    const text = JSON.stringify(logger.error.mock.calls);
+    const text = lines();
     expect(text).not.toContain(SECRET);
     expect(text).toContain('ECONNREFUSED');
   });

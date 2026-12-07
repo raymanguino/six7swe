@@ -1,6 +1,5 @@
 import { setTimeout as delay } from 'node:timers/promises';
 import type { RefreshStatus } from '../../db/schema/jobHunt';
-import { serializeError } from '../../util/logError';
 import type { JobRefreshRunner } from './jobRefreshService';
 import type { RefreshQueue } from './refreshQueue';
 import type { RefreshScheduler } from './refreshScheduler';
@@ -54,7 +53,7 @@ export function createRefreshWorker(deps: RefreshWorkerDeps): RefreshWorker {
     try {
       await deps.scheduler.tick();
     } catch (error) {
-      deps.logger.error({ err: serializeError(error) }, 'Scheduled refresh tick failed');
+      deps.logger.error({ err: error }, 'Scheduled refresh tick failed');
     }
   }
 
@@ -66,7 +65,7 @@ export function createRefreshWorker(deps: RefreshWorkerDeps): RefreshWorker {
     try {
       refresh = await deps.queue.claimNext();
     } catch (error) {
-      deps.logger.error({ err: serializeError(error) }, 'Could not claim a queued refresh');
+      deps.logger.error({ err: error }, 'Could not claim a queued refresh');
       return null;
     }
     if (!refresh) return null;
@@ -78,7 +77,7 @@ export function createRefreshWorker(deps: RefreshWorkerDeps): RefreshWorker {
       await deps.runner.runQueued(refresh);
     } catch (error) {
       // runQueued records failures on the row; this is a last resort.
-      deps.logger.error({ err: serializeError(error), ...context }, 'Queued refresh crashed');
+      deps.logger.error({ err: error, ...context }, 'Queued refresh crashed');
     } finally {
       running = null;
     }
@@ -92,10 +91,7 @@ export function createRefreshWorker(deps: RefreshWorkerDeps): RefreshWorker {
       await deps.failRun(refresh, reason);
     } catch (error) {
       // Stale-claim recovery fails it once its heartbeat stops.
-      deps.logger.error(
-        { err: serializeError(error), refreshId: refresh.id },
-        'Could not fail the abandoned run',
-      );
+      deps.logger.error({ err: error, refreshId: refresh.id }, 'Could not fail the abandoned run');
     }
   }
 
@@ -133,7 +129,7 @@ export async function runWorkerLoop(options: WorkerLoopOptions): Promise<void> {
     const tick = worker.tick(signal).then(
       () => 'done' as const,
       (error: unknown) => {
-        logger.error({ err: serializeError(error) }, 'Worker tick failed');
+        logger.error({ err: error }, 'Worker tick failed');
         return 'done' as const;
       },
     );

@@ -24,7 +24,7 @@ const BEARER = /\bBearer\s+\S+/gi;
 const JWT = /\beyJ[\w-]+\.[\w-]+\.[\w-]*/g;
 // Drizzle appends the bound params to a failed query's message. Stops before a
 // stack frame so the frames of a stack survive.
-const QUERY_PARAMS = /\bparams:[\s\S]*?(?=\n\s+at |$)/i;
+const QUERY_PARAMS = /\bparams:[\s\S]*?(?=\n\s+at |$)/gi;
 
 /** Masks credentials, connection strings and bound params in error text. */
 export function scrub(text: string): string {

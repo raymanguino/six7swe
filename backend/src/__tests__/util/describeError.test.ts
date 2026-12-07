@@ -1,4 +1,4 @@
-import { describeError, MAX_CAUSE_DEPTH, scrubbedStack } from '../../util/describeError';
+import { describeError, MAX_CAUSE_DEPTH, scrub, scrubbedStack } from '../../util/describeError';
 
 // The backend's tsconfig lib predates ErrorOptions, so attach the cause by hand.
 function withCause(message: string, cause: unknown): Error {
@@ -93,6 +93,14 @@ describe('describeError', () => {
     const error = new Error('connect postgres://u:pw@host/db failed');
     expect(scrubbedStack(error)).not.toContain('pw@');
     expect(scrubbedStack('nope')).toBeUndefined();
+  });
+
+  it('redacts every params block, not just the first', () => {
+    const text = 'Failed query: a\nparams: one\n    at f (x.js:1:1)\nFailed query: b\nparams: two';
+    const out = scrub(text);
+    expect(out).not.toMatch(/\b(one|two)\b/);
+    expect(out.match(/params: \[redacted\]/g)).toHaveLength(2);
+    expect(out).toContain('at f (x.js:1:1)');
   });
 
   it('keeps the stack frames after redacted params', () => {
