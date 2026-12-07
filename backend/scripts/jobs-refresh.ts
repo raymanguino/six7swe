@@ -1,3 +1,4 @@
+import { describeError } from '../src/util/describeError';
 import 'dotenv/config';
 import pino from 'pino';
 import { createRefreshQueueClient } from '../src/services/jobHunt/refreshQueueClient';
@@ -78,7 +79,7 @@ async function main(): Promise<void> {
       refreshIds.push(refreshStatusId);
       process.stdout.write(`Queued refresh ${refreshStatusId} for profile ${profileId}.\n`);
     } catch (error) {
-      const message = error instanceof Error ? error.message : String(error);
+      const message = describeError(error);
       process.stderr.write(`Failed to queue a refresh for profile ${profileId}: ${message}\n`);
       process.exitCode = 1;
     }
@@ -141,7 +142,7 @@ function exitAfterFlush(): void {
 }
 
 main().then(exitAfterFlush, (error: unknown) => {
-  const message = error instanceof Error ? error.message : String(error);
+  const message = describeError(error);
   process.stderr.write(`${message}\n`);
   process.exitCode = 1;
   exitAfterFlush();

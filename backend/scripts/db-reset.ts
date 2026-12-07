@@ -18,6 +18,7 @@
  *   pnpm run db:reset -- --remote --yes  # hosted database, no prompt
  */
 
+import { describeError } from '../src/util/describeError';
 import readline from 'node:readline/promises';
 import postgres from 'postgres';
 import { quoteIdentifier } from '../src/db/identifier';
@@ -160,8 +161,6 @@ main()
     process.exit(0);
   })
   .catch((error: unknown) => {
-    process.stderr.write(
-      `Reset failed: ${error instanceof Error ? error.message : String(error)}\n`,
-    );
+    process.stderr.write(`Reset failed: ${describeError(error)}\n`);
     process.exit(1);
   });

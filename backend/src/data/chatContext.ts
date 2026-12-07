@@ -6,6 +6,13 @@ import {
   type CachedRetriever,
   type RecordQuestion,
 } from '../services/knowledgeRetrieval';
+import {
+  createRoleRequirementsExtractor,
+  FITCHECK_REQUIREMENTS_TIMEOUT_MS,
+  REQUIREMENTS_CACHE_ENTRIES,
+  type RequirementsLogger,
+  type RoleRequirementsExtractor,
+} from '../services/ai/roleRequirements';
 
 /**
  * The background chat and fitcheck answer from: the chunks the knowledge
@@ -183,18 +190,36 @@ export interface FitcheckContextOptions {
   jobDescription: string;
   /** Defaults to the retriever built from the environment. */
   retriever?: CachedRetriever | null;
-  log?: ContextLogger;
+  /** Defaults to the process-wide extractor, which caches by posting. */
+  requirements?: RoleRequirementsExtractor;
+  log?: RequirementsLogger;
 }
 
 /**
+ * The process-wide extractor for fitcheck: a small LRU keyed by a hash of
+ * the posting, so rerunning the same posting skips the model call.
+ */
+const defaultRequirements = createRoleRequirementsExtractor({
+  cacheEntries: REQUIREMENTS_CACHE_ENTRIES,
+  timeoutMs: FITCHECK_REQUIREMENTS_TIMEOUT_MS,
+});
+
+/**
  * Fitcheck's context: the chunks most relevant to the job description, the
- * way job matching retrieves (`services/jobHunt/knowledgeSource.ts`). Never
- * recorded for the eval set: a job description is not a visitor question.
+ * way job matching retrieves (`services/jobHunt/knowledgeSource.ts`). A
+ * posting longer than the query limit is searched by its extracted
+ * requirements (`services/ai/roleRequirements.ts`), or by the plain cut when
+ * the extraction fails. Never recorded for the eval set: a job description is
+ * not a visitor question.
  */
 export async function getFitcheckContext(
   options: FitcheckContextOptions,
 ): Promise<KnowledgeChatContext> {
-  return retrieveContext(toRetrieveQuery(options.jobDescription), {
+  const extractor = options.requirements ?? defaultRequirements;
+  const extracted = await extractor.extract(options.jobDescription, {
+    log: options.log,
+  });
+  return retrieveContext(toRetrieveQuery(extracted ?? options.jobDescription), {
     retriever: options.retriever,
     log: options.log,
     heading: 'Excerpts from my background documents most relevant to this job:',

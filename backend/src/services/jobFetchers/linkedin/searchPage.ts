@@ -30,8 +30,11 @@ const NO_RESULTS_HTML = /jobs-search-no-results|no-results__|No matching jobs fo
 export const SEARCH_SETTLED_SELECTOR =
   '.base-card, [class*="jobs-search-no-results"], [class*="no-results__"]';
 
-/** Longest failure description stored (refresh_status.description is varchar(512)). */
-export const MAX_FAILURE_LENGTH = 500;
+/**
+ * Longest failure message: the refresh row stores at most 300 characters
+ * (`errorMessage` in jobRefreshService), so every attempt's cause fits.
+ */
+export const MAX_FAILURE_LENGTH = 300;
 const MAX_TITLE_LENGTH = 80;
 
 /** Visible text of an HTML document, collapsed and cut short. */

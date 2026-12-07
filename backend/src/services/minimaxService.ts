@@ -45,6 +45,17 @@ export class MiniMaxApiError extends Error {
   }
 }
 
+/**
+ * MiniMax answered, but with no usable content (empty, or out of tokens).
+ * Unlike an outage this depends on the prompt, so callers may treat it apart.
+ */
+export class MiniMaxEmptyAnswerError extends MiniMaxApiError {
+  constructor(message: string) {
+    super(message);
+    this.name = 'MiniMaxEmptyAnswerError';
+  }
+}
+
 const MINI_MAX_API_URL = 'https://api.minimax.io/v1/chat/completions';
 const MINI_MAX_MODEL = 'MiniMax-M3.1-Flash';
 
@@ -197,11 +208,11 @@ export async function chatCompletion(
 
   if (!content) {
     if (choice?.finish_reason === 'length') {
-      throw new MiniMaxApiError(
+      throw new MiniMaxEmptyAnswerError(
         `MiniMax response hit the token limit before producing an answer${describeTokenUse(data.usage, max_completion_tokens)}`,
       );
     }
-    throw new MiniMaxApiError('No content in MiniMax response');
+    throw new MiniMaxEmptyAnswerError('No content in MiniMax response');
   }
 
   return content;

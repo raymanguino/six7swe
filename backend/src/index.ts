@@ -17,6 +17,7 @@ import { assertServerRoleIsSafe } from './services/databaseRole';
 import { startStaleRefreshReaper } from './services/jobHunt/staleRefreshReaper';
 import { setRetrievalLogger } from './services/knowledgeRetrieval';
 import { describeError, scrubbedStack } from './util/describeError';
+import { loggerOptions } from './util/logError';
 import Fastify from 'fastify';
 import path from 'path';
 
@@ -26,17 +27,7 @@ import path from 'path';
 const startedWithMigrationUrl = dropMigrationUrl();
 
 const fastify = Fastify({
-  logger: {
-    redact: {
-      paths: [
-        'req.headers.authorization',
-        'req.headers["x-api-key"]',
-        'req.headers["x-brain-key"]',
-        'res.headers["set-cookie"]',
-      ],
-      remove: true,
-    },
-  },
+  logger: loggerOptions,
 });
 
 declare module '@fastify/request-context' {

@@ -10,6 +10,7 @@
  * Requires: DATABASE_URL.
  */
 
+import { describeError } from '../src/util/describeError';
 import { eq } from 'drizzle-orm';
 import { resolveDatabaseTarget } from './db-env';
 
@@ -112,7 +113,7 @@ export async function seedJobHuntData(): Promise<{ users: number; profiles: numb
           keywords: seedProfile.keywords,
           location: seedProfile.location,
           additionalContext: seedProfile.additionalContext,
-            updatedAt: new Date(),
+          updatedAt: new Date(),
         },
       });
   }
@@ -125,23 +126,17 @@ if (require.main === module) {
   try {
     resolveDatabaseTarget();
   } catch (error) {
-    process.stderr.write(
-      `Seeding failed: ${error instanceof Error ? error.message : String(error)}\n`,
-    );
+    process.stderr.write(`Seeding failed: ${describeError(error)}\n`);
     process.exit(1);
   }
 
   seedJobHuntData()
     .then((result) => {
-      process.stdout.write(
-        `Seeded ${result.users} user(s) and ${result.profiles} profile(s).\n`,
-      );
+      process.stdout.write(`Seeded ${result.users} user(s) and ${result.profiles} profile(s).\n`);
       process.exit(0);
     })
     .catch((error: unknown) => {
-      process.stderr.write(
-        `Seeding failed: ${error instanceof Error ? error.message : String(error)}\n`,
-      );
+      process.stderr.write(`Seeding failed: ${describeError(error)}\n`);
       process.exit(1);
     });
 }

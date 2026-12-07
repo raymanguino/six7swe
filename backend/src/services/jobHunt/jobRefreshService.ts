@@ -10,7 +10,14 @@ import type { JobFetchService } from '../jobFetchers';
 // exports the chat and fitcheck agents, which pull the portfolio database
 // client in and would make this service untestable without a database.
 import { matchJob } from '../ai/jobMatch';
+import {
+  createRoleRequirementsExtractor,
+  fitsRetrieveQuery,
+  JOB_REQUIREMENTS_TIMEOUT_MS,
+  type RoleRequirementsExtractor,
+} from '../ai/roleRequirements';
 import { mapWithConcurrency } from '../../util';
+import { scrub } from '../../util/describeError';
 import {
   buildJobSearchQuery,
   isValidGeoId,
@@ -25,6 +32,7 @@ import {
   buildSearchProfileContext,
   buildJobDescription,
   buildJobRetrievalQuery,
+  retrievalPrefix,
   evidenceFromChunks,
   type JobForMatching,
 } from './profileContext';
@@ -135,6 +143,11 @@ export interface JobRefreshServiceOptions {
   claimant?: string;
   /** How often a running refresh heartbeats (`REFRESH_HEARTBEAT_MS` by default). */
   heartbeatMs?: number;
+  /**
+   * Extracts a long posting's requirements for its retrieval query; the
+   * MiniMax extractor by default. The result is stored on the job row.
+   */
+  requirementsExtractor?: RoleRequirementsExtractor;
 }
 
 export interface JobRefreshRunnerOptions extends JobRefreshServiceOptions {
@@ -158,8 +171,11 @@ interface RunBackground {
   degraded: boolean;
 }
 
-/** A job to score, with the hash its match row records. */
-type JobToScore = JobForMatching & Pick<Job, 'id' | 'hash'>;
+/**
+ * A job to score, with the hash its match row records and any requirements
+ * already extracted for it.
+ */
+type JobToScore = JobForMatching & Pick<Job, 'id' | 'hash' | 'requirements' | 'requirementsHash'>;
 
 interface ScoredBatch {
   scored: number;
@@ -222,6 +238,9 @@ function buildJobRefresh(options: JobRefreshServiceOptions) {
     matchConcurrency = DEFAULT_MATCH_CONCURRENCY,
     claimant = processClaimant(),
     heartbeatMs = REFRESH_HEARTBEAT_MS,
+    requirementsExtractor = createRoleRequirementsExtractor({
+      timeoutMs: JOB_REQUIREMENTS_TIMEOUT_MS,
+    }),
   } = options;
   const queue = createRefreshQueue(refreshStatusService, claimant);
 
@@ -536,6 +555,37 @@ function buildJobRefresh(options: JobRefreshServiceOptions) {
   }
 
   /**
+   * The requirements to retrieve with in place of a long posting's
+   * description, or null to use the plain cut. Extracted once per posting
+   * and stored on the job row with the hash it was extracted from, so every
+   * profile and every rescore reuses it until the posting changes. A failed
+   * extraction is not stored, and the long posting's plain-cut score is
+   * `degraded` so the next rescore retries it; a failed store only costs a
+   * later extraction.
+   */
+  async function requirementsFor(
+    job: JobToScore,
+  ): Promise<{ text: string | null; degraded: boolean }> {
+    if (job.requirements && job.requirementsHash === job.hash) {
+      return { text: job.requirements, degraded: false };
+    }
+    const prefixChars = retrievalPrefix(job.position).length;
+    const extracted = await requirementsExtractor.extract(job.description, {
+      log: logger,
+      prefixChars,
+    });
+    if (extracted === null) {
+      return { text: null, degraded: !fitsRetrieveQuery(job.description, prefixChars) };
+    }
+    try {
+      await jobService.setJobRequirements(job.id, job.hash, extracted);
+    } catch (error) {
+      logger.warn({ err: error, jobId: job.id }, 'Could not store the extracted requirements');
+    }
+    return { text: extracted, degraded: false };
+  }
+
+  /**
    * Retrieves background for each job, scores it and stores the matches.
    * Each row records the corpus version its chunks came from, so a corpus
    * change during the run leaves that row stale rather than mislabelled.
@@ -556,9 +606,11 @@ function buildJobRefresh(options: JobRefreshServiceOptions) {
           claim.assertHeld();
           // A job whose background cannot be retrieved fails on its own,
           // rather than being scored as if the candidate had none.
+          const requirements = background.source ? await requirementsFor(job) : null;
           const retrieved = background.source
-            ? await background.source.retrieve(buildJobRetrievalQuery(job))
+            ? await background.source.retrieve(buildJobRetrievalQuery(job, requirements?.text))
             : null;
+          const degraded = background.degraded || (requirements?.degraded ?? false);
           const chunks = retrieved?.chunks ?? [];
 
           const result = await matchJob({
@@ -596,8 +648,9 @@ function buildJobRefresh(options: JobRefreshServiceOptions) {
               second_skill_match: result.matchedSkills[1] ?? null,
               third_skill_match: result.matchedSkills[2] ?? null,
               summary: result.summary,
-              // A degraded run's rows stay stale so a later run redoes them.
-              knowledge_version: background.degraded ? null : (retrieved?.version ?? null),
+              // A degraded run's rows, and a long posting scored on the plain
+              // cut, stay stale so a later run redoes them.
+              knowledge_version: degraded ? null : (retrieved?.version ?? null),
               evidence: evidenceFromChunks(chunks),
             },
           };
@@ -627,12 +680,16 @@ function buildJobRefresh(options: JobRefreshServiceOptions) {
   return { enqueue, rescore, runQueued };
 }
 
-const MAX_DESCRIPTION_LENGTH = 500;
+/** Longest failure description stored on a refresh row. */
+const MAX_DESCRIPTION_LENGTH = 300;
 
-function errorMessage(error: unknown): string {
-  const message = error instanceof Error ? error.message : 'Unknown error';
-  // refresh_status.description is varchar(512): a longer write would throw and strand the run.
-  return message.length > MAX_DESCRIPTION_LENGTH
-    ? `${message.slice(0, MAX_DESCRIPTION_LENGTH - 3)}...`
-    : message;
+/**
+ * The text stored in `refresh_status.description` and returned by the API: the
+ * error's first line, masked (a failed Drizzle query carries its bound params
+ * and a connection error its URL) and capped.
+ */
+export function errorMessage(error: unknown): string {
+  if (!(error instanceof Error)) return 'Unknown error';
+  const firstLine = scrub(error.message).split('\n')[0].trim();
+  return (firstLine || 'Unknown error').slice(0, MAX_DESCRIPTION_LENGTH);
 }

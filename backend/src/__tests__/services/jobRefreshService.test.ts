@@ -282,6 +282,8 @@ describe('job refresh claim loss', () => {
       location: 'Remote',
       datePosted: null,
       hash: `hash-${id}`,
+      requirements: null,
+      requirementsHash: null,
       createdAt: new Date(),
       updatedAt: new Date(),
     };
@@ -443,17 +445,22 @@ describe('the API: enqueue only', () => {
 describe('the worker: running a claimed refresh', () => {
   const claimed = claimedRow('worker-1');
 
-  function buildRunner(profile: Profile | null = makeProfile()) {
-    const writes: Array<[number, string, { status?: string }]> = [];
+  function buildRunner(profile: Profile | null = makeProfile(), fetchError?: Error) {
+    const writes: Array<[number, string, { status?: string; description?: string }]> = [];
     const heartbeats: Array<[number, string]> = [];
     const runJobFetch = jest.fn(async () => {
       // Long enough for a heartbeat.
       await new Promise((resolve) => setTimeout(resolve, 20));
+      if (fetchError) throw fetchError;
     });
     const stubs = {
       newProfileRefreshStatus: jest.fn(),
       enqueueRefresh: jest.fn(),
-      updateRefreshStatus: async (id: number, by: string, options: { status?: string }) => {
+      updateRefreshStatus: async (
+        id: number,
+        by: string,
+        options: { status?: string; description?: string },
+      ) => {
         writes.push([id, by, options]);
         return true;
       },
@@ -491,6 +498,19 @@ describe('the worker: running a claimed refresh', () => {
     ]);
     expect(heartbeats.length).toBeGreaterThan(0);
     expect(heartbeats.every(([id, by]) => id === 42 && by === 'worker-1')).toBe(true);
+  });
+
+  it('stores a failure description without the bound params or credentials', async () => {
+    const error = new Error(
+      'Failed query: insert into jobs values ($1)\nparams: hunter2-s3cret,postgres://u:hunter2-s3cret@db/x',
+    );
+    const { service, writes } = buildRunner(makeProfile(), error);
+
+    await service.runQueued(claimed);
+
+    const failed = writes.find(([, , options]) => options.status === 'FAILED');
+    expect(failed?.[2].description).toBe('Failed query: insert into jobs values ($1)');
+    expect(JSON.stringify(writes)).not.toContain('hunter2-s3cret');
   });
 
   it('fails the row, without fetching, when the profile changed since it was queued', async () => {

@@ -1,4 +1,10 @@
-import { describeError, MAX_CAUSE_DEPTH, scrubbedStack } from '../../util/describeError';
+import {
+  describeError,
+  MAX_CAUSE_DEPTH,
+  scrub,
+  scrubStack,
+  scrubbedStack,
+} from '../../util/describeError';
 
 // The backend's tsconfig lib predates ErrorOptions, so attach the cause by hand.
 function withCause(message: string, cause: unknown): Error {
@@ -93,6 +99,30 @@ describe('describeError', () => {
     const error = new Error('connect postgres://u:pw@host/db failed');
     expect(scrubbedStack(error)).not.toContain('pw@');
     expect(scrubbedStack('nope')).toBeUndefined();
+  });
+
+  it('redacts from params: to the end of the text', () => {
+    const text = 'Failed query: a\nparams: one\n    at f (x.js:1:1)\nFailed query: b\nparams: two';
+    const out = scrub(text);
+    expect(out).toBe('Failed query: a\nparams: [redacted]');
+  });
+
+  it('does not let a bound value forge a stack frame to end the mask', () => {
+    const forged = `Failed query: insert\nparams: Work\n    at our Toronto office,${'hunter2'}`;
+    expect(scrub(forged)).not.toContain('hunter2');
+    const error = new Error(forged);
+    const stack = scrubbedStack(error) ?? '';
+    expect(stack).not.toContain('hunter2');
+    expect(stack).not.toContain('Toronto');
+    expect(stack).toMatch(/\n\s+at \S/);
+  });
+
+  it('splits a stack whose message is not in it at its trailing frames', () => {
+    const stack =
+      'Error: Failed query\nparams: a\n    at forged,hunter2\nmore\n    at f (x.js:1:1)';
+    const out = scrubStack(stack);
+    expect(out).not.toContain('hunter2');
+    expect(out).toContain('    at f (x.js:1:1)');
   });
 
   it('keeps the stack frames after redacted params', () => {
