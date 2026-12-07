@@ -110,6 +110,20 @@ describe('loggerOptions', () => {
     logger.error({ a: 1 }, 'failed: %s', `params: ${SECRET}`);
     expect(lines()).not.toContain(SECRET);
   });
+
+  it('masks an error passed as a format argument', () => {
+    const { logger, lines } = capture();
+    logger.error('query failed: %s', dbFailure());
+    logger.error({ a: 1 }, 'query failed: %s', dbFailure());
+    logger.error(new TypeError('x'), 'query failed: %s', dbFailure());
+    const text = lines();
+    expect(text).not.toContain(SECRET);
+    for (const line of text.trim().split('\n')) {
+      const { msg } = JSON.parse(line);
+      expect(msg).toContain('params: [redacted]');
+      expect(msg).toContain('ECONNREFUSED');
+    }
+  });
 });
 
 describe('serializeError spoofing', () => {

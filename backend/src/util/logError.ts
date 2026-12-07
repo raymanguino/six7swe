@@ -1,4 +1,4 @@
-import { describeError, scrub, scrubbedStack } from './describeError';
+import { describeError, scrub, scrubStack, scrubbedStack } from './describeError';
 
 export type LoggedError = {
   type: string;
@@ -43,7 +43,9 @@ function keptFields(source: unknown): Partial<LoggedError> {
  * message (a failed Drizzle query carries its bound params) and skips the
  * masking. Install this as a logger's `err` serializer (see `loggerOptions`).
  * It is idempotent: an already-serialized error is scrubbed again and keeps
- * only the allowlisted fields, so a look-alike object is never trusted.
+ * only the allowlisted fields, so a look-alike object is never trusted. (A
+ * second pass masks from a `params:` line to the end of the message, so cause
+ * lines after it are dropped; nothing serializes twice today.)
  */
 export function serializeError(error: unknown): LoggedError {
   if (isLoggedError(error)) {
@@ -51,7 +53,7 @@ export function serializeError(error: unknown): LoggedError {
       ...keptFields(error),
       type: error.type,
       message: scrub(error.message),
-      stack: scrub(error.stack),
+      stack: scrubStack(error.stack),
     };
   }
   return {
@@ -71,6 +73,15 @@ const REDACTED_PATHS = [
 
 type LogMethodArgs = [unknown, ...unknown[]];
 
+function isErrorLike(value: unknown): boolean {
+  return (
+    value instanceof Error ||
+    (typeof value === 'object' &&
+      value !== null &&
+      typeof (value as { message?: unknown }).message === 'string')
+  );
+}
+
 /**
  * pino `hooks.logMethod`: masks the message and its string format arguments.
  * Fastify logs a route error as `log.error({ err }, error.message)` and pino
@@ -83,9 +94,14 @@ export function scrubLogMessage(
   method: (...args: unknown[]) => void,
 ): void {
   const [first, ...others] = args;
-  // String format arguments are interpolated into `msg`.
+  // Format arguments are interpolated into `msg`: strings are masked, and an
+  // error (pino's `%s` prints its raw message) becomes its masked description.
   const scrubStrings = (values: unknown[]): unknown[] =>
-    values.map((value) => (typeof value === 'string' ? scrub(value) : value));
+    values.map((value) => {
+      if (typeof value === 'string') return scrub(value);
+      if (isErrorLike(value)) return describeError(value);
+      return value;
+    });
   let next: unknown[];
   if (typeof first === 'string') {
     next = [scrub(first), ...scrubStrings(others)];
