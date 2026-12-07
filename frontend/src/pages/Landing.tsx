@@ -1,5 +1,5 @@
 import { useState, useEffect, useRef, useCallback } from 'react';
-import { apiRequest, apiUrl } from '../utils/api';
+import { ApiError, apiRequest, apiUrl } from '../utils/api';
 import { useResumeAvailable } from '../hooks/useResumeAvailable';
 import { INPUT_LIMITS } from '../constants';
 import { CONTACT } from '../content/contact';
@@ -223,8 +223,12 @@ export default function Landing({ onSectionChange }: LandingProps) {
         body: JSON.stringify({ jobDescription: fitcheckJobDescription.trim() }),
       }) as FitCheckResult;
       setFitcheckResult(data);
-    } catch {
-      setFitcheckError('Failed to analyze job fit. Please try again.');
+    } catch (error) {
+      setFitcheckError(
+        error instanceof ApiError && error.status === 429
+          ? error.message
+          : 'Failed to analyze job fit. Please try again.',
+      );
     } finally {
       setFitcheckLoading(false);
     }
