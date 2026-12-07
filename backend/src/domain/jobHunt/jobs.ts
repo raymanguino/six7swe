@@ -7,18 +7,14 @@
  * empty result into an explicit error.
  */
 
+import { DEFAULT_LINKEDIN_SEARCH_FILTERS, type LinkedInSearchFilters } from './searchFilters';
+
 export const LINKEDIN_GEO_ID_PATTERN = /^\d+$/;
-
-export type PostedWithin = '24h' | 'week' | 'month' | 'any';
-
-export const POSTED_WITHIN_VALUES: readonly PostedWithin[] = ['24h', 'week', 'month', 'any'];
 
 export interface JobSearchQuery {
   keywords: string[];
   geoId: string;
-  postedWithin: PostedWithin;
-  experience: string[];
-  workTypes: string[];
+  filters: LinkedInSearchFilters;
 }
 
 /** True when the value is a usable LinkedIn geoId. */
@@ -35,9 +31,8 @@ export function isValidGeoId(value: string | null | undefined): boolean {
 export function buildJobSearchQuery(input: {
   keywords: readonly string[] | null | undefined;
   geoId: string | null | undefined;
-  postedWithin?: PostedWithin;
-  experience?: readonly string[];
-  workTypes?: readonly string[];
+  /** Today's default search (past 24 hours, mid-senior, any workplace) when omitted. */
+  filters?: LinkedInSearchFilters;
 }): JobSearchQuery {
   if (!isValidGeoId(input.geoId)) {
     throw new Error(
@@ -48,8 +43,6 @@ export function buildJobSearchQuery(input: {
   return {
     keywords: (input.keywords ?? []).map((keyword) => keyword.trim()).filter((keyword) => keyword.length > 0),
     geoId: input.geoId!.trim(),
-    postedWithin: input.postedWithin ?? '24h',
-    experience: [...(input.experience ?? [])],
-    workTypes: [...(input.workTypes ?? [])],
+    filters: input.filters ?? DEFAULT_LINKEDIN_SEARCH_FILTERS,
   };
 }

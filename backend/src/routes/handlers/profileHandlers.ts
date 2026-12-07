@@ -2,7 +2,14 @@ import { FastifyRequest, FastifyReply } from 'fastify';
 import { requestContext } from '@fastify/request-context';
 import { z } from 'zod';
 import { UnauthenticatedUser } from '../../constants';
-import { LINKEDIN_GEO_ID_PATTERN } from '../../domain/jobHunt';
+import {
+  DATE_POSTED_VALUES,
+  EXPERIENCE_LEVEL_VALUES,
+  JOB_TYPE_VALUES,
+  LINKEDIN_GEO_ID_PATTERN,
+  WORKPLACE_TYPE_VALUES,
+} from '../../domain/jobHunt';
+import { profileSearchWindow } from '../../services/jobHunt/searchWindow';
 
 /**
  * The LinkedIn region id used to search for postings.
@@ -16,17 +23,54 @@ const locationSchema = z
   .trim()
   .max(255)
   .regex(LINKEDIN_GEO_ID_PATTERN, 'LinkedIn geo id must be a numeric region id')
-  .nullable()
-  .default(null);
+  .nullable();
 
-const createProfileSchema = z.object({
-  name: z.string().min(1).max(255),
-  keywords: z.array(z.string().min(1)).max(50).default([]),
-  location: locationSchema,
-  additionalContext: z.string().max(10_000).nullable().default(null),
+/**
+ * A set of LinkedIn filter values: only the values LinkedIn accepts for that
+ * filter, each once. An empty set leaves the filter out of the search.
+ */
+function filterValuesSchema<const T extends readonly [string, ...string[]]>(values: T) {
+  return z
+    .array(z.enum(values))
+    .max(values.length)
+    .transform((chosen) => [...new Set(chosen)]);
+}
+
+/**
+ * The LinkedIn search filters (`domain/jobHunt/searchFilters.ts`). Each is
+ * optional: one left out on create keeps its column default (today's search),
+ * and one left out on update is unchanged.
+ */
+const searchFiltersSchema = z.object({
+  datePosted: z.enum(DATE_POSTED_VALUES).optional(),
+  experienceLevels: filterValuesSchema(EXPERIENCE_LEVEL_VALUES).optional(),
+  jobTypes: filterValuesSchema(JOB_TYPE_VALUES).optional(),
+  workplaceTypes: filterValuesSchema(WORKPLACE_TYPE_VALUES).optional(),
+  verifiedOnly: z.boolean().optional(),
 });
 
-const updateProfileSchema = createProfileSchema.partial();
+/**
+ * Every profile field, with no defaults: Zod 4 applies a default even inside
+ * `.partial()`, so an update built from a schema with defaults would reset
+ * every field the PATCH left out.
+ */
+const profileFieldsSchema = z
+  .object({
+    name: z.string().min(1).max(255),
+    keywords: z.array(z.string().min(1)).max(50),
+    location: locationSchema,
+    additionalContext: z.string().max(10_000).nullable(),
+  })
+  .extend(searchFiltersSchema.shape);
+
+const createProfileSchema = profileFieldsSchema.extend({
+  keywords: profileFieldsSchema.shape.keywords.default([]),
+  location: locationSchema.default(null),
+  additionalContext: profileFieldsSchema.shape.additionalContext.default(null),
+});
+
+/** A field left out of an update is unchanged. */
+const updateProfileSchema = profileFieldsSchema.partial();
 
 /** The authenticated user's local id. Routes here are private, so it is set. */
 function currentUserId(_request: FastifyRequest): number {
@@ -68,7 +112,15 @@ export async function getProfileById(request: FastifyRequest, reply: FastifyRepl
       return reply.code(404).send({ error: 'Profile not found' });
     }
 
-    return reply.code(200).send({ profile });
+    // The window is a hint for the page; a failed lookup must not hide the profile.
+    const searchWindow = await profileSearchWindow(
+      profile,
+      request.server.refreshStatusService,
+    ).catch((error: unknown) => {
+      request.log.error({ err: error, profileId: profile.id }, 'Error reading the search window');
+      return null;
+    });
+    return reply.code(200).send({ profile, searchWindow });
   } catch (error) {
     request.log.error({ err: error }, 'Error fetching profile');
     return reply.code(500).send({ error: 'Failed to fetch profile' });
