@@ -2,7 +2,7 @@ import fastifyRateLimit from '@fastify/rate-limit';
 import { FastifyInstance, FastifyRequest, RouteHandlerMethod } from 'fastify';
 import { PUBLIC_ROUTE } from './access';
 import { chatClientKey } from './chatRateLimit';
-import { validateFitcheckBody } from './fitcheckValidation';
+import { isFitcheckRefundable, validateFitcheckBody } from './fitcheckValidation';
 
 /**
  * Limits of the public `/fitcheck` endpoint (#298). Every request is a model
@@ -14,7 +14,10 @@ import { validateFitcheckBody } from './fitcheckValidation';
  *   UTC day, counted in this process's memory: the backend runs one replica,
  *   so they are global; with more replicas they apply per replica, and a
  *   restart resets them. They count only requests that can reach the model:
- *   an invalid body (400) is not counted, and a 5xx answer is given back.
+ *   an invalid body (400) is not counted, and a request the handler marks as
+ *   failing before any model call (retrieval unavailable on a posting short
+ *   enough to skip the extraction) is given back, on the day it was spent.
+ *   Other 5xx answers may follow a paid model call and stay counted.
  */
 export const FITCHECK_LIMITS = { perMinute: 5, clientDaily: 20, globalDaily: 300 } as const;
 
@@ -48,19 +51,23 @@ export class FitcheckDailyBudget {
     }
   }
 
-  /** Spends one request for the client; false (nothing spent) when either cap is reached. */
-  tryConsume(client: string): boolean {
+  /**
+   * Spends one request for the client and returns the UTC day it was spent on
+   * (the token for `refund`); null, with nothing spent, when either cap is reached.
+   */
+  tryConsume(client: string): string | null {
     this.rollDay();
     const used = this.perClient.get(client) ?? 0;
-    if (this.total >= this.globalCap || used >= this.clientCap) return false;
+    if (this.total >= this.globalCap || used >= this.clientCap) return null;
     this.total += 1;
     this.perClient.set(client, used + 1);
-    return true;
+    return this.day;
   }
 
-  /** Gives one request back (a failed attempt), if the client has spent any today. */
-  refund(client: string): void {
+  /** Gives back a unit spent on `day`; a no-op once the day has rolled over. */
+  refund(client: string, day: string): void {
     this.rollDay();
+    if (day !== this.day) return;
     const used = this.perClient.get(client) ?? 0;
     if (used === 0) return;
     this.total = Math.max(0, this.total - 1);
@@ -81,7 +88,7 @@ export async function registerFitcheckRoute(
   const limits = { ...FITCHECK_LIMITS, ...options };
   const now = options.now ?? Date.now;
   const budget = new FitcheckDailyBudget(limits.clientDaily, limits.globalDaily, now);
-  const spent = new WeakMap<FastifyRequest, string>();
+  const spent = new WeakMap<FastifyRequest, { client: string; day: string }>();
   await app.register(async (scope) => {
     await scope.register(fastifyRateLimit, {
       global: false,
@@ -103,7 +110,8 @@ export async function registerFitcheckRoute(
         preHandler: async (req, reply) => {
           if ('error' in validateFitcheckBody(req.body)) return;
           const client = chatClientKey(req);
-          if (!budget.tryConsume(client)) {
+          const day = budget.tryConsume(client);
+          if (day === null) {
             return reply
               .code(429)
               .header('retry-after', String(secondsUntilUtcMidnight(now())))
@@ -112,15 +120,15 @@ export async function registerFitcheckRoute(
                 error: 'The fit check has reached its daily limit. Please try again tomorrow.',
               });
           }
-          spent.set(req, client);
+          spent.set(req, { client, day });
         },
       },
       handler,
     );
-    // A server-side failure (retrieval down, model error) gives the unit back.
-    scope.addHook('onResponse', async (req, reply) => {
-      const client = spent.get(req);
-      if (client !== undefined && reply.statusCode >= 500) budget.refund(client);
+    // Only a request the handler marked as failing before any model call gives its unit back.
+    scope.addHook('onResponse', async (req) => {
+      const unit = spent.get(req);
+      if (unit && isFitcheckRefundable(req)) budget.refund(unit.client, unit.day);
     });
   });
 }

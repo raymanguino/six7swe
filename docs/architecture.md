@@ -233,8 +233,11 @@ per client (the last `X-Forwarded-For` entry, as for `/chat`) it allows 5
 requests a minute, and 20 per client and 300 across all clients per UTC day,
 counted in the process's memory (one replica; a restart resets them). The
 daily caps count only requests that can reach the model: a body the handler
-would reject with 400 is not counted, and a request answered 5xx (retrieval
-down, model error) is given back. Past either limit, 429 with an `error` the
+would reject with 400 is not counted, and the unit is given back (on the UTC day
+it was spent) only for a 503 with retrieval down on a posting short enough to
+skip the requirements extraction, since no model call was made. Any other 5xx
+(a model error, or retrieval down after the extraction) stays counted, because
+a paid call may have happened. Past either limit, 429 with an `error` the
 fitcheck form shows and a `retry-after` (the daily one: seconds until 00:00 UTC;
 `backend/src/routes/fitcheckRateLimit.ts`). The 50,000-character input limit is
 unchanged.

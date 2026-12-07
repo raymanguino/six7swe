@@ -21,3 +21,17 @@ export function validateFitcheckBody(
   }
   return { jobDescription: trimmed };
 }
+
+const refundable = new WeakSet<object>();
+
+/**
+ * Marks a request that failed before any model call, so its daily-cap unit is
+ * given back. Only the handler sets it, on a path it knows made no model call.
+ */
+export function markFitcheckRefundable(request: object): void {
+  refundable.add(request);
+}
+
+export function isFitcheckRefundable(request: object): boolean {
+  return refundable.has(request);
+}
