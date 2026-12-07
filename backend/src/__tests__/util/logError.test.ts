@@ -111,6 +111,24 @@ describe('loggerOptions', () => {
     expect(lines()).not.toContain(SECRET);
   });
 
+  it('masks an explicit msg and a top-level message on the merge object', () => {
+    const { logger, lines } = capture();
+    const merge = { msg: `Failed query\nparams: ${SECRET}` };
+    logger.error(merge);
+    logger.error({ message: `Failed query\nparams: ${SECRET}` });
+    logger.error({ message: `x params: ${SECRET}`, a: 1 }, 'ctx');
+    const text = lines();
+    expect(text).not.toContain(SECRET);
+    const [first, , third] = text
+      .trim()
+      .split('\n')
+      .map((line) => JSON.parse(line));
+    expect(first.msg).toBe('Failed query\nparams: [redacted]');
+    expect(third).toMatchObject({ msg: 'ctx', a: 1 });
+    // The caller's object is not changed.
+    expect(merge.msg).toContain(SECRET);
+  });
+
   it('masks an error passed as a format argument', () => {
     const { logger, lines } = capture();
     logger.error('query failed: %s', dbFailure());

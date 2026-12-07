@@ -73,6 +73,24 @@ const REDACTED_PATHS = [
 
 type LogMethodArgs = [unknown, ...unknown[]];
 
+// Keys of the merge object that carry message text: pino writes an explicit
+// `msg` as the log message, and a top-level `message` (an error-like object
+// logged as the merge object) is written as a field.
+const MESSAGE_KEYS = ['msg', 'message'] as const;
+
+/** A copy of the merge object with its message keys masked; the caller's object is not changed. */
+function scrubMessageFields(value: unknown): unknown {
+  if (typeof value !== 'object' || value === null) return value;
+  const record = value as Record<string, unknown>;
+  if (!MESSAGE_KEYS.some((key) => typeof record[key] === 'string')) return value;
+  const copy: Record<string, unknown> = { ...record };
+  for (const key of MESSAGE_KEYS) {
+    const text = copy[key];
+    if (typeof text === 'string') copy[key] = scrub(text);
+  }
+  return copy;
+}
+
 function isErrorLike(value: unknown): boolean {
   return (
     value instanceof Error ||
@@ -113,14 +131,14 @@ export function scrubLogMessage(
         ? [{ err: first }, ...scrubStrings(others)]
         : [{ err: first }, scrub(first.message), ...scrubStrings(others.slice(1))];
   } else {
-    next = [first, ...scrubStrings(others)];
+    next = [scrubMessageFields(first), ...scrubStrings(others)];
     const err =
       typeof first === 'object' && first !== null ? (first as { err?: unknown }).err : undefined;
     const message =
       typeof err === 'object' && err !== null ? (err as { message?: unknown }).message : undefined;
     const hasMsg = (first as { msg?: unknown } | null)?.msg !== undefined;
     if (others[0] === undefined && !hasMsg && typeof message === 'string') {
-      next = [first, scrub(message)];
+      next = [next[0], scrub(message)];
     }
   }
   // pino counts the arguments, so do not pass a trailing undefined.
