@@ -1,9 +1,6 @@
-import Fastify, { FastifyInstance } from 'fastify';
-import {
-  FITCHECK_LIMITS,
-  FitcheckDailyBudget,
-  registerFitcheckRoute,
-} from '../../routes/fitcheckRateLimit';
+import Fastify, { FastifyInstance, RouteHandlerMethod } from 'fastify';
+import { FitcheckDailyBudget, registerFitcheckRoute } from '../../routes/fitcheckRateLimit';
+import { INPUT_LIMITS } from '../../constants';
 
 describe('FitcheckDailyBudget', () => {
   it('caps per client and overall, and resets at 00:00 UTC', () => {
@@ -18,16 +15,39 @@ describe('FitcheckDailyBudget', () => {
     now = Date.UTC(2026, 11, 8, 0, 1);
     expect(budget.tryConsume('a')).toBe(true);
   });
+
+  it('gives a unit back on refund, never below zero', () => {
+    const budget = new FitcheckDailyBudget(1, 1);
+    expect(budget.tryConsume('a')).toBe(true);
+    expect(budget.tryConsume('a')).toBe(false);
+    budget.refund('a');
+    budget.refund('a');
+    expect(budget.tryConsume('a')).toBe(true);
+    expect(budget.tryConsume('b')).toBe(false);
+  });
 });
 
 describe('POST /fitcheck limits', () => {
   let app: FastifyInstance;
+  let calls: number;
 
-  const build = async (options: Parameters<typeof registerFitcheckRoute>[2]) => {
+  const ok: RouteHandlerMethod = async (req) => ({
+    ok: true,
+    public: req.routeOptions.config.public,
+  });
+
+  const build = async (
+    options: Parameters<typeof registerFitcheckRoute>[2],
+    handler: RouteHandlerMethod = ok,
+  ) => {
+    calls = 0;
     app = Fastify({ logger: false });
     await registerFitcheckRoute(
       app,
-      async (req) => ({ ok: true, public: req.routeOptions.config.public }),
+      async (req, reply) => {
+        calls += 1;
+        return handler.call(app, req, reply);
+      },
       options,
     );
     app.get('/other', async () => ({ ok: true }));
@@ -38,12 +58,12 @@ describe('POST /fitcheck limits', () => {
     await app.close();
   });
 
-  const post = (client: string) =>
+  const post = (client: string, payload: unknown = { jobDescription: 'x' }) =>
     app.inject({
       method: 'POST',
       url: '/fitcheck',
       headers: { 'x-forwarded-for': client },
-      payload: { jobDescription: 'x' },
+      payload: payload as object,
     });
 
   it('answers 429 once a client spends its per-minute budget, per client', async () => {
@@ -52,25 +72,66 @@ describe('POST /fitcheck limits', () => {
     const limited = await post('1.1.1.1');
     expect(limited.statusCode).toBe(429);
     expect(limited.headers['retry-after']).toBeDefined();
-    expect(limited.json()).toMatchObject({ error: expect.stringContaining('too quickly') });
+    expect(limited.json()).toMatchObject({
+      statusCode: 429,
+      error: expect.stringContaining('too quickly'),
+    });
     expect((await post('2.2.2.2')).statusCode).toBe(200);
     expect((await post('9.9.9.9, 1.1.1.1')).statusCode).toBe(429);
   });
 
   it('answers 429 with a daily message past the per-client and global caps', async () => {
-    await build({ perMinute: 100, clientDaily: 2, globalDaily: 3 });
+    const now = Date.UTC(2026, 11, 7, 23, 0);
+    await build({ perMinute: 100, clientDaily: 2, globalDaily: 3, now: () => now });
     expect((await post('1.1.1.1')).statusCode).toBe(200);
     expect((await post('1.1.1.1')).statusCode).toBe(200);
     const perClient = await post('1.1.1.1');
     expect(perClient.statusCode).toBe(429);
-    expect(perClient.json()).toMatchObject({ error: expect.stringContaining('daily limit') });
+    expect(perClient.headers['retry-after']).toBe('3600');
+    expect(perClient.json()).toEqual({
+      statusCode: 429,
+      error: expect.stringContaining('daily limit'),
+    });
     expect((await post('2.2.2.2')).statusCode).toBe(200);
     expect((await post('3.3.3.3')).statusCode).toBe(429);
   });
 
+  it('does not spend the daily budget on invalid bodies', async () => {
+    await build({ perMinute: 100, clientDaily: 1, globalDaily: 1 });
+    const bodies = [
+      {},
+      { jobDescription: '   ' },
+      { jobDescription: 5 },
+      { jobDescription: 'x'.repeat(INPUT_LIMITS.jobDescription + 1) },
+    ];
+    for (const body of bodies) {
+      await post('1.1.1.1', body);
+      await post('1.1.1.1', body);
+    }
+    expect(calls).toBe(8); // reached the handler (which answers 400), not the cap
+    expect((await post('1.1.1.1')).statusCode).toBe(200);
+    expect((await post('1.1.1.1')).statusCode).toBe(429);
+  });
+
+  it('gives the daily unit back when the answer is a 5xx', async () => {
+    await build({ perMinute: 100, clientDaily: 1, globalDaily: 1 }, async (_req, reply) =>
+      reply.code(503).send({ error: 'down' }),
+    );
+    for (let i = 0; i < 3; i++) expect((await post('1.1.1.1')).statusCode).toBe(503);
+    expect(calls).toBe(3);
+  });
+
+  it('does not spend the daily budget on a request the per-minute limiter rejects', async () => {
+    await build({ perMinute: 1, clientDaily: 2, globalDaily: 2 });
+    expect((await post('1.1.1.1')).statusCode).toBe(200);
+    for (let i = 0; i < 3; i++) expect((await post('1.1.1.1')).statusCode).toBe(429);
+    // One unit of 2 is spent: another client still gets the last global unit.
+    expect((await post('2.2.2.2')).statusCode).toBe(200);
+    expect(calls).toBe(2);
+  });
+
   it('keeps the route public and leaves other routes alone', async () => {
     await build({ perMinute: 1 });
-    expect(FITCHECK_LIMITS.perMinute).toBeGreaterThan(0);
     expect((await post('4.4.4.4')).json()).toEqual({ ok: true, public: true });
     for (let i = 0; i < 3; i++) {
       expect((await app.inject({ method: 'GET', url: '/other' })).statusCode).toBe(200);

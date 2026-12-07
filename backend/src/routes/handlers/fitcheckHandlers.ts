@@ -1,24 +1,16 @@
 import { FastifyRequest, FastifyReply } from 'fastify';
-import { INPUT_LIMITS } from '../../constants';
+import { validateFitcheckBody } from '../fitcheckValidation';
 import { getFitcheckContext } from '../../data/chatContext';
 import { fitCheckWithContext } from '../../services/ai';
 import { MiniMaxApiError } from '../../services/minimaxService';
 
 export async function fitcheckHandler(request: FastifyRequest, reply: FastifyReply) {
   try {
-    const { jobDescription } = request.body as { jobDescription: string };
-
-    if (!jobDescription || typeof jobDescription !== 'string' || !jobDescription.trim()) {
-      return reply.code(400).send({ error: 'Job description is required' });
+    const checked = validateFitcheckBody(request.body);
+    if ('error' in checked) {
+      return reply.code(400).send({ error: checked.error });
     }
-    const trimmed = jobDescription.trim();
-    if (trimmed.length > INPUT_LIMITS.jobDescription) {
-      return reply
-        .code(400)
-        .send({
-          error: `Job description must be at most ${INPUT_LIMITS.jobDescription} characters`,
-        });
-    }
+    const trimmed = checked.jobDescription;
 
     // Retrieval with the job description as the query, as job matching does.
     const background = await getFitcheckContext({ jobDescription: trimmed, log: request.log });

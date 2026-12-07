@@ -231,9 +231,12 @@ claude mcp add --transport http ray-manguino https://mcp.ray-manguino.dev/mcp/pu
 **Fitcheck limits** (#298) — `POST /fitcheck` costs one or two model calls, so
 per client (the last `X-Forwarded-For` entry, as for `/chat`) it allows 5
 requests a minute, and 20 per client and 300 across all clients per UTC day,
-counted in the process's memory (one replica; a restart resets them). Past
-either, 429 with an `error` the fitcheck form shows
-(`backend/src/routes/fitcheckRateLimit.ts`). The 50,000-character input limit is
+counted in the process's memory (one replica; a restart resets them). The
+daily caps count only requests that can reach the model: a body the handler
+would reject with 400 is not counted, and a request answered 5xx (retrieval
+down, model error) is given back. Past either limit, 429 with an `error` the
+fitcheck form shows and a `retry-after` (the daily one: seconds until 00:00 UTC;
+`backend/src/routes/fitcheckRateLimit.ts`). The 50,000-character input limit is
 unchanged.
 
 **Chat examples** — the widget shows a random 3 or 4 of
