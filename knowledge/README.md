@@ -75,7 +75,7 @@ Everything uploaded is treated as public: the chat answers from it and quotes it
 
 An optional stage of retrieval (`src/services/rerank/`): pgvector returns `RERANK_CANDIDATES` chunks (default 40) by cosine similarity, a cross-encoder reorders them and the best `k` are returned. It sits behind `/retrieve`, so chat, fitcheck, the job hunter, `/search`, the MCP `search_background` tool and eval runs all use it.
 
-- **`RERANKER`**: `none` (default, cosine order only), `cohere` (Cohere Rerank v2; needs `COHERE_API_KEY`; `RERANK_MODEL` overrides `rerank-v5.0-pro`) or `stub` (offline, ranks by shared query words; refused in production). With `cohere`, every query and its candidate chunks are sent to Cohere.
+- **`RERANKER`**: `none` (default, cosine order only), `cohere` (Cohere Rerank v2; needs `COHERE_API_KEY`; `RERANK_MODEL` overrides `rerank-v5.0-pro`) or `stub` (offline, ranks by shared query words; refused in production). With `cohere`, every query and its candidate chunks are sent to Cohere. Production sets `RERANKER=cohere` in `railway.ts`, so `COHERE_API_KEY` is checked at boot: a missing key stops the service from starting, unlike runtime Cohere errors, which fall back to cosine order. `RERANKER=none` turns the stage off.
 - **Never fails retrieval.** A failed, invalid or slow (over 5 s) rerank falls back to the cosine order with a warning.
 - **Scores.** Chunks keep their cosine `similarity` and gain `rerankScore`. The eval gap and off-topic thresholds stay on cosine.
 - **Cost.** Cohere bills per search (up to 100 documents each). Chat, fitcheck and each job make one search per retrieval; an eval run makes one per active question.
@@ -248,7 +248,7 @@ The service validates its whole environment at boot and refuses to start if anyt
 | `SUPABASE_SECRET_KEY`       | A Supabase secret key (`sb_secret_…`, or the legacy `service_role` key) | Supabase dashboard → **Project Settings → API Keys**. Server-side only: it bypasses RLS. Required because `FILE_STORE` defaults to `supabase`.                                                                                                                                                      |
 | `MINIMAX_API_KEY`           | A MiniMax API key (the backend's value)                                 | Required because `railway.ts` sets `RISK_SCANNER=minimax` and `EVAL_ANSWERER=minimax`; the service refuses to boot without it. Copy it from the backend service's variables.                                                                                                                        |
 | `MINIMAX_API_KEY_SECONDARY` | Optional: a second MiniMax key                                          | Tried once when MiniMax answers 429 to the first. Copy it from the backend if set there; leave it empty otherwise.                                                                                                                                                                                  |
-| `COHERE_API_KEY`            | Optional: a Cohere API key                                              | dashboard.cohere.com → **API keys** (a production key, not a trial one). Used only with `RERANKER=cohere` (see Rerank above); `railway.ts` sets `RERANKER=cohere` for production.                                                                                                                   |
+| `COHERE_API_KEY`            | A Cohere API key                                                        | Required because `railway.ts` sets `RERANKER=cohere`; the service refuses to boot without it. dashboard.cohere.com → **API keys** (a production key, not a trial one).                                                                                                                              |
 
 **Leave these unset.** They are not in `railway.ts`, so an apply would delete them anyway. To change one, add it to `railway.ts` first.
 
@@ -262,7 +262,6 @@ The service validates its whole environment at boot and refuses to start if anyt
 | `RESUME_INGESTION_ON_BOOT`  | `true`                   | Re-queues documents a previous instance left pending or processing.                                                             |
 | `EVAL_GAP_SIMILARITY`       | `0.3`                    | An active eval question whose best chunk scores below this is a knowledge gap.                                                  |
 | `EVAL_OFF_TOPIC_SIMILARITY` | `0.15`                   | A new visitor question whose best chunk scores below this is flagged off-topic (never suggested).                               |
-| `RERANKER`                  | `none`                   | `cohere` reranks retrieval with Cohere Rerank (needs `COHERE_API_KEY`); `stub` is refused in production.                        |
 | `RERANK_MODEL`              | `rerank-v5.0-pro`        | `rerank-v5.0-fast` for lower latency.                                                                                           |
 | `RERANK_CANDIDATES`         | `40`                     | Chunks read from pgvector before the rerank cut to `k`; 20 to 100.                                                              |
 
