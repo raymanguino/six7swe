@@ -31,7 +31,7 @@ describe('serializeError', () => {
 
   it('is idempotent', () => {
     const once = serializeError(new TypeError('x'));
-    expect(serializeError(once)).toBe(once);
+    expect(serializeError(once)).toEqual(once);
     expect(serializeError(serializeError(new TypeError('x'))).type).toBe('TypeError');
   });
 
@@ -80,5 +80,46 @@ describe('loggerOptions', () => {
     const { logger, lines } = capture();
     logger.error({ err: new TypeError('x') }, 'boom');
     expect(JSON.parse(lines()).err.type).toBe('TypeError');
+  });
+
+  it('keeps the caller message of log.error(err, msg)', () => {
+    const { logger, lines } = capture();
+    logger.error(new TypeError('x'), 'context');
+    const entry = JSON.parse(lines());
+    expect(entry.msg).toBe('context');
+    expect(entry.err.type).toBe('TypeError');
+  });
+
+  it('masks the message of an error-like err that is not an Error', () => {
+    const { logger, lines } = capture();
+    logger.error({ err: { message: `Failed query\nparams: ${SECRET}` } });
+    const entry = JSON.parse(lines());
+    expect(JSON.stringify(entry)).not.toContain(SECRET);
+    expect(entry.msg).toContain('params: [redacted]');
+  });
+
+  it('does not override an explicit msg property', () => {
+    const { logger, lines } = capture();
+    logger.error({ err: new Error('x'), msg: 'explicit' });
+    expect(JSON.parse(lines()).msg).toBe('explicit');
+  });
+
+  it('masks string format arguments', () => {
+    const { logger, lines } = capture();
+    logger.error('failed: %s', `params: ${SECRET}`);
+    logger.error({ a: 1 }, 'failed: %s', `params: ${SECRET}`);
+    expect(lines()).not.toContain(SECRET);
+  });
+});
+
+describe('serializeError spoofing', () => {
+  it('scrubs a look-alike already-serialized object', () => {
+    const logged = serializeError({
+      type: 'x',
+      message: `params: ${SECRET}`,
+      stack: `params: ${SECRET}`,
+      params: SECRET,
+    });
+    expect(JSON.stringify(logged)).not.toContain(SECRET);
   });
 });
