@@ -28,6 +28,7 @@
  *   KNOWLEDGE_TIMEOUT_MS    optional: per-request retrieval timeout (default 3000)
  */
 
+import { describeError } from '../src/util/describeError';
 import fs from 'node:fs';
 import path from 'node:path';
 import dotenv from 'dotenv';
@@ -72,7 +73,7 @@ async function main(): Promise<void> {
   } = await import('../src/domain/chatEval');
   type EvalRow = import('../src/domain/chatEval').EvalRow;
 
-  const message = (error: unknown) => (error instanceof Error ? error.message : String(error));
+  const message = (error: unknown) => describeError(error);
 
   const { awaitKnowledgeReady } = await import('../src/services/knowledge/awaitReady');
 
@@ -210,9 +211,6 @@ if (require.main === module) {
   main()
     .then(() => process.exit(0))
     .catch((error: unknown) => {
-      process.stderr.write(
-        `Chat eval failed: ${error instanceof Error ? error.message : String(error)}\n`,
-        () => process.exit(1),
-      );
+      process.stderr.write(`Chat eval failed: ${describeError(error)}\n`, () => process.exit(1));
     });
 }

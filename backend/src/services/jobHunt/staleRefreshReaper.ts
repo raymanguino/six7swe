@@ -1,4 +1,5 @@
 import * as refreshStatusService from '../../db/api/refreshStatus';
+import { serializeError } from '../../util/logError';
 import { REFRESH_HEARTBEAT_MS } from './refreshQueue';
 
 /**
@@ -75,7 +76,7 @@ export async function startStaleRefreshReaper(logger: ReaperLogger): Promise<() 
   report(await reapStaleRefreshes());
   const timer = setInterval(() => {
     reapStaleRefreshes().then(report, (error: unknown) =>
-      logger.error({ err: error }, 'Stale refresh reap failed'),
+      logger.error({ err: serializeError(error) }, 'Stale refresh reap failed'),
     );
   }, REAP_INTERVAL_MS);
   timer.unref();

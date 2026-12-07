@@ -2,6 +2,7 @@ import 'dotenv/config';
 
 import pino from 'pino';
 import { describeError, scrubbedStack } from './util/describeError';
+import { serializeError } from './util/logError';
 import { assertKnowledgeRetrievalConfigured } from './config/knowledgeRetrieval';
 import { dropMigrationUrl } from './config/migrationUrl';
 import {
@@ -19,6 +20,7 @@ import {
 
 const logger = pino({
   level: process.env.LOG_LEVEL ?? 'info',
+  serializers: { err: serializeError },
   redact: {
     paths: [
       'req.headers.authorization',

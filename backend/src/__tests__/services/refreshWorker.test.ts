@@ -62,6 +62,44 @@ function hold(runQueued: jest.Mock): { finish: () => void } {
 
 const tickSoon = (): Promise<void> => new Promise((resolve) => setTimeout(resolve, 10));
 
+describe('createRefreshWorker error logs', () => {
+  const SECRET = 'hunter2-s3cret';
+  const failure = (): Error =>
+    Object.assign(new Error(`Failed query: select 1\nparams: ${SECRET}`), {
+      cause: Object.assign(new Error('connect ECONNREFUSED 127.0.0.1:54322'), {
+        code: 'ECONNREFUSED',
+      }),
+    });
+
+  it('logs a failed claim without bound params and with the cause chain', async () => {
+    const { worker, logger } = setup([], {
+      queue: {
+        claimNext: jest.fn(async () => {
+          throw failure();
+        }),
+      },
+    });
+    await worker.tick();
+    const text = JSON.stringify(logger.error.mock.calls);
+    expect(text).not.toContain(SECRET);
+    expect(text).toContain('ECONNREFUSED');
+  });
+
+  it('logs a crashed run without bound params and with the cause chain', async () => {
+    const { worker, logger } = setup([row(1)], {
+      runner: {
+        runQueued: jest.fn(async () => {
+          throw failure();
+        }),
+      },
+    });
+    await worker.tick();
+    const text = JSON.stringify(logger.error.mock.calls);
+    expect(text).not.toContain(SECRET);
+    expect(text).toContain('ECONNREFUSED');
+  });
+});
+
 describe('createRefreshWorker', () => {
   it('claims the next queued refresh and runs that row', async () => {
     const { worker, runQueued } = setup([row(7), row(8)]);

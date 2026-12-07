@@ -17,6 +17,7 @@ import { assertServerRoleIsSafe } from './services/databaseRole';
 import { startStaleRefreshReaper } from './services/jobHunt/staleRefreshReaper';
 import { setRetrievalLogger } from './services/knowledgeRetrieval';
 import { describeError, scrubbedStack } from './util/describeError';
+import { serializeError } from './util/logError';
 import Fastify from 'fastify';
 import path from 'path';
 
@@ -27,6 +28,7 @@ const startedWithMigrationUrl = dropMigrationUrl();
 
 const fastify = Fastify({
   logger: {
+    serializers: { err: serializeError },
     redact: {
       paths: [
         'req.headers.authorization',

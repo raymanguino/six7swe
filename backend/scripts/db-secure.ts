@@ -24,6 +24,7 @@
  *   pnpm run db:secure -- --remote    # the hosted database
  */
 
+import { describeError } from '../src/util/describeError';
 import { resolveDatabaseTarget } from './db-env';
 import { describeAppRole, lockDownDatabase } from './db-lockdown';
 
@@ -50,8 +51,6 @@ main()
     process.exit(0);
   })
   .catch((error: unknown) => {
-    process.stderr.write(
-      `Lockdown failed: ${error instanceof Error ? error.message : String(error)}\n`,
-    );
+    process.stderr.write(`Lockdown failed: ${describeError(error)}\n`);
     process.exit(1);
   });
