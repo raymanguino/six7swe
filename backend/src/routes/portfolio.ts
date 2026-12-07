@@ -5,6 +5,7 @@ import * as chatHandlers from './handlers/chatHandlers';
 import * as fitcheckHandlers from './handlers/fitcheckHandlers';
 import * as contactHandlers from './handlers/contactHandlers';
 import { registerChatRoute } from './chatRateLimit';
+import { registerFitcheckRoute } from './fitcheckRateLimit';
 import { registerPublicMcpRoutes } from './publicMcp';
 
 /**
@@ -19,7 +20,8 @@ export async function registerPortfolioRoutes(app: FastifyInstance): Promise<voi
   app.get('/resume', PUBLIC_ROUTE, resumeHandlers.resumeHandler);
   // Rate limited per client: every message is a model call.
   await registerChatRoute(app, chatHandlers.chatHandler);
-  app.post('/fitcheck', PUBLIC_ROUTE, fitcheckHandlers.fitcheckHandler);
+  // Rate limited per client and capped per day: a request is one or two model calls.
+  await registerFitcheckRoute(app, fitcheckHandlers.fitcheckHandler);
   app.post('/contact', PUBLIC_ROUTE, contactHandlers.contactHandler);
   // Rate limited per client, and searches capped per day: each one is an embedding.
   await registerPublicMcpRoutes(app);
