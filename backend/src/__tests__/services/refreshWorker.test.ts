@@ -1,3 +1,5 @@
+import pino from 'pino';
+import { loggerOptions } from '../../util/logError';
 import type { RefreshStatus } from '../../db/schema/jobHunt';
 import {
   ABANDONED_ON_SHUTDOWN,
@@ -61,6 +63,54 @@ function hold(runQueued: jest.Mock): { finish: () => void } {
 }
 
 const tickSoon = (): Promise<void> => new Promise((resolve) => setTimeout(resolve, 10));
+
+function capturingLogger(): { logger: pino.Logger; lines: () => string } {
+  const chunks: string[] = [];
+  const stream = { write: (chunk: string) => void chunks.push(chunk) };
+  return { logger: pino(loggerOptions, stream), lines: () => chunks.join('') };
+}
+
+describe('createRefreshWorker error logs', () => {
+  const SECRET = 'hunter2-s3cret';
+  const failure = (): Error =>
+    Object.assign(new Error(`Failed query: select 1\nparams: ${SECRET}`), {
+      cause: Object.assign(new Error('connect ECONNREFUSED 127.0.0.1:54322'), {
+        code: 'ECONNREFUSED',
+      }),
+    });
+
+  it('logs a failed claim without bound params and with the cause chain', async () => {
+    const { logger, lines } = capturingLogger();
+    const { worker } = setup([], {
+      logger,
+      queue: {
+        claimNext: jest.fn(async () => {
+          throw failure();
+        }),
+      },
+    });
+    await worker.tick();
+    const text = lines();
+    expect(text).not.toContain(SECRET);
+    expect(text).toContain('ECONNREFUSED');
+  });
+
+  it('logs a crashed run without bound params and with the cause chain', async () => {
+    const { logger, lines } = capturingLogger();
+    const { worker } = setup([row(1)], {
+      logger,
+      runner: {
+        runQueued: jest.fn(async () => {
+          throw failure();
+        }),
+      },
+    });
+    await worker.tick();
+    const text = lines();
+    expect(text).not.toContain(SECRET);
+    expect(text).toContain('ECONNREFUSED');
+  });
+});
 
 describe('createRefreshWorker', () => {
   it('claims the next queued refresh and runs that row', async () => {

@@ -17,6 +17,7 @@ import {
   type RoleRequirementsExtractor,
 } from '../ai/roleRequirements';
 import { mapWithConcurrency } from '../../util';
+import { scrub } from '../../util/describeError';
 import {
   buildJobSearchQuery,
   isValidGeoId,
@@ -679,6 +680,16 @@ function buildJobRefresh(options: JobRefreshServiceOptions) {
   return { enqueue, rescore, runQueued };
 }
 
-function errorMessage(error: unknown): string {
-  return error instanceof Error ? error.message : 'Unknown error';
+/** Longest failure description stored on a refresh row. */
+const MAX_DESCRIPTION_LENGTH = 300;
+
+/**
+ * The text stored in `refresh_status.description` and returned by the API: the
+ * error's first line, masked (a failed Drizzle query carries its bound params
+ * and a connection error its URL) and capped.
+ */
+export function errorMessage(error: unknown): string {
+  if (!(error instanceof Error)) return 'Unknown error';
+  const firstLine = scrub(error.message).split('\n')[0].trim();
+  return (firstLine || 'Unknown error').slice(0, MAX_DESCRIPTION_LENGTH);
 }

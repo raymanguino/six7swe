@@ -10,6 +10,7 @@
  *   pnpm run db:migrate -- --remote    # the hosted database
  */
 
+import { describeError } from '../src/util/describeError';
 import { resolveDatabaseTarget, runMigrations } from './db-env';
 
 function main(): void {
@@ -19,8 +20,6 @@ function main(): void {
 try {
   main();
 } catch (error: unknown) {
-  process.stderr.write(
-    `Migration failed: ${error instanceof Error ? error.message : String(error)}\n`,
-  );
+  process.stderr.write(`Migration failed: ${describeError(error)}\n`);
   process.exit(1);
 }

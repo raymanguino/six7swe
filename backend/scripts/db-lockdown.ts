@@ -7,6 +7,7 @@
  * scraper worker's role when `DATABASE_WORKER_URL` is set (src/db/workerRole.ts).
  */
 
+import { describeError } from '../src/util/describeError';
 import postgres from 'postgres';
 import {
   assertAppRoleIsSafe,
@@ -117,7 +118,7 @@ export async function applyLockdown(
     await run(tx, workerStatements);
     if (worker) {
       await assertAppRoleIsSafe(tx, worker.role, OWNER_ROLE).catch((error: unknown) => {
-        const reason = error instanceof Error ? error.message : String(error);
+        const reason = describeError(error);
         throw new Error(`DATABASE_WORKER_URL: ${reason}`);
       });
     }

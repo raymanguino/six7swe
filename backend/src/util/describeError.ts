@@ -22,9 +22,13 @@ const KEY_VALUE_SECRET =
   /(["']?[\w.-]*(?:password|passwd|pwd|secret|token|api[-_]?key)[\w.-]*["']?\s*[=:]\s*)("[^"]*"|'[^']*'|\S+)/gi;
 const BEARER = /\bBearer\s+\S+/gi;
 const JWT = /\beyJ[\w-]+\.[\w-]+\.[\w-]*/g;
-// Drizzle appends the bound params to a failed query's message. Stops before a
-// stack frame so the frames of a stack survive.
-const QUERY_PARAMS = /\bparams:[\s\S]*?(?=\n\s+at |$)/i;
+// Drizzle appends the bound params to the end of a failed query's message, so
+// everything from `params:` to the end of the text is masked. It never stops at
+// a line that looks like a stack frame: a bound value can contain "\n    at …"
+// and would end the mask early. `scrubStack` splits a stack's frames off first.
+const QUERY_PARAMS = /\bparams:[\s\S]*$/i;
+// One V8 stack frame line.
+const STACK_FRAME = /^\s+at \S/;
 
 /** Masks credentials, connection strings and bound params in error text. */
 export function scrub(text: string): string {
@@ -83,8 +87,32 @@ export function describeError(error: unknown): string {
   return lines.join('\n');
 }
 
+/**
+ * Masks a stack's head (the error's message) and its frames separately, so
+ * masking the params in the head cannot swallow the frames. When the stack
+ * contains `message`, the head ends exactly where the message ends, which a
+ * bound value cannot forge. Otherwise the frames are the trailing run of lines
+ * that look like frames.
+ */
+export function scrubStack(stack: string, message?: string): string {
+  let split = -1;
+  if (message) {
+    const at = stack.indexOf(message);
+    if (at !== -1) split = at + message.length;
+  }
+  if (split === -1) {
+    const lines = stack.split('\n');
+    let first = lines.length;
+    while (first > 1 && STACK_FRAME.test(lines[first - 1])) first -= 1;
+    split = lines.slice(0, first).join('\n').length;
+  }
+  return scrub(stack.slice(0, split)) + scrub(stack.slice(split));
+}
+
 /** The error's stack with the same masking, or undefined when it has none. */
 export function scrubbedStack(error: unknown): string | undefined {
   const stack = propertyOf(error, 'stack');
-  return typeof stack === 'string' ? scrub(stack) : undefined;
+  if (typeof stack !== 'string') return undefined;
+  const message = propertyOf(error, 'message');
+  return scrubStack(stack, typeof message === 'string' ? message : undefined);
 }
