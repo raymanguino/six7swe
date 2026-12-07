@@ -246,4 +246,83 @@ describeWithDatabase('the refresh queue against a real database', () => {
     expect(await status(dead.id)).toBe('FAILED');
     await expect(api.enqueueRefresh(dead.profileId)).resolves.toMatchObject({ status: 'PENDING' });
   }, 30_000);
+
+  it('gives a new profile the search filters every profile used before #316', async () => {
+    const profileId = await newProfile();
+    const [row] = await db.owner<
+      {
+        date_posted: string;
+        experience_levels: string[];
+        job_types: string[];
+        workplace_types: string[];
+        verified_only: boolean;
+      }[]
+    >`select date_posted, experience_levels, job_types, workplace_types, verified_only
+      from profiles where id = ${profileId}`;
+    expect(row).toEqual({
+      date_posted: '24h',
+      experience_levels: ['4'],
+      job_types: [],
+      workplace_types: ['1', '2', '3'],
+      verified_only: false,
+    });
+  });
+
+  it('finds the last completed search, ignoring failed, active and rescore runs', async () => {
+    const profileId = await newProfile();
+    const otherProfileId = await newProfile();
+    const inProgress = { status: 'IN_PROGRESS', step: 'FETCHING_JOBS' } as const;
+
+    /** A run on its own row that searched `windowSeconds` (none for a rescore) and ended so. */
+    async function run(
+      profile: number,
+      end: 'COMPLETED' | 'FAILED' | null,
+      windowSeconds: number | null,
+      minutesAgo: number,
+    ) {
+      const row = await api.newProfileRefreshStatus(profile, 'w');
+      await api.updateRefreshStatus(row.id, 'w', {
+        ...inProgress,
+        searchWindowSeconds: windowSeconds,
+      });
+      if (end === 'COMPLETED') await api.endSuccess(row.id, 'w');
+      if (end === 'FAILED') await api.endFailure(row.id, 'w');
+      await age(row.id, minutesAgo);
+      return row;
+    }
+
+    /** The search started about `minutesAgo` minutes ago. */
+    function expectStartedAbout(startedAt: Date | undefined, minutesAgo: number) {
+      const expected = Date.now() - minutesAgo * 60_000;
+      expect(Math.abs((startedAt?.getTime() ?? 0) - expected)).toBeLessThan(60_000);
+    }
+
+    // No prior run.
+    await expect(api.getLastCompletedSearch(profileId)).resolves.toBeNull();
+
+    // A completed search, and another profile's own (older) one.
+    await run(profileId, 'COMPLETED', 86_400, 3 * 24 * 60);
+    await run(otherProfileId, 'COMPLETED', 7_200, 4 * 24 * 60);
+    const completed = await api.getLastCompletedSearch(profileId);
+    expect(completed?.windowSeconds).toBe(86_400);
+    expectStartedAbout(completed?.startedAt, 3 * 24 * 60);
+
+    // A failed search after it, then a completed rescore (no window): neither moves it.
+    await run(profileId, 'FAILED', 3600, 24 * 60);
+    await run(profileId, 'COMPLETED', null, 12 * 60);
+    expect(await api.getLastCompletedSearch(profileId)).toEqual(completed);
+
+    // A newer completed search does; each profile keeps its own latest.
+    await run(profileId, 'COMPLETED', 266_400, 6 * 60);
+    const newer = await api.getLastCompletedSearch(profileId);
+    expect(newer?.windowSeconds).toBe(266_400);
+    expectStartedAbout(newer?.startedAt, 6 * 60);
+    const other = await api.getLastCompletedSearch(otherProfileId);
+    expect(other?.windowSeconds).toBe(7_200);
+    expectStartedAbout(other?.startedAt, 4 * 24 * 60);
+
+    // A search still running does not.
+    await run(profileId, null, 3600, 0);
+    expect(await api.getLastCompletedSearch(profileId)).toEqual(newer);
+  }, 30_000);
 });

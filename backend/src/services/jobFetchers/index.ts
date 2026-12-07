@@ -1,5 +1,6 @@
 import type { FastifyBaseLogger } from 'fastify';
 import type { JobInput } from '../../db/api/job';
+import type { JobSearchQuery } from '../../domain/jobHunt/jobs';
 import { LinkedIn } from './linkedin';
 
 export * from './browser';
@@ -22,8 +23,7 @@ export const DEFAULT_FETCH_RETRIES = 3;
  */
 export interface JobFetchService {
   runJobFetch(
-    keywords: Array<string>,
-    geoId: string,
+    query: JobSearchQuery,
     onJobsFetched: (jobs: Array<JobInput>) => void | Promise<void>,
     onStatus?: (status: string) => void | Promise<void>,
   ): Promise<void>;
@@ -35,11 +35,7 @@ export interface JobFetcherSearchResults {
 }
 
 export interface JobFetcher {
-  fetchSearchResults(
-    keywords: Array<string>,
-    geoId: string,
-    pageNum: number,
-  ): Promise<JobFetcherSearchResults>;
+  fetchSearchResults(query: JobSearchQuery, pageNum: number): Promise<JobFetcherSearchResults>;
 
   fetchFullJobDetails(
     jobs: Array<Partial<JobInput>>,
@@ -60,8 +56,7 @@ export interface JobFetcher {
  * success.
  */
 export async function runJobFetch(
-  keywords: Array<string>,
-  geoId: string,
+  query: JobSearchQuery,
   onJobsFetched: (jobs: Array<JobInput>) => void | Promise<void>,
   onStatus?: (status: string) => void | Promise<void>,
   logger?: FastifyBaseLogger,
@@ -72,7 +67,7 @@ export async function runJobFetch(
     await onStatus?.('Fetching jobs...');
 
     const searchResultsList = await Promise.all(
-      fetchers.map((fetcher) => fetcher.fetchSearchResults(keywords, geoId, 0)),
+      fetchers.map((fetcher) => fetcher.fetchSearchResults(query, 0)),
     );
 
     const totalFound = searchResultsList.reduce((acc, list) => acc + list.jobs.length, 0);
@@ -96,7 +91,7 @@ export async function runJobFetch(
       }),
     );
 
-    logger?.info({ keywords, geoId }, 'Job fetch completed');
+    logger?.info({ keywords: query.keywords, geoId: query.geoId }, 'Job fetch completed');
   } finally {
     await Promise.all(fetchers.map((fetcher) => fetcher.close()));
   }

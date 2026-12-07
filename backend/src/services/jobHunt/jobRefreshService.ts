@@ -3,7 +3,7 @@ import type { FastifyBaseLogger } from 'fastify';
 import type { JobService, JobInput } from '../../db/api/job';
 import type { ProfileJobService, InsertProfileJobInput } from '../../db/api/profileJob';
 import type { ProfileService } from '../../db/api/profile';
-import type { RefreshStatusService } from '../../db/api/refreshStatus';
+import type { RefreshStatusService, RefreshStatusWrite } from '../../db/api/refreshStatus';
 import type { Job, Profile, RefreshStatus } from '../../db/schema/jobHunt';
 import type { JobFetchService } from '../jobFetchers';
 // Imported directly rather than through the `../ai` barrel: the barrel also
@@ -23,6 +23,7 @@ import {
   isValidGeoId,
   isScoreStale,
   nextRefreshState,
+  resolveSearchFilters,
   selectJobsToScore,
   INITIAL_REFRESH_STATE,
   type RefreshEvent,
@@ -36,6 +37,7 @@ import {
   evidenceFromChunks,
   type JobForMatching,
 } from './profileContext';
+import { profileSearchWindow } from './searchWindow';
 import {
   knowledgeForProfile,
   type JobKnowledgeAccess,
@@ -389,9 +391,14 @@ function buildJobRefresh(options: JobRefreshServiceOptions) {
 
   function makeTransition(claim: RunClaim) {
     let state: RefreshState = { ...INITIAL_REFRESH_STATE };
-    return async (event: RefreshEvent, description?: string): Promise<void> => {
+    return async (
+      event: RefreshEvent,
+      description?: string,
+      extra: Pick<RefreshStatusWrite, 'searchWindowSeconds'> = {},
+    ): Promise<void> => {
       state = nextRefreshState(state, event);
       await write(claim, {
+        ...extra,
         status: state.status,
         step: state.step,
         ...(description === undefined ? {} : { description }),
@@ -450,12 +457,19 @@ function buildJobRefresh(options: JobRefreshServiceOptions) {
     let failed = 0;
 
     try {
+      // The run's own row is still active, so it is never the last completed search.
+      const { seconds: windowSeconds } = await profileSearchWindow(profile, refreshStatusService);
       const query = buildJobSearchQuery({
         keywords: profile.keywords,
         geoId: profile.location,
+        filters: resolveSearchFilters(profile, windowSeconds),
       });
 
-      await transition({ type: 'STARTED' }, 'Started job fetch.');
+      // The row records the window it searched, which is what marks it as a
+      // search (a rescore records none) for the next "since last search".
+      await transition({ type: 'STARTED' }, 'Started job fetch.', {
+        searchWindowSeconds: windowSeconds,
+      });
 
       const source = await knowledgeFor(profile);
       if (!source) {
@@ -467,8 +481,7 @@ function buildJobRefresh(options: JobRefreshServiceOptions) {
       const background = await loadBackground(source);
 
       await fetcher.runJobFetch(
-        query.keywords,
-        query.geoId,
+        query,
         async (fetchedJobs: Array<JobInput>) => {
           claim.assertHeld();
           await transition({ type: 'JOBS_FETCHED' });

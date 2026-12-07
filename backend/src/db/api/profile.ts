@@ -1,6 +1,7 @@
 import { eq, and, asc, sql } from 'drizzle-orm';
 import { db } from '../index';
 import { profiles, users, type Profile } from '../schema/jobHunt';
+import type { ProfileSearchFilters } from '../../domain/jobHunt/searchFilters';
 
 export interface ProfileService {
   getAllProfiles(): Promise<Profile[]>;
@@ -29,7 +30,10 @@ export async function getProfileOwnerAuthId(profileId: number): Promise<string |
   return row?.authId ?? null;
 }
 
-export interface CreateProfileInput {
+/** A profile's LinkedIn search filters; a field left out keeps its column default. */
+export type ProfileSearchFilterInput = Partial<ProfileSearchFilters>;
+
+export interface CreateProfileInput extends ProfileSearchFilterInput {
   userId: number;
   name: string;
   keywords?: string[];
@@ -37,11 +41,24 @@ export interface CreateProfileInput {
   additionalContext?: string | null;
 }
 
-export interface UpdateProfileInput {
+export interface UpdateProfileInput extends ProfileSearchFilterInput {
   name?: string;
   keywords?: string[];
   location?: string | null;
   additionalContext?: string | null;
+}
+
+/** The search filters `input` sets, without the ones it leaves out. */
+function searchFilterValues(
+  input: ProfileSearchFilterInput,
+): Partial<Pick<typeof profiles.$inferInsert, keyof ProfileSearchFilterInput>> {
+  const values: Partial<Pick<typeof profiles.$inferInsert, keyof ProfileSearchFilterInput>> = {};
+  if (input.datePosted !== undefined) values.datePosted = input.datePosted;
+  if (input.experienceLevels !== undefined) values.experienceLevels = input.experienceLevels;
+  if (input.jobTypes !== undefined) values.jobTypes = input.jobTypes;
+  if (input.workplaceTypes !== undefined) values.workplaceTypes = input.workplaceTypes;
+  if (input.verifiedOnly !== undefined) values.verifiedOnly = input.verifiedOnly;
+  return values;
 }
 
 export async function getAllProfiles(): Promise<Profile[]> {
@@ -93,6 +110,7 @@ export async function createProfile(input: CreateProfileInput): Promise<Profile>
       keywords: input.keywords ?? [],
       location: input.location ?? null,
       additionalContext: input.additionalContext ?? null,
+      ...searchFilterValues(input),
     })
     .returning();
 
@@ -107,7 +125,10 @@ export async function updateProfile(
   userId: number,
   input: UpdateProfileInput,
 ): Promise<Profile | null> {
-  const updates: Partial<typeof profiles.$inferInsert> = { updatedAt: new Date() };
+  const updates: Partial<typeof profiles.$inferInsert> = {
+    updatedAt: new Date(),
+    ...searchFilterValues(input),
+  };
 
   if (input.name !== undefined) updates.name = input.name;
   if (input.keywords !== undefined) updates.keywords = input.keywords;
