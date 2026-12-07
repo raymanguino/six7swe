@@ -268,9 +268,11 @@ export default defineRailway(() => {
       // secondary key is optional: it is tried once when MiniMax answers 429.
       MINIMAX_API_KEY: backend.env.MINIMAX_API_KEY,
       MINIMAX_API_KEY_SECONDARY: backend.env.MINIMAX_API_KEY_SECONDARY,
-      // Cohere Rerank, the optional rerank stage of retrieval (#218). Used only when RERANKER is
-      // `cohere`; RERANKER is not set here yet (it defaults to `none`), so the key is unused until
-      // it is added.
+      // Cohere Rerank, the optional rerank stage of retrieval (#218). The service refuses to boot
+      // with RERANKER=cohere and no COHERE_API_KEY, so the key must have a value in Railway
+      // before this is applied. RERANK_MODEL and RERANK_CANDIDATES are left out: their defaults
+      // are right for production.
+      RERANKER: 'cohere',
       COHERE_API_KEY: preserve(),
     },
   });
