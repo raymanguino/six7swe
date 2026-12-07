@@ -75,8 +75,10 @@ type LogMethodArgs = [unknown, ...unknown[]];
 
 // Keys of the merge object that carry message text: pino writes an explicit
 // `msg` as the log message, and a top-level `message` (an error-like object
-// logged as the merge object) is written as a field.
-const MESSAGE_KEYS = ['msg', 'message'] as const;
+// logged as the merge object) is written as a field. Several call sites log an
+// error's text as a string `error` field. Only string values are masked; an
+// Error belongs under `err`, which the serializer handles.
+const MESSAGE_KEYS = ['msg', 'message', 'error'] as const;
 
 /** A copy of the merge object with its message keys masked; the caller's object is not changed. */
 function scrubMessageFields(value: unknown): unknown {

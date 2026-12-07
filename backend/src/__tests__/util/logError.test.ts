@@ -129,6 +129,23 @@ describe('loggerOptions', () => {
     expect(merge.msg).toContain(SECRET);
   });
 
+  it('masks a string error field on the merge object', () => {
+    const { logger, lines } = capture();
+    logger.warn({ error: `Failed query\nparams: ${SECRET}`, to: 'x' }, 'Contact email failed');
+    expect(lines()).not.toContain(SECRET);
+    expect(JSON.parse(lines())).toMatchObject({
+      error: 'Failed query\nparams: [redacted]',
+      to: 'x',
+      msg: 'Contact email failed',
+    });
+  });
+
+  it('leaves a non-string error field alone', () => {
+    const { logger, lines } = capture();
+    logger.info({ error: false, count: 2 }, 'ok');
+    expect(JSON.parse(lines())).toMatchObject({ error: false, count: 2 });
+  });
+
   it('masks an error passed as a format argument', () => {
     const { logger, lines } = capture();
     logger.error('query failed: %s', dbFailure());
