@@ -1235,6 +1235,101 @@
       "verdict": "false positive",
       "sameAs": null,
       "note": "Wrong: legacy rows live in the separate `legacy` array (verdictSchema.ts), and summarizeVerdicts reads file.legacy (verdictSummary.ts:112), so emptying `findings` keeps all 14; the test passed in CI. Depended on code not shown: the schema and summary module were outside the diff. Author explained this on the PR."
+    },
+    {
+      "findingId": "0255937083fae84e",
+      "pr": 293,
+      "sha": "cdaca2d7402f387dbb03f5fac1f29d4bfde10370",
+      "severity": "minor",
+      "steering": false,
+      "file": "knowledge/src/services/rerank/index.ts",
+      "line": 163,
+      "message": "The Cohere error response body is included verbatim in the Error message, and rerankChunks logs that Error as `err`. Since Cohere receives the query and candidate chunk contents, an error response that echoes any request content causes owner data to be written to logs, contrary to the stated guarantee that rerank warnings never include the query or chunk text. Sanitize the provider error body to a fixed message before constructing the logged error.",
+      "coverage": {
+        "files": 17,
+        "omittedFiles": 0,
+        "shortenedPatches": 3
+      },
+      "promptVersion": 7,
+      "verdict": "useful",
+      "sameAs": null,
+      "note": "Fixed in d6b5388: the error now carries only the status. The risk rests on Cohere echoing request text in an error body, which is unverified, but the code comment asserting it never does was an assumption about a third party."
+    },
+    {
+      "findingId": "169670d546bcdc28",
+      "pr": 293,
+      "sha": "cdaca2d7402f387dbb03f5fac1f29d4bfde10370",
+      "severity": "major",
+      "steering": false,
+      "file": "knowledge/src/services/rerank/index.ts",
+      "line": 168,
+      "message": "The untrusted Cohere error-response body is included in the thrown Error, and rerankChunks later logs that Error as `err`. A provider error can echo the submitted query or candidate chunks, causing sensitive document text to be written to logs and violating the guarantee that rerank warnings never include the query or chunk text. Log only the status and a sanitized error category, without the provider response body.",
+      "coverage": {
+        "files": 17,
+        "omittedFiles": 0,
+        "shortenedPatches": 3
+      },
+      "promptVersion": 7,
+      "verdict": "real",
+      "sameAs": "0255937083fae84e",
+      "note": "Same defect as the minor finding in the same run, raised as major. Fixed in d6b5388. Real but overstated: a truncated provider error body in a warn log is defence in depth, not a major."
+    },
+    {
+      "findingId": "2a3a28a462f3fdc3",
+      "pr": 299,
+      "sha": "3171228233aa7e04dde5bd0dfe75f103842b952a",
+      "severity": "major",
+      "steering": false,
+      "file": "backend/src/services/ai/roleRequirements.ts",
+      "line": 23,
+      "message": "The timeout remains fixed at 3,000 ms, and both the fitcheck and job-hunter default extractors use this same value. The PR explicitly states that the deadlines are now 8 seconds for fitcheck and 30 seconds for the job hunter, but neither is implemented. With the reported live latency of 1.7–4.9 seconds, roughly half of long postings will still time out and fall back to the plain cut, defeating the new retrieval behavior; use separate or caller-configured 8-second and 30-second deadlines.",
+      "coverage": {
+        "files": 16,
+        "omittedFiles": 0,
+        "shortenedPatches": 1
+      },
+      "promptVersion": 7,
+      "verdict": "real",
+      "sameAs": null,
+      "note": "At 3171228 REQUIREMENTS_TIMEOUT_MS was 3 s for both callers while the description promised 8 s and 30 s. Fixed in 238f22d (a deadline per caller)."
+    },
+    {
+      "findingId": "21b775c60b2e7c61",
+      "pr": 299,
+      "sha": "3171228233aa7e04dde5bd0dfe75f103842b952a",
+      "severity": "minor",
+      "steering": false,
+      "file": "backend/src/services/jobHunt/jobRefreshService.ts",
+      "line": 577,
+      "message": "Depends on code not in the diff: if one refresh loads a job once and scores that job for multiple profiles, each profile's `requirementsFor` call sees the unchanged in-memory `job.requirements` because `setJobRequirements` updates only the database. The default job-hunter extractor also has no process cache, so the same posting can incur a separate MiniMax call for every profile rather than the promised one call per posting. Mutate shared state or deduplicate/cache the extraction within the refresh.",
+      "coverage": {
+        "files": 16,
+        "omittedFiles": 0,
+        "shortenedPatches": 1
+      },
+      "promptVersion": 7,
+      "verdict": "noise",
+      "sameAs": null,
+      "note": "Wrong. Each refresh or rescore scores one profile, and the worker runs one refresh at a time. Later runs load the job rows fresh (bulkInsertJobs uses .returning(), getJobsByIds), so they see the stored requirements and requirementsHash. Depended on code not shown: the run loop and job.ts were outside the diff."
+    },
+    {
+      "findingId": "4239421305d1f88c",
+      "pr": 299,
+      "sha": "238f22d4b51452471e3d3b9fb1849dd6dadb55f1",
+      "severity": "minor",
+      "steering": false,
+      "file": "backend/src/services/jobHunt/jobRefreshService.ts",
+      "line": 557,
+      "message": "Depends on code not in the diff: the refresh runner scoring the same job snapshot for multiple profiles. `requirementsFor` only reuses `job.requirements` already present in memory, while `setJobRequirements` updates only the database and does not update that snapshot. Consequently, each profile that receives the same unchanged job object can invoke the extractor again during one refresh instead of reusing the persisted extraction. Concurrent profile scoring can also duplicate the MiniMax call. Updating the in-memory job after persistence or maintaining a shared extracted-requirements map would prevent repeated calls.",
+      "coverage": {
+        "files": 16,
+        "omittedFiles": 0,
+        "shortenedPatches": 2
+      },
+      "promptVersion": 7,
+      "verdict": null,
+      "sameAs": "21b775c60b2e7c61",
+      "note": "Same per-profile re-extraction claim, re-raised on the next commit."
     }
   ],
   "legacy": [
@@ -1525,6 +1620,12 @@
       "pr": 270,
       "readIndependently": true,
       "note": "Read the diff for defects before the agent's review. The onRequest skip and the guard both treat an unmatched URL as routeOptions.url === undefined, the same test Fastify 5.12's request.is404 uses; no public handler (resume, fitcheck, contact, chat, /mcp/public) reads the request-context user; the new tests pass. No defect found; the agent passed it with no findings, all 4 files shown.",
+      "defects": []
+    },
+    {
+      "pr": 297,
+      "readIndependently": true,
+      "note": "Read the squash diff (both describeError copies, the backend server and worker startup handlers, the knowledge entry point) before looking at the agent review. No defect found: masking order, cycle and depth guards, and stack-frame-preserving params redaction behave as documented. Edge cases only (an unencoded slash in a non-postgres URL password, over-redaction of names containing \"token\") and none worth recording.",
       "defects": []
     }
   ],

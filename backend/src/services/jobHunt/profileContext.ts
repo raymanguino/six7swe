@@ -115,7 +115,20 @@ export function buildJobDescription(job: JobForMatching): string {
   );
 }
 
-/** The text used to retrieve background for a job: what the role is and asks for. */
-export function buildJobRetrievalQuery(job: Pick<Job, 'position' | 'description'>): string {
-  return `${job.position}\n${job.description}`;
+/**
+ * The text used to retrieve background for a job: what the role is and asks
+ * for. The title stays in front; `requirements`, when a long posting's were
+ * extracted, stand in for the description. The retrieval source caps the
+ * query at the service's limit.
+ */
+export function buildJobRetrievalQuery(
+  job: Pick<Job, 'position' | 'description'>,
+  requirements?: string | null,
+): string {
+  return `${retrievalPrefix(job.position)}${requirements ?? job.description.trim()}`;
+}
+
+/** What a job's retrieval query puts in front of its description or requirements. */
+export function retrievalPrefix(position: string): string {
+  return `${position}\n`;
 }

@@ -9,6 +9,7 @@ export interface JobService {
   getJobBySourceId(sourceId: JobSource, sourceJobId: string): Promise<Job | null>;
   bulkInsertJobs(items: JobInput[]): Promise<Job[]>;
   getJobsByIds(ids: readonly number[]): Promise<Job[]>;
+  setJobRequirements(id: number, hash: string, requirements: string): Promise<void>;
 }
 
 export interface JobFilter {
@@ -67,6 +68,21 @@ export async function getJobsByIds(ids: readonly number[]): Promise<Job[]> {
     .from(jobs)
     .where(inArray(jobs.id, [...ids]))
     .orderBy(asc(jobs.id));
+}
+
+/**
+ * Stores the requirements extracted for a job's retrieval query, with the
+ * `hash` of the posting they were extracted from.
+ */
+export async function setJobRequirements(
+  id: number,
+  hash: string,
+  requirements: string,
+): Promise<void> {
+  await db
+    .update(jobs)
+    .set({ requirements, requirementsHash: hash })
+    .where(eq(jobs.id, id));
 }
 
 export async function bulkInsertJobs(items: JobInput[]): Promise<Job[]> {
