@@ -6,11 +6,13 @@ import {
   InvalidProfileLocationError,
 } from '../../services/jobHunt/jobRefreshService';
 import { ActiveRefreshExistsError } from '../../domain/jobHunt';
+import type { JobSearchQuery } from '../../domain/jobHunt/jobs';
 import type { Job, Profile, RefreshStatus } from '../../db/schema/jobHunt';
 import type { JobInput } from '../../db/api/job';
 import type { FastifyBaseLogger } from 'fastify';
 import type { JobKnowledgeSource } from '../../services/jobHunt/knowledgeSource';
 import { matchJob } from '../../services/ai/jobMatch';
+import { makeProfile } from '../fixtures/profile';
 
 jest.mock('../../services/ai/jobMatch', () => ({ matchJob: jest.fn() }));
 
@@ -32,25 +34,6 @@ const logger = {
   info: () => undefined,
   debug: () => undefined,
 } as unknown as FastifyBaseLogger;
-
-function makeProfile(overrides: Partial<Profile> = {}): Profile {
-  return {
-    id: 1,
-    userId: 1,
-    name: 'default',
-    keywords: ['Software', 'Engineer'],
-    location: '105149290',
-    additionalContext: null,
-    datePosted: '24h',
-    experienceLevels: ['4'],
-    jobTypes: [],
-    workplaceTypes: ['1', '2', '3'],
-    verifiedOnly: false,
-    createdAt: new Date(),
-    updatedAt: new Date(),
-    ...overrides,
-  };
-}
 
 /** A row the queue handed to `claimedBy`. */
 function claimedRow(claimedBy = 'worker-1'): RefreshStatus {
@@ -336,7 +319,7 @@ describe('job refresh claim loss', () => {
 
     const service = createJobRefreshRunner({
       jobFetchService: {
-        runJobFetch: async (_keywords, _geo, onJobsFetched) => {
+        runJobFetch: async (_query, onJobsFetched) => {
           await onJobsFetched(jobs as unknown as JobInput[]);
         },
       },
@@ -539,5 +522,92 @@ describe('the worker: running a claimed refresh', () => {
     );
     expect(runJobFetch).not.toHaveBeenCalled();
     expect(writes).toEqual([]);
+  });
+});
+
+describe('the worker: searching with the profile filters', () => {
+  const HOUR = 3600;
+
+  function buildSearchRunner(
+    profile: Profile,
+    lastSearch: { startedAt: Date; windowSeconds: number } | null = null,
+  ) {
+    const writes: Array<Record<string, unknown>> = [];
+    const queries: JobSearchQuery[] = [];
+    const getLastCompletedSearch = jest.fn(async () => lastSearch);
+    const service = createJobRefreshRunner({
+      jobFetchService: {
+        runJobFetch: async (query) => {
+          queries.push(query);
+        },
+      },
+      jobService: {} as never,
+      profileJobService: {} as never,
+      profileService: { getProfileById: async () => profile } as never,
+      refreshStatusService: {
+        getLastCompletedSearch,
+        updateRefreshStatus: async (_id: number, _by: string, options: Record<string, unknown>) => {
+          writes.push(options);
+          return true;
+        },
+        heartbeatRefresh: async () => true,
+      } as never,
+      knowledge: { source: null, ownerAuthId: null },
+      logger,
+      claimant: 'worker-1',
+      heartbeatMs: 1000,
+    });
+    return { service, writes, queries, getLastCompletedSearch };
+  }
+
+  it('searches the stored filters, and records the window on the STARTED write', async () => {
+    const { service, writes, queries, getLastCompletedSearch } = buildSearchRunner(
+      makeProfile({
+        datePosted: 'week',
+        experienceLevels: ['2', '3'],
+        jobTypes: ['F'],
+        workplaceTypes: ['2'],
+        verifiedOnly: true,
+      }),
+    );
+
+    await service.runQueued(claimedRow('worker-1'));
+
+    // A preset never reads the last search.
+    expect(getLastCompletedSearch).not.toHaveBeenCalled();
+    expect(queries).toHaveLength(1);
+    expect(queries[0]?.filters).toEqual({
+      postedWithinSeconds: 7 * 24 * HOUR,
+      experienceLevels: ['2', '3'],
+      jobTypes: ['F'],
+      workplaceTypes: ['2'],
+      verifiedOnly: true,
+    });
+    expect(writes[0]).toMatchObject({ status: 'IN_PROGRESS', searchWindowSeconds: 7 * 24 * HOUR });
+  });
+
+  it('searches since the last completed search, plus an hour', async () => {
+    const startedAt = new Date(Date.now() - 3 * 24 * HOUR * 1000);
+    const { service, writes, queries, getLastCompletedSearch } = buildSearchRunner(
+      makeProfile({ datePosted: 'since_last' }),
+      { startedAt, windowSeconds: 86_400 },
+    );
+
+    await service.runQueued(claimedRow('worker-1'));
+
+    expect(getLastCompletedSearch).toHaveBeenCalledWith(1);
+    const seconds = queries[0]?.filters.postedWithinSeconds ?? 0;
+    // A few seconds of slack for the test's own run time.
+    expect(seconds).toBeGreaterThanOrEqual(3 * 24 * HOUR + HOUR);
+    expect(seconds).toBeLessThan(3 * 24 * HOUR + HOUR + 5);
+    expect(writes[0]).toMatchObject({ searchWindowSeconds: seconds });
+  });
+
+  it('searches the past week when the profile has no completed search', async () => {
+    const { service, queries } = buildSearchRunner(makeProfile({ datePosted: 'since_last' }));
+
+    await service.runQueued(claimedRow('worker-1'));
+
+    expect(queries[0]?.filters.postedWithinSeconds).toBe(7 * 24 * HOUR);
   });
 });

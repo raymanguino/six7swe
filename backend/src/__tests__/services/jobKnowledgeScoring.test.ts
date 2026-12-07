@@ -180,7 +180,7 @@ function build(options: {
   const setJobRequirements = jest.fn(async () => undefined);
   const service = createJobRefreshRunner({
     jobFetchService: {
-      runJobFetch: async (_keywords, _geo, onJobsFetched) => {
+      runJobFetch: async (_query, onJobsFetched) => {
         await onJobsFetched((options.fetched ?? []) as unknown as JobInput[]);
       },
     },

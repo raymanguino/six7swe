@@ -26,8 +26,8 @@ export function createStandaloneJobRefreshService(
 ): JobRefreshService & JobRefreshRunner {
   return createJobRefreshRunner({
     jobFetchService: {
-      runJobFetch: (keywords, geoId, onJobsFetched, onStatus) =>
-        runJobFetch(keywords, geoId, onJobsFetched, onStatus, logger),
+      runJobFetch: (query, onJobsFetched, onStatus) =>
+        runJobFetch(query, onJobsFetched, onStatus, logger),
     },
     jobService,
     profileJobService,

@@ -1,4 +1,4 @@
-import { eq, and, lt, isNull, isNotNull, or, sql } from 'drizzle-orm';
+import { eq, and, desc, lt, isNull, isNotNull, or, sql } from 'drizzle-orm';
 import { db } from '../index';
 import { refreshStatus, type RefreshStatus as RefreshStatusType } from '../schema/jobHunt';
 import { isUniqueViolation } from '../uniqueViolation';
@@ -11,14 +11,28 @@ export interface RefreshStatusService {
   heartbeatRefresh(id: number, claimedBy: string): Promise<boolean>;
   getRefreshStatus(id: number): Promise<RefreshStatusType | null>;
   getActiveRefreshForProfile(profileId: number): Promise<RefreshStatusType | null>;
+  getLastCompletedSearch(profileId: number): Promise<CompletedSearch | null>;
   failStaleRefreshes(olderThan: Date, queuedBefore: Date): Promise<number>;
   updateRefreshStatus(
     id: number,
     claimedBy: string,
-    options: Partial<Pick<RefreshStatusType, 'status' | 'step' | 'description'>>
+    options: RefreshStatusWrite
   ): Promise<boolean>;
   endSuccess(id: number, claimedBy: string, summary?: string): Promise<boolean>;
   endFailure(id: number, claimedBy: string, error?: string): Promise<boolean>;
+}
+
+/** What a run writes to its row. */
+export type RefreshStatusWrite = Partial<
+  Pick<RefreshStatusType, 'status' | 'step' | 'description' | 'searchWindowSeconds'>
+>;
+
+/** A refresh that searched LinkedIn and completed. */
+export interface CompletedSearch {
+  /** When the run started (its row's `created_at`). */
+  startedAt: Date;
+  /** The `f_TPR` window it searched, in seconds. */
+  windowSeconds: number;
 }
 
 const isActive = or(eq(refreshStatus.status, 'PENDING'), eq(refreshStatus.status, 'IN_PROGRESS'));
@@ -184,6 +198,33 @@ export async function getActiveRefreshForProfile(
 }
 
 /**
+ * The profile's latest refresh that searched LinkedIn and COMPLETED; null when
+ * it has none. Failed and in-progress runs are ignored, and so are rescores
+ * (they search nothing, so record no window), so neither moves a "since last
+ * search" window.
+ */
+export async function getLastCompletedSearch(profileId: number): Promise<CompletedSearch | null> {
+  const [row] = await db
+    .select({
+      createdAt: refreshStatus.createdAt,
+      searchWindowSeconds: refreshStatus.searchWindowSeconds,
+    })
+    .from(refreshStatus)
+    .where(
+      and(
+        eq(refreshStatus.profileId, profileId),
+        eq(refreshStatus.status, 'COMPLETED'),
+        isNotNull(refreshStatus.searchWindowSeconds),
+        isNotNull(refreshStatus.createdAt),
+      ),
+    )
+    .orderBy(desc(refreshStatus.id))
+    .limit(1);
+  if (!row?.createdAt || row.searchWindowSeconds === null) return null;
+  return { startedAt: row.createdAt, windowSeconds: row.searchWindowSeconds };
+}
+
+/**
  * When the profile's latest refresh (of any outcome, from any process) was
  * started; null when it never had one. The scraper worker's schedule reads
  * it, so a restart does not reset the clock and a user-triggered refresh
@@ -253,7 +294,7 @@ export async function failStaleRefreshes(olderThan: Date, queuedBefore: Date): P
 export async function updateRefreshStatus(
   id: number,
   claimedBy: string,
-  options: Partial<Pick<RefreshStatusType, 'status' | 'step' | 'description'>>
+  options: RefreshStatusWrite
 ): Promise<boolean> {
   const result = await db
     .update(refreshStatus)
