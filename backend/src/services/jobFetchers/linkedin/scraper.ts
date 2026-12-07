@@ -6,7 +6,6 @@ export async function jobListFromPage(
 ): Promise<Array<Partial<JobInput>>> {
 
   const jobCardsSelector = '.base-card';
-  await page.waitForSelector(jobCardsSelector, { timeout: 10000 });
 
   const jobs = await page.evaluate((selector) => {
     const attribute = 'data-entity-urn';

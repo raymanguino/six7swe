@@ -4,6 +4,7 @@ import { retry } from '../../../util';
 import { JobFetcher, JobFetcherSearchResults, newBrowser, newPage } from '..';
 import { buildLinkedInJobListUrl, sanitizeJobLink } from './url';
 import * as scraper from './scraper';
+import { classifySearchPage, searchFailureMessage, type SearchPageSnapshot } from './searchPage';
 
 export interface LinkedInJobFetcherOptions {
   concurrency?: number;
@@ -34,22 +35,40 @@ export class LinkedIn implements JobFetcher {
   ): Promise<JobFetcherSearchResults> {
     const listUrl = buildLinkedInJobListUrl(keywords, geoId, pageNum);
     const browser = await this.getBrowser();
-    const page = await newPage(browser);
 
-    try {
-      await page.goto(listUrl, { waitUntil: 'networkidle2' });
-      const jobs = await scraper.jobListFromPage(page);
+    // One retry on a fresh page: a block or a half-loaded page is often short-lived.
+    let failure = '';
+    for (let attempt = 0; attempt < 2; attempt++) {
+      const page = await newPage(browser);
+      try {
+        await page.goto(listUrl, { waitUntil: 'networkidle2' });
+        // Cards may render late; a miss here is classified below, not thrown.
+        await page.waitForSelector('.base-card', { timeout: 10000 }).catch(() => undefined);
+        const snapshot: SearchPageSnapshot = {
+          url: page.url(),
+          title: await page.title(),
+          html: await page.content(),
+        };
+        const outcome = classifySearchPage(snapshot);
 
-      for (const job of jobs) {
-        if (job.link) {
-          job.link = sanitizeJobLink(job.link);
+        if (outcome.kind === 'no-results') {
+          return { source: this.constructor.name, jobs: [] };
         }
+        if (outcome.kind === 'cards') {
+          const jobs = await scraper.jobListFromPage(page);
+          for (const job of jobs) {
+            if (job.link) {
+              job.link = sanitizeJobLink(job.link);
+            }
+          }
+          return { source: this.constructor.name, jobs };
+        }
+        failure = searchFailureMessage(outcome, snapshot);
+      } finally {
+        await page.close();
       }
-
-      return { source: this.constructor.name, jobs };
-    } finally {
-      await page.close();
     }
+    throw new Error(failure);
   }
 
   async fetchFullJobDetails(
