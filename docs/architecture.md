@@ -230,8 +230,9 @@ claude mcp add --transport http ray-manguino https://mcp.ray-manguino.dev/mcp/pu
 
 **Fitcheck limits** (#298) — `POST /fitcheck` costs one or two model calls, so
 per client (the last `X-Forwarded-For` entry, as for `/chat`) it allows 5
-requests a minute, and 20 per client and 300 across all clients per UTC day,
-counted in the process's memory (one replica; a restart resets them). The
+requests a minute (fixed in code), and 20 per client and 300 across all clients
+per UTC day (`FITCHECK_CLIENT_DAILY_CAP` and `FITCHECK_DAILY_CAP`; a bad or
+zero value falls back to the default), counted in the process's memory (one replica; a restart resets them). The
 daily caps count only requests that can reach the model: a body the handler
 would reject with 400 is not counted, and the unit is given back (on the UTC day
 it was spent) only for a 503 with retrieval down on a posting short enough to
@@ -488,6 +489,7 @@ imports:
 | `PUBLIC_MCP_RATE_LIMIT_MAX`, `PUBLIC_MCP_RATE_LIMIT_WINDOW_MS` | backend | Public MCP requests per client per window (default 20 per 600000 ms) |
 | `PUBLIC_MCP_DAILY_SEARCH_CAP`, `PUBLIC_MCP_CLIENT_DAILY_SEARCH_CAP` | backend | Public MCP `search_background` calls per UTC day, all clients and per client (default 500 and 50; per process) |
 | `PUBLIC_MCP_DAILY_RECORD_CAP`, `PUBLIC_MCP_CLIENT_DAILY_RECORD_CAP` | backend | Public MCP searches recorded in the eval set per UTC day, all clients and per client (default 100 and 5; per process) |
+| `FITCHECK_DAILY_CAP`, `FITCHECK_CLIENT_DAILY_CAP` | backend | `/fitcheck` requests per UTC day, all clients and per client (default 300 and 20, at least 1; per process) |
 | `VITE_API_URL` | frontend | Backend base URL |
 | `VITE_SUPABASE_URL` | frontend | Supabase project URL |
 | `VITE_SUPABASE_ANON_KEY` | frontend | Supabase anon key |

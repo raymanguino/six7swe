@@ -1,5 +1,6 @@
 import fastifyRateLimit from '@fastify/rate-limit';
 import { FastifyInstance, FastifyRequest, RouteHandlerMethod } from 'fastify';
+import { getFitcheckConfig } from '../config/fitcheck';
 import { PUBLIC_ROUTE } from './access';
 import { chatClientKey } from './chatRateLimit';
 import { isFitcheckRefundable, validateFitcheckBody } from './fitcheckValidation';
@@ -11,7 +12,9 @@ import { isFitcheckRefundable, validateFitcheckBody } from './fitcheckValidation
  *
  * - `perMinute` requests per client per minute (`@fastify/rate-limit`).
  * - `clientDaily` requests per client and `globalDaily` across all clients per
- *   UTC day, counted in this process's memory: the backend runs one replica,
+ *   UTC day (`FITCHECK_CLIENT_DAILY_CAP` and `FITCHECK_DAILY_CAP`, see
+ *   `config/fitcheck.ts`; defaults 20 and 300), counted in this process's
+ *   memory: the backend runs one replica,
  *   so they are global; with more replicas they apply per replica, and a
  *   restart resets them. They count only requests that can reach the model:
  *   an invalid body (400) is not counted, and a request the handler marks as
@@ -19,9 +22,13 @@ import { isFitcheckRefundable, validateFitcheckBody } from './fitcheckValidation
  *   enough to skip the extraction) is given back, on the day it was spent.
  *   Other 5xx answers may follow a paid model call and stay counted.
  */
-export const FITCHECK_LIMITS = { perMinute: 5, clientDaily: 20, globalDaily: 300 } as const;
+export const FITCHECK_RATE_LIMIT = { perMinute: 5 } as const;
 
-export type FitcheckLimits = { [K in keyof typeof FITCHECK_LIMITS]: number };
+export interface FitcheckLimits {
+  perMinute: number;
+  clientDaily: number;
+  globalDaily: number;
+}
 
 const DAY_MS = 86_400_000;
 const utcDay = (now: number): string => new Date(now).toISOString().slice(0, 10);
@@ -85,7 +92,13 @@ export async function registerFitcheckRoute(
   handler: RouteHandlerMethod,
   options: Partial<FitcheckLimits> & { now?: () => number } = {},
 ): Promise<void> {
-  const limits = { ...FITCHECK_LIMITS, ...options };
+  const config = getFitcheckConfig();
+  const limits: FitcheckLimits = {
+    perMinute: FITCHECK_RATE_LIMIT.perMinute,
+    clientDaily: config.clientDailyCap,
+    globalDaily: config.dailyCap,
+    ...options,
+  };
   const now = options.now ?? Date.now;
   const budget = new FitcheckDailyBudget(limits.clientDaily, limits.globalDaily, now);
   const spent = new WeakMap<FastifyRequest, { client: string; day: string }>();
