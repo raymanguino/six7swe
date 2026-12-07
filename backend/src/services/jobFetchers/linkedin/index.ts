@@ -1,10 +1,23 @@
-import { Browser } from 'puppeteer';
+import { Browser, TimeoutError } from 'puppeteer';
 import type { JobInput } from '../../../db/api/job';
 import { retry } from '../../../util';
 import { JobFetcher, JobFetcherSearchResults, newBrowser, newPage } from '..';
 import { buildLinkedInJobListUrl, sanitizeJobLink } from './url';
 import * as scraper from './scraper';
-import { classifySearchPage, searchFailureMessage, type SearchPageSnapshot } from './searchPage';
+import {
+  SEARCH_SETTLED_SELECTOR,
+  classifySearchPage,
+  combineAttemptFailures,
+  navigationFailureMessage,
+  searchFailureMessage,
+  unreadableCardsMessage,
+  type SearchPageSnapshot,
+} from './searchPage';
+
+const SEARCH_ATTEMPTS = 2;
+const SEARCH_RETRY_DELAY_MS = 2500;
+
+const delay = (ms: number): Promise<void> => new Promise((resolve) => setTimeout(resolve, ms));
 
 export interface LinkedInJobFetcherOptions {
   concurrency?: number;
@@ -37,13 +50,18 @@ export class LinkedIn implements JobFetcher {
     const browser = await this.getBrowser();
 
     // One retry on a fresh page: a block or a half-loaded page is often short-lived.
-    let failure = '';
-    for (let attempt = 0; attempt < 2; attempt++) {
+    const causes: Array<string> = [];
+    for (let attempt = 0; attempt < SEARCH_ATTEMPTS; attempt++) {
+      if (attempt > 0) await delay(SEARCH_RETRY_DELAY_MS);
       const page = await newPage(browser);
       try {
         await page.goto(listUrl, { waitUntil: 'networkidle2' });
-        // Cards may render late; a miss here is classified below, not thrown.
-        await page.waitForSelector('.base-card', { timeout: 10000 }).catch(() => undefined);
+        // Cards or the no-results banner end the wait; a timeout is classified below.
+        await page
+          .waitForSelector(SEARCH_SETTLED_SELECTOR, { timeout: 10000 })
+          .catch((error: unknown) => {
+            if (!(error instanceof TimeoutError)) throw error;
+          });
         const snapshot: SearchPageSnapshot = {
           url: page.url(),
           title: await page.title(),
@@ -56,19 +74,25 @@ export class LinkedIn implements JobFetcher {
         }
         if (outcome.kind === 'cards') {
           const jobs = await scraper.jobListFromPage(page);
-          for (const job of jobs) {
-            if (job.link) {
-              job.link = sanitizeJobLink(job.link);
+          if (jobs.length > 0) {
+            for (const job of jobs) {
+              if (job.link) {
+                job.link = sanitizeJobLink(job.link);
+              }
             }
+            return { source: this.constructor.name, jobs };
           }
-          return { source: this.constructor.name, jobs };
+          causes.push(unreadableCardsMessage(snapshot));
+        } else {
+          causes.push(searchFailureMessage(outcome, snapshot));
         }
-        failure = searchFailureMessage(outcome, snapshot);
+      } catch (error) {
+        causes.push(navigationFailureMessage(error));
       } finally {
-        await page.close();
+        await page.close().catch(() => undefined);
       }
     }
-    throw new Error(failure);
+    throw new Error(combineAttemptFailures(causes));
   }
 
   async fetchFullJobDetails(

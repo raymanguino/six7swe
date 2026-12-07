@@ -627,6 +627,12 @@ function buildJobRefresh(options: JobRefreshServiceOptions) {
   return { enqueue, rescore, runQueued };
 }
 
+const MAX_DESCRIPTION_LENGTH = 500;
+
 function errorMessage(error: unknown): string {
-  return error instanceof Error ? error.message : 'Unknown error';
+  const message = error instanceof Error ? error.message : 'Unknown error';
+  // refresh_status.description is varchar(512): a longer write would throw and strand the run.
+  return message.length > MAX_DESCRIPTION_LENGTH
+    ? `${message.slice(0, MAX_DESCRIPTION_LENGTH - 3)}...`
+    : message;
 }

@@ -1,8 +1,13 @@
 import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import {
+  MAX_FAILURE_LENGTH,
   classifySearchPage,
+  combineAttemptFailures,
+  navigationFailureMessage,
+  safeUrl,
   searchFailureMessage,
+  unreadableCardsMessage,
 } from '../../services/jobFetchers/linkedin/searchPage';
 
 const SEARCH_URL =
@@ -70,10 +75,61 @@ describe('classifySearchPage', () => {
       expect(result.excerpt).toContain('Something went wrong');
       expect(result.excerpt).not.toContain('window.x');
       const message = searchFailureMessage(result, snapshot);
-      expect(message).toContain(SEARCH_URL);
+      expect(message).toContain(safeUrl(SEARCH_URL));
+      expect(message).not.toContain('keywords=');
       expect(message).toContain('title "LinkedIn"');
       expect(message).toContain('Something went wrong');
       expect(message).not.toContain('.base-card');
     }
+  });
+
+  it('keeps a no-results page that mentions an authwall in its scripts', () => {
+    const html = fixture('no-results.html').replace(
+      '</body>',
+      '<script>var cfg = {authwall: "join-form"};</script></body>',
+    );
+    expect(classifySearchPage({ url: SEARCH_URL, title: 'Jobs | LinkedIn', html })).toEqual({
+      kind: 'no-results',
+    });
+  });
+});
+
+describe('failure messages', () => {
+  const long = 'x'.repeat(2000);
+
+  it('strips the query and fragment from the URL', () => {
+    expect(safeUrl('https://www.linkedin.com/authwall?session_redirect=abc&trk=1#frag')).toBe(
+      'https://www.linkedin.com/authwall',
+    );
+    const message = searchFailureMessage(
+      { kind: 'blocked', reason: 'r' },
+      { url: 'https://www.linkedin.com/authwall?session_redirect=secret', title: 't', html: '' },
+    );
+    expect(message).not.toContain('secret');
+  });
+
+  it('clips the title and the whole message', () => {
+    const message = searchFailureMessage(
+      { kind: 'unknown', excerpt: long },
+      { url: SEARCH_URL, title: `a\n\n  b ${long}`, html: '' },
+    );
+    expect(message.length).toBeLessThanOrEqual(MAX_FAILURE_LENGTH);
+    expect(message).toContain('title "a b ');
+  });
+
+  it('names an unreadable-cards page and a navigation failure', () => {
+    expect(unreadableCardsMessage({ url: SEARCH_URL, title: '', html: '' })).toMatch(
+      /cards but none could be read/,
+    );
+    expect(navigationFailureMessage(new Error('net::ERR_TOO_MANY_REDIRECTS'))).toBe(
+      'LinkedIn search navigation failed: net::ERR_TOO_MANY_REDIRECTS',
+    );
+  });
+
+  it('keeps every attempt within the cap', () => {
+    const message = combineAttemptFailures([long, 'second cause']);
+    expect(message.length).toBeLessThanOrEqual(MAX_FAILURE_LENGTH);
+    expect(message).toContain('attempt 1: ');
+    expect(message).toContain('attempt 2: second cause');
   });
 });
