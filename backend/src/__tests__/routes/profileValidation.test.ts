@@ -1,8 +1,13 @@
 import Fastify, { FastifyInstance } from 'fastify';
 import fastifyRequestContext, { requestContext } from '@fastify/request-context';
 import { UnauthenticatedUser } from '../../constants';
-import { createProfileHandler, updateProfileHandler } from '../../routes/handlers/profileHandlers';
+import {
+  createProfileHandler,
+  getProfileById,
+  updateProfileHandler,
+} from '../../routes/handlers/profileHandlers';
 import type { Profile } from '../../db/schema/jobHunt';
+import { makeProfile } from '../fixtures/profile';
 
 /**
  * Verifies the profile write boundary.
@@ -16,21 +21,7 @@ describe('profile geo id validation', () => {
   let createProfile: jest.Mock;
   let updateProfile: jest.Mock;
 
-  const profile: Profile = {
-    id: 1,
-    userId: 1,
-    name: 'default',
-    keywords: ['Engineer'],
-    location: '105149290',
-    additionalContext: null,
-    datePosted: '24h',
-    experienceLevels: ['4'],
-    jobTypes: [],
-    workplaceTypes: ['1', '2', '3'],
-    verifiedOnly: false,
-    createdAt: new Date(),
-    updatedAt: new Date(),
-  };
+  const profile = makeProfile({ keywords: ['Engineer'] });
 
   beforeEach(async () => {
     createProfile = jest.fn().mockResolvedValue(profile);
@@ -128,5 +119,182 @@ describe('profile geo id validation', () => {
     expect(createProfile).toHaveBeenCalledWith(
       expect.objectContaining({ location: '105149290' }),
     );
+  });
+});
+
+/**
+ * The LinkedIn search filters (#316): only values LinkedIn accepts are
+ * stored, and the profile read returns the search window it would use.
+ */
+describe('profile search filters', () => {
+  let app: FastifyInstance;
+  let createProfile: jest.Mock;
+  let updateProfile: jest.Mock;
+  let getLastCompletedSearch: jest.Mock;
+  let stored: Profile;
+
+  beforeEach(async () => {
+    stored = makeProfile({ id: 7, name: 'Remote TS' });
+    createProfile = jest.fn(async () => stored);
+    updateProfile = jest.fn(async () => stored);
+    getLastCompletedSearch = jest.fn(async () => null);
+
+    app = Fastify();
+    await app.register(fastifyRequestContext, {
+      defaultStoreValues: { user: UnauthenticatedUser },
+    });
+    app.addHook('onRequest', async () => {
+      requestContext.set('user', { id: 1, email: 'john@example.com' });
+    });
+    app.decorate('profileService', {
+      createProfile,
+      updateProfile,
+      getProfileForUser: jest.fn(async () => stored),
+    } as never);
+    app.decorate('refreshStatusService', { getLastCompletedSearch } as never);
+
+    app.post('/job-hunt/profiles', createProfileHandler);
+    app.patch('/job-hunt/profiles/:profileId', updateProfileHandler);
+    app.get('/job-hunt/profiles/:profileId', getProfileById);
+  });
+
+  afterEach(async () => {
+    await app.close();
+  });
+
+  const create = (payload: Record<string, unknown>) =>
+    app.inject({
+      method: 'POST',
+      url: '/job-hunt/profiles',
+      payload: { name: 'default', keywords: ['Engineer'], location: '105149290', ...payload },
+    });
+
+  const update = (payload: Record<string, unknown>) =>
+    app.inject({ method: 'PATCH', url: '/job-hunt/profiles/7', payload });
+
+  it('leaves the filters to their column defaults when a create omits them', async () => {
+    const response = await create({});
+
+    expect(response.statusCode).toBe(201);
+    const input = createProfile.mock.calls[0]?.[0] as Record<string, unknown>;
+    for (const key of [
+      'datePosted',
+      'experienceLevels',
+      'jobTypes',
+      'workplaceTypes',
+      'verifiedOnly',
+    ]) {
+      expect(input[key]).toBeUndefined();
+    }
+  });
+
+  it('stores every allowed filter value, each once', async () => {
+    const response = await create({
+      datePosted: 'since_last',
+      experienceLevels: ['1', '2', '3', '4', '5', '6'],
+      jobTypes: ['F', 'P', 'C', 'T', 'I', 'V'],
+      workplaceTypes: ['2', '2'],
+      verifiedOnly: true,
+    });
+
+    expect(response.statusCode).toBe(201);
+    expect(createProfile).toHaveBeenCalledWith(
+      expect.objectContaining({
+        datePosted: 'since_last',
+        experienceLevels: ['1', '2', '3', '4', '5', '6'],
+        jobTypes: ['F', 'P', 'C', 'T', 'I', 'V'],
+        workplaceTypes: ['2'],
+        verifiedOnly: true,
+      }),
+    );
+  });
+
+  it('accepts empty sets, which leave a filter out of the search', async () => {
+    const response = await update({ experienceLevels: [], workplaceTypes: [] });
+
+    expect(response.statusCode).toBe(200);
+    expect(updateProfile).toHaveBeenCalledWith(
+      7,
+      1,
+      expect.objectContaining({ experienceLevels: [], workplaceTypes: [] }),
+    );
+  });
+
+  it.each([
+    ['an unknown date range', { datePosted: 'year' }, 'datePosted'],
+    ['a numeric date range', { datePosted: 86400 }, 'datePosted'],
+    ['an unknown experience level', { experienceLevels: ['7'] }, 'experienceLevels'],
+    ['a numeric experience level', { experienceLevels: [4] }, 'experienceLevels'],
+    ['an unknown employment type', { jobTypes: ['X'] }, 'jobTypes'],
+    ['a lower-case employment type', { jobTypes: ['f'] }, 'jobTypes'],
+    ['an unknown workplace type', { workplaceTypes: ['4'] }, 'workplaceTypes'],
+    ['a non-array filter', { workplaceTypes: '2' }, 'workplaceTypes'],
+    ['a non-boolean verified flag', { verifiedOnly: 'true' }, 'verifiedOnly'],
+  ])('rejects %s on create and update', async (_label, payload, field) => {
+    const created = await create(payload);
+    expect(created.statusCode).toBe(400);
+    expect(created.json().details[field]).toBeDefined();
+
+    const updated = await update(payload);
+    expect(updated.statusCode).toBe(400);
+    expect(updated.json().details[field]).toBeDefined();
+
+    expect(createProfile).not.toHaveBeenCalled();
+    expect(updateProfile).not.toHaveBeenCalled();
+  });
+
+  it('returns the filters and the window a refresh would search', async () => {
+    stored = { ...stored, datePosted: 'since_last', jobTypes: ['F'], verifiedOnly: true };
+    const startedAt = new Date(Date.now() - 2 * 24 * 3600 * 1000);
+    getLastCompletedSearch.mockResolvedValue({ startedAt, windowSeconds: 604_800 });
+
+    const response = await app.inject({ method: 'GET', url: '/job-hunt/profiles/7' });
+
+    expect(response.statusCode).toBe(200);
+    const body = response.json();
+    expect(body.profile).toMatchObject({
+      name: 'Remote TS',
+      datePosted: 'since_last',
+      experienceLevels: ['4'],
+      jobTypes: ['F'],
+      workplaceTypes: ['1', '2', '3'],
+      verifiedOnly: true,
+    });
+    expect(getLastCompletedSearch).toHaveBeenCalledWith(7);
+    expect(body.searchWindow.datePosted).toBe('since_last');
+    expect(body.searchWindow.seconds).toBeGreaterThanOrEqual(2 * 24 * 3600 + 3600);
+    expect(body.searchWindow.seconds).toBeLessThan(2 * 24 * 3600 + 3600 + 5);
+    expect(body.searchWindow.lastSearch).toEqual({
+      startedAt: startedAt.toISOString(),
+      windowSeconds: 604_800,
+    });
+  });
+
+  it('returns a preset window without reading the last search', async () => {
+    const response = await app.inject({ method: 'GET', url: '/job-hunt/profiles/7' });
+
+    expect(response.json().searchWindow).toEqual({
+      datePosted: '24h',
+      seconds: 86_400,
+      lastSearch: null,
+    });
+    expect(getLastCompletedSearch).not.toHaveBeenCalled();
+  });
+
+  it('still returns the profile, with no window, when the last-search lookup fails', async () => {
+    stored = { ...stored, datePosted: 'since_last' };
+    getLastCompletedSearch.mockRejectedValue(new Error('database unavailable'));
+
+    const response = await app.inject({ method: 'GET', url: '/job-hunt/profiles/7' });
+
+    expect(response.statusCode).toBe(200);
+    expect(response.json()).toMatchObject({ profile: { id: 7 }, searchWindow: null });
+  });
+
+  it('changes only the fields a PATCH sends', async () => {
+    const response = await update({ datePosted: 'week' });
+
+    expect(response.statusCode).toBe(200);
+    expect(updateProfile).toHaveBeenCalledWith(7, 1, { datePosted: 'week' });
   });
 });

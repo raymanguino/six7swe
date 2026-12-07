@@ -25,7 +25,8 @@ describe('buildJobSearchQuery', () => {
 
     expect(query.keywords).toEqual(['Software Engineer']);
     expect(query.geoId).toBe('105149290');
-    expect(query.postedWithin).toBe('24h');
+    expect(query.filters.postedWithinSeconds).toBe(86400);
+    expect(query.filters.experienceLevels).toEqual(['4']);
   });
 
   it('throws rather than silently searching with a bad geoId', () => {

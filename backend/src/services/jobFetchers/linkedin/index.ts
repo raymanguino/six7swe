@@ -1,5 +1,6 @@
 import { Browser, TimeoutError } from 'puppeteer';
 import type { JobInput } from '../../../db/api/job';
+import type { JobSearchQuery } from '../../../domain/jobHunt/jobs';
 import { retry } from '../../../util';
 import { JobFetcher, JobFetcherSearchResults, newBrowser, newPage } from '..';
 import { buildLinkedInJobListUrl, sanitizeJobLink } from './url';
@@ -42,11 +43,10 @@ export class LinkedIn implements JobFetcher {
   }
 
   async fetchSearchResults(
-    keywords: Array<string>,
-    geoId: string,
+    query: JobSearchQuery,
     pageNum: number = 0,
   ): Promise<JobFetcherSearchResults> {
-    const listUrl = buildLinkedInJobListUrl(keywords, geoId, pageNum);
+    const listUrl = buildLinkedInJobListUrl(query.keywords, query.geoId, query.filters, pageNum);
     const browser = await this.getBrowser();
 
     // One retry on a fresh page: a block or a half-loaded page is often short-lived.
