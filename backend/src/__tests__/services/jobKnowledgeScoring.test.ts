@@ -46,6 +46,11 @@ const profile: Profile = {
   keywords: ['TypeScript'],
   location: '105149290',
   additionalContext: 'Remote only',
+  datePosted: '24h',
+  experienceLevels: ['4'],
+  jobTypes: [],
+  workplaceTypes: ['1', '2', '3'],
+  verifiedOnly: false,
   createdAt: new Date(),
   updatedAt: new Date(),
 };
@@ -62,6 +67,7 @@ const CLAIMED: RefreshStatus = {
   claimedBy: 'worker-1',
   claimedAt: new Date(),
   heartbeatAt: new Date(),
+  searchWindowSeconds: null,
 };
 
 function chunk(documentId: string, filename: string, content: string): RetrievedChunkDto {

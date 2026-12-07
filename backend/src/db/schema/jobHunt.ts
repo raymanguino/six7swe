@@ -10,8 +10,16 @@ import {
   uniqueIndex,
   index,
   jsonb,
+  boolean,
 } from 'drizzle-orm/pg-core';
 import { sql } from 'drizzle-orm';
+import {
+  DATE_POSTED_VALUES,
+  DEFAULT_PROFILE_SEARCH_FILTERS,
+  type ExperienceLevel,
+  type JobType,
+  type WorkplaceType,
+} from '../../domain/jobHunt/searchFilters';
 
 // ============================================================
 // JOB-HUNTER PRODUCT SCHEMA
@@ -42,6 +50,9 @@ export const refreshUpdateStatusStepEnum = pgEnum('refresh_update_status_step', 
   'FETCHING_JOBS',
   'FILTERING_JOBS',
 ]);
+
+/** How far back a profile's search reaches (`domain/jobHunt/searchFilters.ts`). */
+export const profileDatePostedEnum = pgEnum('profile_date_posted', DATE_POSTED_VALUES);
 
 export const matchBandEnum = pgEnum('match_band', [
   'LOW',
@@ -76,6 +87,32 @@ export const profiles = pgTable('profiles', {
   // The candidate's background is no longer pasted into each profile: matches
   // are scored against the owner's knowledge base (see
   // services/jobHunt/candidateContext.ts), so `resume` was dropped.
+  //
+  // LinkedIn search filters (#316). The defaults are the filters every search
+  // used before they were configurable, so an existing profile searches as it
+  // did. The allowed values are in domain/jobHunt/searchFilters.ts; an empty
+  // array leaves that filter out of the search.
+  datePosted: profileDatePostedEnum('date_posted')
+    .notNull()
+    .default(DEFAULT_PROFILE_SEARCH_FILTERS.datePosted),
+  experienceLevels: varchar('experience_levels', { length: 8 })
+    .array()
+    .$type<ExperienceLevel[]>()
+    .notNull()
+    .default([...DEFAULT_PROFILE_SEARCH_FILTERS.experienceLevels]),
+  jobTypes: varchar('job_types', { length: 8 })
+    .array()
+    .$type<JobType[]>()
+    .notNull()
+    .default([...DEFAULT_PROFILE_SEARCH_FILTERS.jobTypes]),
+  workplaceTypes: varchar('workplace_types', { length: 8 })
+    .array()
+    .$type<WorkplaceType[]>()
+    .notNull()
+    .default([...DEFAULT_PROFILE_SEARCH_FILTERS.workplaceTypes]),
+  verifiedOnly: boolean('verified_only')
+    .notNull()
+    .default(DEFAULT_PROFILE_SEARCH_FILTERS.verifiedOnly),
   createdAt: timestamp('created_at').defaultNow(),
   updatedAt: timestamp('updated_at').defaultNow(),
 }, (table) => ({
@@ -125,6 +162,12 @@ export const refreshStatus = pgTable('refresh_status', {
   claimedBy: varchar('claimed_by', { length: 128 }),
   claimedAt: timestamp('claimed_at'),
   heartbeatAt: timestamp('heartbeat_at'),
+  // The `f_TPR` window, in seconds, a search run asked LinkedIn for (#316).
+  // Set when a refresh starts its search; null on rescores, which search
+  // nothing, and on runs from before it was recorded. A profile searching
+  // "since last search" reaches back to the start of its latest COMPLETED row
+  // that has one.
+  searchWindowSeconds: integer('search_window_seconds'),
 }, (table) => ({
   // At most one refresh may be active for a profile at a time.
   //
