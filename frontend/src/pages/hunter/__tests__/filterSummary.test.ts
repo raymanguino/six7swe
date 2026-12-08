@@ -1,5 +1,10 @@
 import { describe, expect, it } from 'vitest';
-import { formatWindow, summarizeFilters, summarizeFiltersLine } from '../filterSummary';
+import {
+  formatWindow,
+  summarizeFilters,
+  summarizeFiltersLine,
+  withFilterDefaults,
+} from '../filterSummary';
 import type { ProfileSearchFilters, SearchWindow } from '../types';
 
 const DEFAULTS: ProfileSearchFilters = {
@@ -62,8 +67,17 @@ describe('summarizeFilters', () => {
   });
 
   it('survives an older response with missing filter fields', () => {
-    const old = {} as ProfileSearchFilters;
-    expect(summarizeFilters(old)).toEqual(['Any level', 'Any workplace', 'Past 24 hours']);
+    expect(summarizeFilters({})).toEqual([
+      'Mid-Senior',
+      'On-site, Remote, Hybrid',
+      'Past 24 hours',
+    ]);
+    expect(withFilterDefaults({})).toEqual(DEFAULTS);
+  });
+
+  it('keeps an explicit empty list as any, not the default', () => {
+    expect(summarizeFilters({ experienceLevels: [] })[0]).toBe('Any level');
+    expect(withFilterDefaults({ workplaceTypes: [] }).workplaceTypes).toEqual([]);
   });
 
   it('shows the since-last-search window after a prior run', () => {

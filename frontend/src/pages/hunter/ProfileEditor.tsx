@@ -8,6 +8,7 @@ import {
   EXPERIENCE_LEVEL_OPTIONS,
   JOB_TYPE_OPTIONS,
   WORKPLACE_TYPE_OPTIONS,
+  withFilterDefaults,
 } from './filterSummary';
 import { parseNumericParam } from './params';
 import KnowledgeBackgroundCard from './KnowledgeBackgroundCard';
@@ -102,13 +103,7 @@ function ProfileEditorForm({ numericId }: { numericId: number }) {
         setKeywords((loaded.keywords ?? []).join(', '));
         setGeoId(loaded.location ?? '');
         setAdditionalContext(loaded.additionalContext ?? '');
-        setFilters({
-          datePosted: loaded.datePosted ?? DEFAULT_PROFILE_FILTERS.datePosted,
-          experienceLevels: loaded.experienceLevels ?? [],
-          jobTypes: loaded.jobTypes ?? [],
-          workplaceTypes: loaded.workplaceTypes ?? [],
-          verifiedOnly: loaded.verifiedOnly ?? false,
-        });
+        setFilters(withFilterDefaults(loaded));
       } catch (err) {
         if (cancelled) return;
         setError(err instanceof Error ? err.message : 'Failed to load profile');

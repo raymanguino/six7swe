@@ -29,6 +29,21 @@ export const DEFAULT_PROFILE_FILTERS: ProfileSearchFilters = {
   verifiedOnly: false,
 };
 
+/**
+ * Each filter field from the response when present, else its default. An
+ * empty list that is present is a real "any" choice and stays empty.
+ */
+export function withFilterDefaults(partial: Partial<ProfileSearchFilters>): ProfileSearchFilters {
+  const d = DEFAULT_PROFILE_FILTERS;
+  return {
+    datePosted: partial.datePosted ?? d.datePosted,
+    experienceLevels: [...(partial.experienceLevels ?? d.experienceLevels)],
+    jobTypes: [...(partial.jobTypes ?? d.jobTypes)],
+    workplaceTypes: [...(partial.workplaceTypes ?? d.workplaceTypes)],
+    verifiedOnly: partial.verifiedOnly ?? d.verifiedOnly,
+  };
+}
+
 export const EXPERIENCE_LEVEL_OPTIONS: ReadonlyArray<{ value: ExperienceLevel; label: string }> = [
   { value: '1', label: 'Internship (level)' },
   { value: '2', label: 'Entry level' },
@@ -58,10 +73,9 @@ const HOUR_SECONDS = 60 * 60;
 
 function labelsFor<T extends string>(
   options: ReadonlyArray<{ value: T; label: string }>,
-  selected: readonly T[] | undefined,
+  selected: readonly T[],
 ): string[] {
-  const chosen = selected ?? [];
-  return options.filter((option) => chosen.includes(option.value)).map((o) => o.label);
+  return options.filter((option) => selected.includes(option.value)).map((o) => o.label);
 }
 
 /** A window length for people: whole days, or hours under a day. */
@@ -94,9 +108,10 @@ function datePostedChip(datePosted: DatePosted, searchWindow: SearchWindow | nul
  * none, and null (lookup failed) reads the same.
  */
 export function summarizeFilters(
-  filters: ProfileSearchFilters,
+  input: Partial<ProfileSearchFilters>,
   searchWindow: SearchWindow | null = null,
 ): string[] {
+  const filters = withFilterDefaults(input);
   const chips: string[] = [];
   const levels = labelsFor(EXPERIENCE_LEVEL_OPTIONS, filters.experienceLevels);
   chips.push(levels.length > 0 ? levels.join(', ') : 'Any level');
@@ -105,13 +120,11 @@ export function summarizeFilters(
   const workplaces = labelsFor(WORKPLACE_TYPE_OPTIONS, filters.workplaceTypes);
   chips.push(workplaces.length > 0 ? workplaces.join(', ') : 'Any workplace');
   if (filters.verifiedOnly) chips.push('Verified (best effort)');
-  chips.push(
-    datePostedChip(filters.datePosted ?? DEFAULT_PROFILE_FILTERS.datePosted, searchWindow),
-  );
+  chips.push(datePostedChip(filters.datePosted, searchWindow));
   return chips;
 }
 
 /** The chips as one line, for the profile list. */
-export function summarizeFiltersLine(filters: ProfileSearchFilters): string {
+export function summarizeFiltersLine(filters: Partial<ProfileSearchFilters>): string {
   return summarizeFilters(filters).join(' · ');
 }
