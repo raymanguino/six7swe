@@ -4,14 +4,7 @@ import { apiRequest } from '../../utils/api';
 import type { SearchProfile } from './types';
 import { summarizeFiltersLine } from './filterSummary';
 import { parseNumericParam } from './params';
-import {
-  changedProfileFields,
-  emptyProfileForm,
-  formFromProfile,
-  toProfilePayload,
-  type ProfileFormValues,
-} from './profileForm';
-import ProfileFormFields from './ProfileFormFields';
+import ProfileEditForm from './ProfileEditForm';
 import KnowledgeBackgroundCard from './KnowledgeBackgroundCard';
 
 const ERROR_BOX =
@@ -96,7 +89,7 @@ export default function ProfileList() {
           <p className="text-sm text-gray-500">Loading profile...</p>
         ) : (
           // Keyed so switching profiles, or back to a new one, starts from a clean form.
-          <ProfileForm
+          <ProfileEditForm
             key={editing?.id ?? 'new'}
             saved={editing}
             onCreated={load}
@@ -167,108 +160,5 @@ export default function ProfileList() {
         )}
       </section>
     </div>
-  );
-}
-
-interface ProfileFormProps {
-  /** The profile being edited; null for a new one. */
-  saved: SearchProfile | null;
-  onCreated: () => Promise<void>;
-  onSaved: (updated: SearchProfile) => void;
-  onCancel: () => void;
-}
-
-/** Creates a profile, or edits `saved` and PATCHes only the fields that changed. */
-function ProfileForm({ saved, onCreated, onSaved, onCancel }: ProfileFormProps) {
-  const [values, setValues] = useState<ProfileFormValues>(() =>
-    saved ? formFromProfile(saved) : emptyProfileForm(),
-  );
-  const [submitting, setSubmitting] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-  const [notice, setNotice] = useState<string | null>(null);
-
-  const changes = saved ? changedProfileFields(saved, values) : null;
-  const canSubmit =
-    !submitting &&
-    values.name.trim() !== '' &&
-    (changes === null || Object.keys(changes).length > 0);
-
-  const handleChange = (patch: Partial<ProfileFormValues>) => {
-    setValues((current) => ({ ...current, ...patch }));
-    setNotice(null);
-  };
-
-  const handleSubmit = async (event: React.FormEvent) => {
-    event.preventDefault();
-    if (!canSubmit) return;
-    setSubmitting(true);
-    setError(null);
-    setNotice(null);
-
-    try {
-      if (saved && changes) {
-        const data = await apiRequest(`/job-hunt/profiles/${saved.id}`, {
-          method: 'PATCH',
-          body: JSON.stringify(changes),
-        });
-        const updated = data.profile as SearchProfile;
-        // The response is for this form's profile; never show another one's values.
-        if (updated.id !== saved.id) throw new Error('Saved a different profile than expected');
-        setValues(formFromProfile(updated));
-        setNotice('Saved.');
-        onSaved(updated);
-      } else {
-        await apiRequest('/job-hunt/profiles', {
-          method: 'POST',
-          body: JSON.stringify(toProfilePayload(values)),
-        });
-        setValues(emptyProfileForm());
-        setNotice('Profile created.');
-        await onCreated();
-      }
-    } catch (err) {
-      setError(err instanceof Error ? err.message : 'Failed to save profile');
-    } finally {
-      setSubmitting(false);
-    }
-  };
-
-  const busyLabel = saved ? 'Saving...' : 'Creating...';
-  const idleLabel = saved ? 'Save' : 'Create profile';
-
-  return (
-    <form onSubmit={handleSubmit} className="space-y-6">
-      <h3 className="text-lg font-semibold text-gray-900 dark:text-white">
-        {saved ? 'Edit profile' : 'New profile'}
-      </h3>
-
-      {error && <p className={ERROR_BOX}>{error}</p>}
-      {notice && (
-        <p className="rounded-lg bg-green-50 p-3 text-sm text-green-700 dark:bg-green-900/40 dark:text-green-200">
-          {notice}
-        </p>
-      )}
-
-      <ProfileFormFields values={values} onChange={handleChange} />
-
-      <div className="flex items-center gap-4">
-        <button
-          type="submit"
-          disabled={!canSubmit}
-          className="rounded-lg bg-primary-600 px-4 py-2 text-sm font-semibold text-white transition hover:bg-primary-700 disabled:cursor-not-allowed disabled:opacity-50"
-        >
-          {submitting ? busyLabel : idleLabel}
-        </button>
-        {saved && (
-          <button
-            type="button"
-            onClick={onCancel}
-            className="text-sm font-medium text-gray-600 hover:underline dark:text-gray-300"
-          >
-            Cancel
-          </button>
-        )}
-      </div>
-    </form>
   );
 }
