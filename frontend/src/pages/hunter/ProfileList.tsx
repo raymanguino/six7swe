@@ -9,6 +9,9 @@ import KnowledgeBackgroundCard from './KnowledgeBackgroundCard';
 
 const ERROR_BOX =
   'rounded-lg bg-red-50 p-3 text-sm text-red-700 dark:bg-red-900/40 dark:text-red-200';
+/** The profile being edited is highlighted in the list. */
+const EDITING_ROW = 'border-primary-500 ring-1 ring-primary-500';
+const IDLE_ROW = 'border-gray-200 dark:border-gray-700';
 
 /**
  * Lists the signed-in user's search profiles, with one form that creates a
@@ -109,53 +112,46 @@ export default function ProfileList() {
           </p>
         ) : (
           <ul className="space-y-3">
-            {profiles.map((profile) => {
-              const isEditing = profile.id === editing?.id;
-              return (
-                <li
-                  key={profile.id}
-                  aria-current={isEditing ? 'true' : undefined}
-                  className={`flex items-center justify-between rounded-xl border bg-white p-4 dark:bg-gray-800 ${
-                    isEditing
-                      ? 'border-primary-500 ring-1 ring-primary-500'
-                      : 'border-gray-200 dark:border-gray-700'
-                  }`}
-                >
-                  <div>
-                    <p className="font-semibold text-gray-900 dark:text-white">{profile.name}</p>
-                    <p className="text-sm text-gray-600 dark:text-gray-300">
-                      {(profile.keywords ?? []).join(', ') || 'No keywords'}
-                      {profile.location ? ` · geo ${profile.location}` : ''}
-                    </p>
-                    <p className="text-xs text-gray-500 dark:text-gray-400">
-                      {summarizeFiltersLine(profile)}
-                    </p>
-                  </div>
-                  <div className="flex items-center gap-3">
-                    <Link
-                      to={`/hunter/profiles/${profile.id}`}
-                      className="text-sm font-medium text-primary-600 hover:underline"
-                    >
-                      Open
-                    </Link>
-                    <Link
-                      to={`/hunter/profiles?edit=${profile.id}`}
-                      onClick={() => window.scrollTo({ top: 0, behavior: 'smooth' })}
-                      className="text-sm font-medium text-primary-600 hover:underline"
-                    >
-                      Edit
-                    </Link>
-                    <button
-                      type="button"
-                      onClick={() => handleDelete(profile)}
-                      className="text-sm font-medium text-red-600 hover:underline"
-                    >
-                      Delete
-                    </button>
-                  </div>
-                </li>
-              );
-            })}
+            {profiles.map((profile) => (
+              <li
+                key={profile.id}
+                aria-current={profile.id === editing?.id ? 'true' : undefined}
+                className={`flex items-center justify-between rounded-xl border bg-white p-4 dark:bg-gray-800 ${profile.id === editing?.id ? EDITING_ROW : IDLE_ROW}`}
+              >
+                <div>
+                  <p className="font-semibold text-gray-900 dark:text-white">{profile.name}</p>
+                  <p className="text-sm text-gray-600 dark:text-gray-300">
+                    {(profile.keywords ?? []).join(', ') || 'No keywords'}
+                    {profile.location ? ` · geo ${profile.location}` : ''}
+                  </p>
+                  <p className="text-xs text-gray-500 dark:text-gray-400">
+                    {summarizeFiltersLine(profile)}
+                  </p>
+                </div>
+                <div className="flex items-center gap-3">
+                  <Link
+                    to={`/hunter/profiles/${profile.id}`}
+                    className="text-sm font-medium text-primary-600 hover:underline"
+                  >
+                    Open
+                  </Link>
+                  <Link
+                    to={`/hunter/profiles?edit=${profile.id}`}
+                    onClick={() => window.scrollTo({ top: 0, behavior: 'smooth' })}
+                    className="text-sm font-medium text-primary-600 hover:underline"
+                  >
+                    Edit
+                  </Link>
+                  <button
+                    type="button"
+                    onClick={() => handleDelete(profile)}
+                    className="text-sm font-medium text-red-600 hover:underline"
+                  >
+                    Delete
+                  </button>
+                </div>
+              </li>
+            ))}
           </ul>
         )}
       </section>
