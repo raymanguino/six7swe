@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { apiRequest } from '../../utils/api';
 import type { SearchProfile } from './types';
+import { parseKeywords, validateKeywords } from './keywords';
 
 /** Lists the signed-in user's search profiles and allows creating one. */
 export default function ProfileList() {
@@ -32,6 +33,11 @@ export default function ProfileList() {
 
   const handleCreate = async (event: React.FormEvent) => {
     event.preventDefault();
+    const keywordError = validateKeywords(keywords);
+    if (keywordError) {
+      setError(keywordError);
+      return;
+    }
     setCreating(true);
     setError(null);
 
@@ -40,10 +46,7 @@ export default function ProfileList() {
         method: 'POST',
         body: JSON.stringify({
           name: name.trim(),
-          keywords: keywords
-            .split(',')
-            .map((keyword) => keyword.trim())
-            .filter(Boolean),
+          keywords: parseKeywords(keywords),
           location: geoId.trim() || null,
         }),
       });

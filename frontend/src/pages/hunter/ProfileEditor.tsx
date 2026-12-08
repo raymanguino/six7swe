@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState } from 'react';
 import { useParams } from 'react-router-dom';
 import { apiRequest } from '../../utils/api';
 import type { SearchProfile } from './types';
+import { parseKeywords, validateKeywords } from './keywords';
 import { parseNumericParam } from './params';
 import KnowledgeBackgroundCard from './KnowledgeBackgroundCard';
 
@@ -45,6 +46,11 @@ export default function ProfileEditor() {
 
   const handleSave = async (event: React.FormEvent) => {
     event.preventDefault();
+    const keywordError = validateKeywords(keywords);
+    if (keywordError) {
+      setError(keywordError);
+      return;
+    }
     setSaving(true);
     setError(null);
     setSaved(false);
@@ -54,10 +60,7 @@ export default function ProfileEditor() {
         method: 'PATCH',
         body: JSON.stringify({
           name: name.trim(),
-          keywords: keywords
-            .split(',')
-            .map((keyword) => keyword.trim())
-            .filter(Boolean),
+          keywords: parseKeywords(keywords),
           location: geoId.trim() || null,
           additionalContext: additionalContext.trim() || null,
         }),
