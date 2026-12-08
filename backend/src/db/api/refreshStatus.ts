@@ -140,14 +140,14 @@ export async function claimNextRefresh(claimedBy: string): Promise<RefreshStatus
   return row ?? null;
 }
 
+/** A heartbeat's own query limit: well under the 60 s beat interval. */
+const HEARTBEAT_STATEMENT_TIMEOUT_MS = 30_000;
+
 /**
  * Records that `claimedBy` is still running the refresh. False when the row
  * is no longer an active claim of `claimedBy` (it finished, or recovery
  * failed it), in which case the runner should stop heartbeating.
  */
-/** A heartbeat's own query limit: well under the 60 s beat interval. */
-const HEARTBEAT_STATEMENT_TIMEOUT_MS = 30_000;
-
 export async function heartbeatRefresh(id: number, claimedBy: string): Promise<boolean> {
   // Bounded in the database, so a slow beat fails, and frees its connection,
   // instead of blocking every later beat (they run one at a time).
@@ -184,13 +184,7 @@ export async function getActiveRefreshForProfile(
     .select()
     .from(refreshStatus)
     .where(
-      and(
-        eq(refreshStatus.profileId, profileId),
-        or(
-          eq(refreshStatus.status, 'PENDING'),
-          eq(refreshStatus.status, 'IN_PROGRESS'),
-        ),
-      ),
+      and(eq(refreshStatus.profileId, profileId), isActive),
     )
     .orderBy(sql`${refreshStatus.id} desc`)
     .limit(1);

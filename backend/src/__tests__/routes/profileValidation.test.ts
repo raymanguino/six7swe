@@ -97,6 +97,38 @@ describe('profile geo id validation', () => {
     );
   });
 
+  it('rejects a keyword longer than 100 characters on create', async () => {
+    const response = await app.inject({
+      method: 'POST',
+      url: '/job-hunt/profiles',
+      payload: { name: 'default', keywords: ['x'.repeat(101)] },
+    });
+
+    expect(response.statusCode).toBe(400);
+    expect(createProfile).not.toHaveBeenCalled();
+  });
+
+  it('accepts a keyword of exactly 100 characters', async () => {
+    const response = await app.inject({
+      method: 'POST',
+      url: '/job-hunt/profiles',
+      payload: { name: 'default', keywords: ['x'.repeat(100)] },
+    });
+
+    expect(response.statusCode).toBe(201);
+  });
+
+  it('rejects a keyword longer than 100 characters on update', async () => {
+    const response = await app.inject({
+      method: 'PATCH',
+      url: '/job-hunt/profiles/1',
+      payload: { keywords: ['x'.repeat(101)] },
+    });
+
+    expect(response.statusCode).toBe(400);
+    expect(updateProfile).not.toHaveBeenCalled();
+  });
+
   it('rejects a city name on update', async () => {
     const response = await app.inject({
       method: 'PATCH',
