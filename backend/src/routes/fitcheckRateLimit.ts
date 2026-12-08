@@ -3,7 +3,7 @@ import { FastifyInstance, FastifyRequest, RouteHandlerMethod } from 'fastify';
 import { getFitcheckConfig } from '../config/fitcheck';
 import { PUBLIC_ROUTE } from './access';
 import { chatClientKey } from './chatRateLimit';
-import { isFitcheckRefundable, validateFitcheckBody } from './fitcheckValidation';
+import { isFitcheckRefundable, onFitcheckRefundable, validateFitcheckBody } from './fitcheckValidation';
 
 /**
  * Limits of the public `/fitcheck` endpoint (#298). Every request is a model
@@ -101,7 +101,24 @@ export async function registerFitcheckRoute(
   };
   const now = options.now ?? Date.now;
   const budget = new FitcheckDailyBudget(limits.clientDaily, limits.globalDaily, now);
-  const spent = new WeakMap<FastifyRequest, { client: string; day: string }>();
+  const spent = new WeakMap<
+    FastifyRequest,
+    { client: string; day: string; refunded: boolean; closed: boolean }
+  >();
+  /**
+   * Gives the unit back once, if the request is marked refundable. Called when the response
+   * ends (`onResponse`), when the connection closes (a client that aborts a stream may skip
+   * `onResponse`), and when the handler marks the request after the connection closed.
+   */
+  const settle = (req: FastifyRequest, closing = false): void => {
+    const unit = spent.get(req);
+    if (!unit) return;
+    if (closing) unit.closed = true;
+    if (!unit.refunded && isFitcheckRefundable(req)) {
+      unit.refunded = true;
+      budget.refund(unit.client, unit.day);
+    }
+  };
   await app.register(async (scope) => {
     await scope.register(fastifyRateLimit, {
       global: false,
@@ -133,15 +150,18 @@ export async function registerFitcheckRoute(
                 error: 'The fit check has reached its daily limit. Please try again tomorrow.',
               });
           }
-          spent.set(req, { client, day });
+          spent.set(req, { client, day, refunded: false, closed: false });
+          reply.raw.once('close', () => settle(req, true));
+          onFitcheckRefundable(req, () => {
+            if (spent.get(req)?.closed) settle(req);
+          });
         },
       },
       handler,
     );
     // Only a request the handler marked as failing before any model call gives its unit back.
     scope.addHook('onResponse', async (req) => {
-      const unit = spent.get(req);
-      if (unit && isFitcheckRefundable(req)) budget.refund(unit.client, unit.day);
+      settle(req);
     });
   });
 }

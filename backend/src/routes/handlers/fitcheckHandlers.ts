@@ -39,6 +39,14 @@ export async function fitcheckHandler(request: FastifyRequest, reply: FastifyRep
   stream.on('error', () => {
     // The client went away mid-request; nothing is left to write to.
   });
+  // Set when the client goes away before the response finished; the rest of the work is skipped.
+  let disconnected = false;
+  const onGone = (): void => {
+    if (!reply.raw.writableFinished) disconnected = true;
+  };
+  reply.raw.once('close', onGone);
+  stream.once('close', onGone);
+  const gone = (): boolean => disconnected || stream.destroyed;
   const emit = (event: FitcheckEvent): void => {
     if (!stream.destroyed && stream.writable) stream.write(`${JSON.stringify(event)}\n`);
   };
@@ -61,8 +69,10 @@ export async function fitcheckHandler(request: FastifyRequest, reply: FastifyRep
         return;
       }
 
+      if (gone()) return;
       emit({ type: 'stage', stage: 'assessing' });
       const output = await fitCheckWithContext(trimmed, background.context);
+      if (gone()) return;
       emit({
         type: 'result',
         result: {

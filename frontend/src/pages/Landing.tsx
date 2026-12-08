@@ -189,6 +189,13 @@ const FITCHECK_STAGE_LABELS: Record<string, string> = {
 /** Shown from the click until the first stage event arrives. */
 const FITCHECK_STARTING_LABEL = 'Starting';
 
+/** A result the page can render: a known verdict and a recommendation. */
+const isFitCheckResult = (value: unknown): value is FitCheckResult => {
+  if (typeof value !== 'object' || value === null) return false;
+  const { verdict, recommendation } = value as { verdict?: unknown; recommendation?: unknown };
+  return (verdict === 'strong' || verdict === 'weak') && typeof recommendation === 'string';
+};
+
 const FITCHECK_ERROR = 'Failed to analyze job fit. Please try again.';
 
 export default function Landing({ onSectionChange }: LandingProps) {
@@ -224,9 +231,17 @@ export default function Landing({ onSectionChange }: LandingProps) {
     }
   }, []);
 
+  const fitcheckAbort = useRef<AbortController | null>(null);
+
+  // Leaving the page cancels a fit check in flight, so nothing is set on an unmounted page.
+  useEffect(() => () => fitcheckAbort.current?.abort(), []);
+
   const handleFitcheckSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!fitcheckJobDescription.trim()) return;
+    fitcheckAbort.current?.abort();
+    const controller = new AbortController();
+    fitcheckAbort.current = controller;
     setFitcheckLoading(true);
     setFitcheckError(null);
     setFitcheckResult(null);
@@ -239,8 +254,10 @@ export default function Landing({ onSectionChange }: LandingProps) {
         {
           method: 'POST',
           body: JSON.stringify({ jobDescription: fitcheckJobDescription.trim() }),
+          signal: controller.signal,
         },
         (event) => {
+          if (controller.signal.aborted) return;
           if (typeof event !== 'object' || event === null) return;
           const { type } = event as { type?: unknown };
           if (type === 'stage') {
@@ -248,7 +265,9 @@ export default function Landing({ onSectionChange }: LandingProps) {
             if (typeof stage === 'string') setFitcheckStage(stage);
           } else if (type === 'result') {
             finished = true;
-            setFitcheckResult((event as { result: FitCheckResult }).result);
+            const { result } = event as { result?: unknown };
+            if (isFitCheckResult(result)) setFitcheckResult(result);
+            else setFitcheckError(FITCHECK_ERROR);
           } else if (type === 'error') {
             finished = true;
             const { error } = event as { error?: unknown };
@@ -256,12 +275,17 @@ export default function Landing({ onSectionChange }: LandingProps) {
           }
         },
       );
-      if (!finished) setFitcheckError(FITCHECK_ERROR);
+      if (!finished && !controller.signal.aborted) setFitcheckError(FITCHECK_ERROR);
     } catch (error) {
-      setFitcheckError(error instanceof ApiError && error.status === 429 ? error.message : FITCHECK_ERROR);
+      if (controller.signal.aborted) return;
+      setFitcheckError(
+        error instanceof ApiError && error.status === 429 ? error.message : FITCHECK_ERROR,
+      );
     } finally {
-      setFitcheckLoading(false);
-      setFitcheckStage(null);
+      if (!controller.signal.aborted) {
+        setFitcheckLoading(false);
+        setFitcheckStage(null);
+      }
     }
   };
 
