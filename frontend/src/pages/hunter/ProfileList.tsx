@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { apiRequest } from '../../utils/api';
 import type { SearchProfile } from './types';
+import { summarizeFiltersLine } from './filterSummary';
 
 /** Lists the signed-in user's search profiles and allows creating one. */
 export default function ProfileList() {
@@ -174,6 +175,9 @@ export default function ProfileList() {
                   <p className="text-sm text-gray-600 dark:text-gray-300">
                     {(profile.keywords ?? []).join(', ') || 'No keywords'}
                     {profile.location ? ` · geo ${profile.location}` : ''}
+                  </p>
+                  <p className="text-xs text-gray-500 dark:text-gray-400">
+                    {summarizeFiltersLine(profile)}
                   </p>
                 </div>
                 <div className="flex items-center gap-3">

@@ -200,7 +200,7 @@ export default [
   {
     // `vite.config.ts` lives outside `frontend/tsconfig.json` (which only
     // includes `src`), so it needs its own project for the type-aware rules.
-    files: ['frontend/vite.config.ts'],
+    files: ['frontend/vite.config.ts', 'frontend/vitest.config.ts'],
     languageOptions: {
       parser: tsparser,
       parserOptions: {
