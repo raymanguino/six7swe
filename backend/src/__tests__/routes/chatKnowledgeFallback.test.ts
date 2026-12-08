@@ -11,6 +11,14 @@ jest.mock('../../services/minimaxService', () => ({
   structuredCompletion: jest.fn(),
 }));
 
+const events = (body: string): Array<{ type: string }> =>
+  body
+    .split('\n')
+    .filter(Boolean)
+    .map((line) => JSON.parse(line) as { type: string });
+
+const last = <T>(items: T[]): T | undefined => items[items.length - 1];
+
 const mockedChatCompletion = jest.mocked(chatCompletion);
 const mockedStructuredCompletion = jest.mocked(structuredCompletion);
 
@@ -100,6 +108,7 @@ describe('chat and fitcheck with the knowledge service down', () => {
     });
 
     expect(res.statusCode).toBe(200);
+    expect(events(res.body).map((e) => e.type)).toEqual(['stage', 'stage', 'result']);
     const retrieveCall = fetchSpy.mock.calls.find(([input]) => String(input).endsWith('/retrieve'));
     expect(JSON.parse(String(retrieveCall?.[1]?.body))).toMatchObject({
       query: 'Senior TypeScript engineer',
@@ -109,14 +118,19 @@ describe('chat and fitcheck with the knowledge service down', () => {
     expect(userPrompt).toContain('Led the TypeScript platform team.');
   });
 
-  it('fitcheck answers 503 without calling the model', async () => {
+  it('fitcheck reports an unavailable error without calling the model', async () => {
     const res = await app.inject({
       method: 'POST',
       url: '/fitcheck',
       payload: { jobDescription: 'Senior TypeScript engineer' },
     });
 
-    expect(res.statusCode).toBe(503);
+    // The stream has started by then, so the outage is an error event.
+    expect(res.statusCode).toBe(200);
+    expect(last(events(res.body))).toEqual({
+      type: 'error',
+      error: 'The fit check is unavailable right now. Please try again later.',
+    });
     expect(fetchSpy).toHaveBeenCalled();
     expect(mockedStructuredCompletion).not.toHaveBeenCalled();
   });

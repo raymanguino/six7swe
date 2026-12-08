@@ -1,5 +1,6 @@
 import { useState, useEffect, useRef, useCallback } from 'react';
-import { ApiError, apiRequest, apiUrl } from '../utils/api';
+import { ApiError, apiRequest, apiRequestStream, apiUrl } from '../utils/api';
+import LoadingDots from '../components/LoadingDots';
 import { useResumeAvailable } from '../hooks/useResumeAvailable';
 import { INPUT_LIMITS } from '../constants';
 import { CONTACT } from '../content/contact';
@@ -179,6 +180,17 @@ type FitCheckResult = {
   recommendation: string;
 };
 
+/** The button label for each stage `POST /fitcheck` reports; the dots follow it. */
+const FITCHECK_STAGE_LABELS: Record<string, string> = {
+  extracting: 'Extracting requirements',
+  retrieving: 'Searching my background',
+  assessing: 'Assessing fit',
+};
+/** Shown from the click until the first stage event arrives. */
+const FITCHECK_STARTING_LABEL = 'Starting';
+
+const FITCHECK_ERROR = 'Failed to analyze job fit. Please try again.';
+
 export default function Landing({ onSectionChange }: LandingProps) {
   const [formData, setFormData] = useState({ name: '', email: '', message: '' });
   const [isSubmitting, setIsSubmitting] = useState(false);
@@ -190,6 +202,7 @@ export default function Landing({ onSectionChange }: LandingProps) {
   const [fitcheckLoading, setFitcheckLoading] = useState(false);
   const [fitcheckResult, setFitcheckResult] = useState<FitCheckResult | null>(null);
   const [fitcheckError, setFitcheckError] = useState<string | null>(null);
+  const [fitcheckStage, setFitcheckStage] = useState<string | null>(null);
 
   const sectionRefs = useRef<Record<SectionId, HTMLElement | null>>({
     home: null,
@@ -217,20 +230,38 @@ export default function Landing({ onSectionChange }: LandingProps) {
     setFitcheckLoading(true);
     setFitcheckError(null);
     setFitcheckResult(null);
+    setFitcheckStage(null);
+    // The stream ends with one `result` or `error` event; anything else is a failed request.
+    let finished = false;
     try {
-      const data = await apiRequest('/fitcheck', {
-        method: 'POST',
-        body: JSON.stringify({ jobDescription: fitcheckJobDescription.trim() }),
-      }) as FitCheckResult;
-      setFitcheckResult(data);
-    } catch (error) {
-      setFitcheckError(
-        error instanceof ApiError && error.status === 429
-          ? error.message
-          : 'Failed to analyze job fit. Please try again.',
+      await apiRequestStream(
+        '/fitcheck',
+        {
+          method: 'POST',
+          body: JSON.stringify({ jobDescription: fitcheckJobDescription.trim() }),
+        },
+        (event) => {
+          if (typeof event !== 'object' || event === null) return;
+          const { type } = event as { type?: unknown };
+          if (type === 'stage') {
+            const { stage } = event as { stage?: unknown };
+            if (typeof stage === 'string') setFitcheckStage(stage);
+          } else if (type === 'result') {
+            finished = true;
+            setFitcheckResult((event as { result: FitCheckResult }).result);
+          } else if (type === 'error') {
+            finished = true;
+            const { error } = event as { error?: unknown };
+            setFitcheckError(typeof error === 'string' && error ? error : FITCHECK_ERROR);
+          }
+        },
       );
+      if (!finished) setFitcheckError(FITCHECK_ERROR);
+    } catch (error) {
+      setFitcheckError(error instanceof ApiError && error.status === 429 ? error.message : FITCHECK_ERROR);
     } finally {
       setFitcheckLoading(false);
+      setFitcheckStage(null);
     }
   };
 
@@ -514,7 +545,14 @@ export default function Landing({ onSectionChange }: LandingProps) {
             disabled={fitcheckLoading || !fitcheckJobDescription.trim()}
             className="btn-primary disabled:opacity-50 disabled:cursor-not-allowed"
           >
-            {fitcheckLoading ? 'Analyzing...' : 'Check Fit'}
+            {fitcheckLoading ? (
+              <span className="inline-flex items-center gap-2" role="status">
+                {(fitcheckStage && FITCHECK_STAGE_LABELS[fitcheckStage]) ?? FITCHECK_STARTING_LABEL}
+                <LoadingDots dotClassName="w-1 h-1" />
+              </span>
+            ) : (
+              'Check Fit'
+            )}
           </button>
         </form>
 

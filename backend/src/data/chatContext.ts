@@ -9,6 +9,7 @@ import {
 import {
   createRoleRequirementsExtractor,
   FITCHECK_REQUIREMENTS_TIMEOUT_MS,
+  fitsRetrieveQuery,
   REQUIREMENTS_CACHE_ENTRIES,
   type RequirementsLogger,
   type RoleRequirementsExtractor,
@@ -193,6 +194,11 @@ export interface FitcheckContextOptions {
   /** Defaults to the process-wide extractor, which caches by posting. */
   requirements?: RoleRequirementsExtractor;
   log?: RequirementsLogger;
+  /**
+   * Called before each step starts: `extracting` only when the posting is too long for the
+   * retrieval query (so the requirements extraction may run), then `retrieving`.
+   */
+  onStage?: (stage: 'extracting' | 'retrieving') => void;
 }
 
 /**
@@ -216,9 +222,11 @@ export async function getFitcheckContext(
   options: FitcheckContextOptions,
 ): Promise<KnowledgeChatContext> {
   const extractor = options.requirements ?? defaultRequirements;
+  if (!fitsRetrieveQuery(options.jobDescription)) options.onStage?.('extracting');
   const extracted = await extractor.extract(options.jobDescription, {
     log: options.log,
   });
+  options.onStage?.('retrieving');
   return retrieveContext(toRetrieveQuery(extracted ?? options.jobDescription), {
     retriever: options.retriever,
     log: options.log,

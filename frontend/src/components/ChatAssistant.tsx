@@ -3,6 +3,7 @@ import { pickChatExamples } from '@six7swe/knowledge-types/chat-examples';
 import { apiRequest } from '../utils/api';
 import { getChatSessionId } from '../utils/chatSession';
 import { INPUT_LIMITS } from '../constants';
+import LoadingDots from './LoadingDots';
 
 interface Message {
   role: 'user' | 'assistant';
@@ -208,11 +209,7 @@ export default function ChatAssistant() {
             {isLoading && (
               <div className="flex justify-start">
                 <div className="bg-gray-100 dark:bg-gray-600 rounded-lg p-3">
-                  <div className="flex space-x-1">
-                    <div className="w-2 h-2 bg-gray-400 dark:bg-gray-400 rounded-full animate-bounce"></div>
-                    <div className="w-2 h-2 bg-gray-400 rounded-full animate-bounce" style={{ animationDelay: '0.1s' }}></div>
-                    <div className="w-2 h-2 bg-gray-400 rounded-full animate-bounce" style={{ animationDelay: '0.2s' }}></div>
-                  </div>
+                  <LoadingDots className="text-gray-400" />
                 </div>
               </div>
             )}
