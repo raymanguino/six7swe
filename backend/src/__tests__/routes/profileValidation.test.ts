@@ -92,9 +92,7 @@ describe('profile geo id validation', () => {
     });
 
     expect(response.statusCode).toBe(201);
-    expect(createProfile).toHaveBeenCalledWith(
-      expect.objectContaining({ location: null }),
-    );
+    expect(createProfile).toHaveBeenCalledWith(expect.objectContaining({ location: null }));
   });
 
   it('rejects a keyword longer than 100 characters on create', async () => {
@@ -105,7 +103,31 @@ describe('profile geo id validation', () => {
     });
 
     expect(response.statusCode).toBe(400);
+    expect(response.json().details.keywords).toBeDefined();
     expect(createProfile).not.toHaveBeenCalled();
+  });
+
+  it('rejects a whitespace-only keyword', async () => {
+    const response = await app.inject({
+      method: 'POST',
+      url: '/job-hunt/profiles',
+      payload: { name: 'default', keywords: [' '] },
+    });
+
+    expect(response.statusCode).toBe(400);
+    expect(response.json().details.keywords).toBeDefined();
+    expect(createProfile).not.toHaveBeenCalled();
+  });
+
+  it('trims a padded keyword', async () => {
+    const response = await app.inject({
+      method: 'POST',
+      url: '/job-hunt/profiles',
+      payload: { name: 'default', keywords: ['  a  '] },
+    });
+
+    expect(response.statusCode).toBe(201);
+    expect(createProfile).toHaveBeenCalledWith(expect.objectContaining({ keywords: ['a'] }));
   });
 
   it('accepts a keyword of exactly 100 characters', async () => {
@@ -126,7 +148,19 @@ describe('profile geo id validation', () => {
     });
 
     expect(response.statusCode).toBe(400);
+    expect(response.json().details.keywords).toBeDefined();
     expect(updateProfile).not.toHaveBeenCalled();
+  });
+
+  it('accepts a keyword of exactly 100 characters on update', async () => {
+    const response = await app.inject({
+      method: 'PATCH',
+      url: '/job-hunt/profiles/1',
+      payload: { keywords: ['x'.repeat(100)] },
+    });
+
+    expect(response.statusCode).toBe(200);
+    expect(updateProfile).toHaveBeenCalled();
   });
 
   it('rejects a city name on update', async () => {
@@ -148,9 +182,7 @@ describe('profile geo id validation', () => {
     });
 
     expect(response.statusCode).toBe(201);
-    expect(createProfile).toHaveBeenCalledWith(
-      expect.objectContaining({ location: '105149290' }),
-    );
+    expect(createProfile).toHaveBeenCalledWith(expect.objectContaining({ location: '105149290' }));
   });
 });
 

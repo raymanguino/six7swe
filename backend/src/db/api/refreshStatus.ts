@@ -13,11 +13,7 @@ export interface RefreshStatusService {
   getActiveRefreshForProfile(profileId: number): Promise<RefreshStatusType | null>;
   getLastCompletedSearch(profileId: number): Promise<CompletedSearch | null>;
   failStaleRefreshes(olderThan: Date, queuedBefore: Date): Promise<number>;
-  updateRefreshStatus(
-    id: number,
-    claimedBy: string,
-    options: RefreshStatusWrite
-  ): Promise<boolean>;
+  updateRefreshStatus(id: number, claimedBy: string, options: RefreshStatusWrite): Promise<boolean>;
   endSuccess(id: number, claimedBy: string, summary?: string): Promise<boolean>;
   endFailure(id: number, claimedBy: string, error?: string): Promise<boolean>;
 }
@@ -162,13 +158,8 @@ export async function heartbeatRefresh(id: number, claimedBy: string): Promise<b
   });
 }
 
-export async function getRefreshStatus(
-  id: number
-): Promise<RefreshStatusType | null> {
-  const [row] = await db
-    .select()
-    .from(refreshStatus)
-    .where(eq(refreshStatus.id, id));
+export async function getRefreshStatus(id: number): Promise<RefreshStatusType | null> {
+  const [row] = await db.select().from(refreshStatus).where(eq(refreshStatus.id, id));
   return row ?? null;
 }
 
@@ -178,15 +169,13 @@ export async function getRefreshStatus(
  * Used to reject a second concurrent refresh for the same profile.
  */
 export async function getActiveRefreshForProfile(
-  profileId: number
+  profileId: number,
 ): Promise<RefreshStatusType | null> {
   const [row] = await db
     .select()
     .from(refreshStatus)
-    .where(
-      and(eq(refreshStatus.profileId, profileId), isActive),
-    )
-    .orderBy(sql`${refreshStatus.id} desc`)
+    .where(and(eq(refreshStatus.profileId, profileId), isActive))
+    .orderBy(desc(refreshStatus.id))
     .limit(1);
   return row ?? null;
 }
@@ -229,7 +218,7 @@ export async function getLatestRefreshStartedAt(profileId: number): Promise<Date
     .select({ createdAt: refreshStatus.createdAt })
     .from(refreshStatus)
     .where(eq(refreshStatus.profileId, profileId))
-    .orderBy(sql`${refreshStatus.id} desc`)
+    .orderBy(desc(refreshStatus.id))
     .limit(1);
   return row?.createdAt ?? null;
 }
@@ -288,7 +277,7 @@ export async function failStaleRefreshes(olderThan: Date, queuedBefore: Date): P
 export async function updateRefreshStatus(
   id: number,
   claimedBy: string,
-  options: RefreshStatusWrite
+  options: RefreshStatusWrite,
 ): Promise<boolean> {
   const result = await db
     .update(refreshStatus)
