@@ -32,8 +32,11 @@ export default function RefreshPanel({
   const [loadError, setLoadError] = useState<string | null>(null);
   const timerRef = useRef<number | null>(null);
   const generationRef = useRef(0);
+  const [loadingLatest, setLoadingLatest] = useState(true);
   const onFinishedRef = useRef(onFinished);
-  onFinishedRef.current = onFinished;
+  useEffect(() => {
+    onFinishedRef.current = onFinished;
+  }, [onFinished]);
 
   /** Ends any watch in flight; returns a check for whether a new one is still current. */
   const cancel = useCallback(() => {
@@ -75,6 +78,7 @@ export default function RefreshPanel({
             // Stop watching, and drop the stale running card so the button works again.
             setError(err instanceof Error ? err.message : 'Failed to read refresh status');
             setStatus(null);
+            onFinishedRef.current();
             return;
           }
           schedule();
@@ -101,12 +105,16 @@ export default function RefreshPanel({
         .then((data) => {
           if (!live()) return;
           const latest = (data.refresh ?? null) as RefreshStatusRow | null;
+          setLoadError(null);
           setStatus(latest);
           if (latest !== null && isRunning(latest)) poll(latest.id);
         })
         .catch((err: unknown) => {
           if (!live()) return;
           setLoadError(err instanceof Error ? err.message : 'Failed to read the latest refresh');
+        })
+        .finally(() => {
+          setLoadingLatest(false);
         });
     },
     [profileId, poll],
@@ -164,7 +172,7 @@ export default function RefreshPanel({
         <button
           type="button"
           onClick={handleStart}
-          disabled={starting || running}
+          disabled={starting || running || loadingLatest}
           className="rounded-lg bg-primary-600 px-4 py-2 text-sm font-semibold text-white transition hover:bg-primary-700 disabled:cursor-not-allowed disabled:opacity-50"
         >
           {starting ? 'Starting...' : running ? 'Running...' : 'Start refresh'}

@@ -43,11 +43,12 @@ export function useSearchProfile(id: number | null): {
       })
       .catch((err: unknown) => {
         if (cancelled) return;
-        setResult({
+        // A failed reload keeps the profile already on screen and reports only the error.
+        setResult((prev) => ({
           id,
-          data: null,
+          data: prev?.id === id ? prev.data : null,
           error: err instanceof Error ? err.message : 'Failed to load profile',
-        });
+        }));
       });
     return () => {
       cancelled = true;

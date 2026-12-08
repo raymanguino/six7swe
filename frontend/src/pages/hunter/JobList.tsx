@@ -185,10 +185,19 @@ export default function JobList({
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
 
+  // The initial load and the reloads can overlap: only the latest request is applied.
+  const fetchSeqRef = useRef(0);
   const fetchMatches = useCallback(async () => {
-    const data = await apiRequest(`/job-hunt/profiles/${profileId}/jobs`);
-    setMatches((data.jobs ?? []) as MatchWithDetails[]);
-    setKnowledge((data.knowledge ?? null) as MatchKnowledgeState | null);
+    const seq = (fetchSeqRef.current += 1);
+    try {
+      const data = await apiRequest(`/job-hunt/profiles/${profileId}/jobs`);
+      if (seq !== fetchSeqRef.current) return;
+      setMatches((data.jobs ?? []) as MatchWithDetails[]);
+      setKnowledge((data.knowledge ?? null) as MatchKnowledgeState | null);
+      setError(null);
+    } catch (err) {
+      if (seq === fetchSeqRef.current) throw err;
+    }
   }, [profileId]);
 
   const load = useCallback(async () => {
@@ -244,9 +253,16 @@ export default function JobList({
 
   if (matches.length === 0) {
     return (
-      <p className="rounded-xl border border-dashed border-gray-300 p-8 text-center text-sm text-gray-500 dark:border-gray-600">
-        No scored jobs yet. Run a refresh to fetch and score postings.
-      </p>
+      <div className="space-y-3">
+        {(rescore.error ?? reloadError) && (
+          <p className="rounded-lg bg-red-50 p-3 text-sm text-red-700 dark:bg-red-900/40 dark:text-red-200">
+            {rescore.error ?? reloadError}
+          </p>
+        )}
+        <p className="rounded-xl border border-dashed border-gray-300 p-8 text-center text-sm text-gray-500 dark:border-gray-600">
+          No scored jobs yet. Run a refresh to fetch and score postings.
+        </p>
+      </div>
     );
   }
 
