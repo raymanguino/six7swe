@@ -13,8 +13,24 @@ describe('validateKeywords', () => {
     expect(validateKeywords(`a, ${'x'.repeat(MAX_KEYWORD_LENGTH)}`)).toBeNull();
   });
 
+  it('accepts exactly the maximum number of keywords', () => {
+    const max = Array.from({ length: MAX_KEYWORDS }, (_, i) => `k${i}`).join(',');
+    expect(validateKeywords(max)).toBeNull();
+  });
+
+  it('does not count empty entries', () => {
+    const padded = `${Array.from({ length: MAX_KEYWORDS }, (_, i) => `k${i}`).join(',')},,, `;
+    expect(validateKeywords(padded)).toBeNull();
+  });
+
+  it('measures the trimmed keyword length', () => {
+    expect(validateKeywords(`  ${'x'.repeat(MAX_KEYWORD_LENGTH)}  `)).toBeNull();
+  });
+
   it('rejects a keyword over the limit', () => {
-    expect(validateKeywords(`a, ${'x'.repeat(MAX_KEYWORD_LENGTH + 1)}`)).toMatch(/100 characters/);
+    expect(validateKeywords(`a, ${'x'.repeat(MAX_KEYWORD_LENGTH + 1)}`)).toMatch(
+      /100 characters or fewer/,
+    );
   });
 
   it('rejects too many keywords', () => {

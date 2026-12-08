@@ -18,6 +18,7 @@ export default function ProfileEditor() {
 
   const [name, setName] = useState('');
   const [keywords, setKeywords] = useState('');
+  const [keywordError, setKeywordError] = useState<string | null>(null);
   const [geoId, setGeoId] = useState('');
   const [additionalContext, setAdditionalContext] = useState('');
 
@@ -46,9 +47,10 @@ export default function ProfileEditor() {
 
   const handleSave = async (event: React.FormEvent) => {
     event.preventDefault();
-    const keywordError = validateKeywords(keywords);
-    if (keywordError) {
-      setError(keywordError);
+    setSaved(false);
+    const problem = validateKeywords(keywords);
+    setKeywordError(problem);
+    if (problem) {
       return;
     }
     setSaving(true);
@@ -135,9 +137,19 @@ export default function ProfileEditor() {
         <input
           id="edit-keywords"
           value={keywords}
-          onChange={(e) => setKeywords(e.target.value)}
+          onChange={(e) => {
+            setKeywords(e.target.value);
+            setKeywordError(null);
+          }}
+          aria-invalid={keywordError ? true : undefined}
+          aria-describedby={keywordError ? 'edit-keywords-error' : undefined}
           className="w-full rounded-lg border border-gray-300 px-3 py-2 text-sm dark:border-gray-600 dark:bg-gray-700 dark:text-white"
         />
+        {keywordError && (
+          <p id="edit-keywords-error" role="alert" className="mt-1 text-xs text-red-600">
+            {keywordError}
+          </p>
+        )}
       </div>
 
       <div>

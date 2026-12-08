@@ -17,7 +17,7 @@ export function validateKeywords(text: string): string | null {
   }
   const tooLong = keywords.find((keyword) => keyword.length > MAX_KEYWORD_LENGTH);
   if (tooLong !== undefined) {
-    return `Each keyword must be ${MAX_KEYWORD_LENGTH} characters or fewer ("${tooLong.slice(0, 20)}..." is ${tooLong.length}).`;
+    return `Each keyword must be ${MAX_KEYWORD_LENGTH} characters or fewer ("${Array.from(tooLong).slice(0, 20).join('')}..." is ${tooLong.length}).`;
   }
   return null;
 }

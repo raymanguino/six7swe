@@ -11,6 +11,7 @@ export default function ProfileList() {
   const [error, setError] = useState<string | null>(null);
   const [name, setName] = useState('');
   const [keywords, setKeywords] = useState('');
+  const [keywordError, setKeywordError] = useState<string | null>(null);
   const [geoId, setGeoId] = useState('');
   const [creating, setCreating] = useState(false);
 
@@ -33,9 +34,9 @@ export default function ProfileList() {
 
   const handleCreate = async (event: React.FormEvent) => {
     event.preventDefault();
-    const keywordError = validateKeywords(keywords);
-    if (keywordError) {
-      setError(keywordError);
+    const problem = validateKeywords(keywords);
+    setKeywordError(problem);
+    if (problem) {
       return;
     }
     setCreating(true);
@@ -119,10 +120,20 @@ export default function ProfileList() {
             <input
               id="profile-keywords"
               value={keywords}
-              onChange={(e) => setKeywords(e.target.value)}
+              onChange={(e) => {
+                setKeywords(e.target.value);
+                setKeywordError(null);
+              }}
+              aria-invalid={keywordError ? true : undefined}
+              aria-describedby={keywordError ? 'profile-keywords-error' : undefined}
               placeholder="Go, Kubernetes"
               className="w-full rounded-lg border border-gray-300 px-3 py-2 text-sm dark:border-gray-600 dark:bg-gray-700 dark:text-white"
             />
+            {keywordError && (
+              <p id="profile-keywords-error" role="alert" className="mt-1 text-xs text-red-600">
+                {keywordError}
+              </p>
+            )}
           </div>
 
           <div>
