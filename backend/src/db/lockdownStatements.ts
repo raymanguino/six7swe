@@ -88,6 +88,10 @@ export function buildLockdownStatements({ tables, sequences, functions }: Public
 
   // Supabase grants EXECUTE on new functions to the browser roles through a
   // schema-level default; the global revoke below does not reach it.
+  // Covers only functions created by OWNER_ROLE (postgres): default privileges
+  // are per grantor, and Supabase also sets defaults for supabase_admin, which
+  // postgres cannot alter. Functions owned by other roles show up in
+  // skippedFunctions and need a manual check.
   statements.push(
     `ALTER DEFAULT PRIVILEGES FOR ROLE ${OWNER_ROLE} IN SCHEMA public REVOKE EXECUTE ON FUNCTIONS FROM ${BROWSER_ROLES};`,
   );
