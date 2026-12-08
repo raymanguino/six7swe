@@ -226,16 +226,54 @@ export async function getRefreshStatus(
     }
 
     // The claim columns (which process runs it) stay internal.
-    const { id, status, step, description, createdAt, updatedAt } = refreshStatus;
-    return reply
-      .code(200)
-      .send({ refreshStatus: { id, profileId, status, step, description, createdAt, updatedAt } });
+    const { id, kind, status, step, description, createdAt, updatedAt } = refreshStatus;
+    return reply.code(200).send({
+      refreshStatus: { id, profileId, kind, status, step, description, createdAt, updatedAt },
+    });
   } catch (error) {
     if (error instanceof ProfileNotFoundError) {
       return reply.code(404).send({ error: 'Refresh status not found' });
     }
     request.log.error({ err: error }, 'Error fetching refresh status');
     return reply.code(500).send({ error: 'Failed to fetch refresh status.' });
+  }
+}
+
+/**
+ * Returns the profile's most recent run, active or finished, so a page can show
+ * where it stands without knowing a refresh id. `{ refresh: null }` when the
+ * profile never ran. `kind` says whether the row is a refresh or a rescore.
+ */
+export async function getLatestRefresh(
+  request: FastifyRequest,
+  reply: FastifyReply,
+): Promise<unknown> {
+  try {
+    const params = request.params as { profileId?: unknown };
+    const profileId = parseRouteId(params.profileId);
+    if (profileId === null) {
+      return reply.code(400).send({ error: 'Invalid profile ID' });
+    }
+
+    await assertOwnsProfile(request, profileId);
+
+    const row: RefreshStatus | null =
+      await request.server.refreshStatusService.getLatestRefreshForProfile(profileId);
+    if (!row) {
+      return reply.code(200).send({ refresh: null });
+    }
+
+    // The claim columns (which process runs it) stay internal.
+    const { id, kind, status, step, description, createdAt, updatedAt } = row;
+    return reply
+      .code(200)
+      .send({ refresh: { id, profileId, kind, status, step, description, createdAt, updatedAt } });
+  } catch (error) {
+    if (error instanceof ProfileNotFoundError) {
+      return reply.code(404).send({ error: 'Profile not found' });
+    }
+    request.log.error({ err: error }, 'Error fetching the latest refresh');
+    return reply.code(500).send({ error: 'Failed to fetch the latest refresh.' });
   }
 }
 
