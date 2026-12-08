@@ -53,12 +53,13 @@ export default function ProfileEditForm({
     event.preventDefault();
     if (!canSubmit) return;
     setNotice(null);
-    const problem = validateKeywords(values.keywords);
+    setError(null);
+    // Only keywords that will be sent are checked, so a legacy over-limit list does not block other edits.
+    const problem =
+      changes === null || changes.keywords !== undefined ? validateKeywords(values.keywords) : null;
     setKeywordError(problem);
     if (problem) return;
     setSubmitting(true);
-    setError(null);
-    setNotice(null);
 
     try {
       if (saved && changes) {

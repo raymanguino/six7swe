@@ -105,7 +105,11 @@ export default function ProfileFormFields({
             className={INPUT}
           />
           {keywordError && (
-            <p id="profile-keywords-error" role="alert" className="mt-1 text-xs text-red-600">
+            <p
+              id="profile-keywords-error"
+              role="alert"
+              className="mt-1 text-xs text-red-600 dark:text-red-300"
+            >
               {keywordError}
             </p>
           )}
