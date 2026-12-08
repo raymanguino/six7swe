@@ -49,6 +49,7 @@ function claimedRow(claimedBy = 'worker-1'): RefreshStatus {
     claimedAt: new Date(),
     heartbeatAt: new Date(),
     searchWindowSeconds: null,
+    kind: 'REFRESH',
   };
 }
 

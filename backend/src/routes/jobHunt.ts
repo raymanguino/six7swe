@@ -67,6 +67,12 @@ export async function registerJobHuntRoutes(app: FastifyInstance): Promise<void>
     PRIVATE_ROUTE,
     profileJobHandlers.runRescoreForProfile,
   );
+  // Registered before `:refreshId` so `latest` is never read as an id.
+  app.get<{ Params: ProfileParams }>(
+    '/job-hunt/profiles/:profileId/jobs/refresh/latest',
+    PRIVATE_ROUTE,
+    profileJobHandlers.getLatestRefresh,
+  );
   app.get<{ Params: RefreshParams }>(
     '/job-hunt/profiles/:profileId/jobs/refresh/:refreshId',
     PRIVATE_ROUTE,

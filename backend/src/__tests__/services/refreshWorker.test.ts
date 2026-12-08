@@ -24,6 +24,7 @@ function row(id: number): RefreshStatus {
     claimedAt: new Date(),
     heartbeatAt: new Date(),
     searchWindowSeconds: null,
+    kind: 'REFRESH',
   };
 }
 

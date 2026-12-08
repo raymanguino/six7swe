@@ -18,6 +18,7 @@ describeWithDatabase('the lockdown against a real database', () => {
     create function public.add_one(i bigint) returns bigint language sql as 'select i + 1';
     create function public.whoami() returns text language sql security definer
       as 'select current_user::text';
+    alter default privileges in schema public grant execute on functions to anon, authenticated;
     alter default privileges in schema public grant select on tables to "${bystander.role}";`,
     [bystander],
     [roleA, roleB, bystander],
@@ -62,6 +63,22 @@ describeWithDatabase('the lockdown against a real database', () => {
     expect(count).toBe(3);
     expect(open).toEqual([]);
   });
+
+  it('keeps a function created after the lockdown closed to anon and authenticated', async () => {
+    await applyLockdown(db.owner, roleA);
+    await db.owner.unsafe(
+      `create function public.late_fn() returns integer language sql as 'select 1'`,
+    );
+    try {
+      const [state] = await db.owner<{ anon: boolean; authenticated: boolean }[]>`
+        select has_function_privilege('anon', 'public.late_fn()', 'EXECUTE') as anon,
+          has_function_privilege('authenticated', 'public.late_fn()', 'EXECUTE') as authenticated
+      `;
+      expect(state).toEqual({ anon: false, authenticated: false });
+    } finally {
+      await db.owner.unsafe('drop function public.late_fn()');
+    }
+  }, 30_000);
 
   it('keeps the lockdown when the role check fails', async () => {
     await db.owner.unsafe(`
@@ -124,5 +141,26 @@ describeWithDatabase('the lockdown against a real database', () => {
     await asRole(roleB, async (sql) => {
       await expect(sql`insert into public.items (name) values ('new')`).resolves.toBeDefined();
     });
+  }, 30_000);
+
+  // Supabase's default privileges grant the browser roles every new table and
+  // sequence in `public`; the lockdown revokes them so later ones stay closed.
+  it('keeps tables created after the lockdown closed to the browser roles', async () => {
+    await applyLockdown(db.owner, roleB);
+    await db.owner.unsafe('create table public.later (id serial primary key)');
+    try {
+      const rows = await db.owner<{ role: string; table: boolean; sequence: boolean }[]>`
+        select r.role,
+          has_table_privilege(r.role, 'public.later', 'SELECT') as table,
+          has_sequence_privilege(r.role, 'public.later_id_seq', 'USAGE') as sequence
+        from unnest(array['anon', 'authenticated']) as r(role) order by 1
+      `;
+      expect(rows).toEqual([
+        { role: 'anon', table: false, sequence: false },
+        { role: 'authenticated', table: false, sequence: false },
+      ]);
+    } finally {
+      await db.owner.unsafe('drop table public.later');
+    }
   }, 30_000);
 });

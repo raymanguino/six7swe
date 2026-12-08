@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { MAX_KEYWORD_LENGTH, MAX_KEYWORDS, parseKeywords, validateKeywords } from './keywords';
+import { MAX_KEYWORD_LENGTH, MAX_KEYWORDS, parseKeywords, validateKeywords } from '../keywords';
 
 describe('parseKeywords', () => {
   it('splits on commas, trims and drops empties', () => {

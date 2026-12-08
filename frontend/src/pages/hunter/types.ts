@@ -4,15 +4,46 @@ export type MatchBand = 'LOW' | 'MEDIUM' | 'HIGH' | 'TOP';
 
 export type RefreshStatus = 'PENDING' | 'IN_PROGRESS' | 'COMPLETED' | 'FAILED';
 
+export type RefreshKind = 'REFRESH' | 'RESCORE';
+
 export type RefreshStep = 'PENDING' | 'FETCHING_JOBS' | 'FILTERING_JOBS';
 
-export interface SearchProfile {
+/** How far back a profile's search reaches; mirrors the backend's `DatePosted`. */
+export type DatePosted = '24h' | 'week' | 'month' | 'since_last';
+/** LinkedIn `f_E`: 1 internship, 2 entry, 3 associate, 4 mid-senior, 5 director, 6 executive. */
+export type ExperienceLevel = '1' | '2' | '3' | '4' | '5' | '6';
+/** LinkedIn `f_JT`. */
+export type JobType = 'F' | 'P' | 'C' | 'T' | 'I' | 'V';
+/** LinkedIn `f_WT`: 1 on-site, 2 remote, 3 hybrid. */
+export type WorkplaceType = '1' | '2' | '3';
+
+/** The search filters a profile stores. */
+export interface ProfileSearchFilters {
+  datePosted: DatePosted;
+  experienceLevels: ExperienceLevel[];
+  jobTypes: JobType[];
+  workplaceTypes: WorkplaceType[];
+  verifiedOnly: boolean;
+}
+
+export interface SearchProfile extends ProfileSearchFilters {
   id: number;
   userId: number;
   name: string;
   keywords: string[];
   location: string | null;
   additionalContext: string | null;
+}
+
+/**
+ * `GET /job-hunt/profiles/:id`: the window the next search uses. Null when the
+ * backend could not work it out; `lastSearch` is set only for "since last
+ * search" with a completed earlier run.
+ */
+export interface SearchWindow {
+  datePosted: DatePosted;
+  seconds: number;
+  lastSearch: { startedAt: string; windowSeconds: number } | null;
 }
 
 export interface ProfileJob {
@@ -81,6 +112,7 @@ export interface Job {
 export interface RefreshStatusRow {
   id: number;
   profileId: number;
+  kind: RefreshKind;
   status: RefreshStatus;
   step: RefreshStep;
   description: string | null;

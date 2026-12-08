@@ -1,5 +1,5 @@
 import { lazy, Suspense, useState } from 'react';
-import { Routes, Route, Navigate, Outlet } from 'react-router-dom';
+import { Routes, Route, Navigate, Outlet, useParams } from 'react-router-dom';
 import { useTheme } from './contexts/ThemeContext';
 import Header from './components/Header';
 import ChatAssistant from './components/ChatAssistant';
@@ -18,7 +18,6 @@ const HunterShell = lazy(() =>
 const Login = lazy(() => import('./pages/hunter/Login'));
 const ProfileList = lazy(() => import('./pages/hunter/ProfileList'));
 const ProfileDetail = lazy(() => import('./pages/hunter/ProfileDetail'));
-const ProfileEditor = lazy(() => import('./pages/hunter/ProfileEditor'));
 const KnowledgePage = lazy(() => import('./pages/hunter/knowledge/KnowledgePage'));
 
 /** Header, content and chat assistant shared by every public-site page. */
@@ -53,7 +52,8 @@ function App() {
               <Route index element={<Navigate to="/hunter/profiles" replace />} />
               <Route path="profiles" element={<ProfileList />} />
               <Route path="profiles/:profileId" element={<ProfileDetail />} />
-              <Route path="profiles/:profileId/edit" element={<ProfileEditor />} />
+              {/* The old editor page: profiles are now edited on the profiles page. */}
+              <Route path="profiles/:profileId/edit" element={<ProfileEditRedirect />} />
               {/* Owner only: the page redirects anyone else, and the API answers 403. */}
               <Route path="knowledge" element={<KnowledgePage />} />
             </Route>
@@ -71,6 +71,13 @@ function App() {
       </div>
     </div>
   );
+}
+
+/** `/hunter/profiles/:profileId/edit` → `/hunter/profiles?edit=:profileId`. */
+function ProfileEditRedirect() {
+  const { profileId = '' } = useParams<{ profileId: string }>();
+  const search = new URLSearchParams({ edit: profileId }).toString();
+  return <Navigate to={`/hunter/profiles?${search}`} replace />;
 }
 
 /** Suspense boundary for the lazy HunterApp chunk itself. */

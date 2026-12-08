@@ -137,9 +137,9 @@ user, so a caller cannot reach another user's profile by guessing an id.
 | `/` | Portfolio landing page, rendered from static content in `frontend/src/content/` (highlights, projects, skills, job matcher, fit check, contact) |
 | `/work`, `/contacts` | Redirects into anchors on `/` |
 | `/hunter/login` | Sign in |
-| `/hunter/profiles` | Search profile list and creation |
+| `/hunter/profiles` | Search profile list, with one form that creates a profile or, under `?edit=<id>`, edits one (search filters included) |
 | `/hunter/profiles/:id` | Refresh controls and scored matches |
-| `/hunter/profiles/:id/edit` | Profile editor |
+| `/hunter/profiles/:id/edit` | Redirects to `/hunter/profiles?edit=:id` |
 | `/hunter/knowledge` | Knowledge base (owner only): upload, risk review, documents, text preview, "ask as a visitor" playground, eval set |
 
 **API communication**

@@ -1,16 +1,25 @@
 import { eq, and, desc, lt, isNull, isNotNull, or, sql } from 'drizzle-orm';
 import { db } from '../index';
-import { refreshStatus, type RefreshStatus as RefreshStatusType } from '../schema/jobHunt';
+import {
+  refreshStatus,
+  type RefreshKind,
+  type RefreshStatus as RefreshStatusType,
+} from '../schema/jobHunt';
 import { isUniqueViolation } from '../uniqueViolation';
 import { ActiveRefreshExistsError } from '../../domain/jobHunt';
 
 export interface RefreshStatusService {
-  newProfileRefreshStatus(profileId: number, claimedBy: string): Promise<RefreshStatusType>;
+  newProfileRefreshStatus(
+    profileId: number,
+    claimedBy: string,
+    kind?: RefreshKind,
+  ): Promise<RefreshStatusType>;
   enqueueRefresh(profileId: number): Promise<RefreshStatusType>;
   claimNextRefresh(claimedBy: string): Promise<RefreshStatusType | null>;
   heartbeatRefresh(id: number, claimedBy: string): Promise<boolean>;
   getRefreshStatus(id: number): Promise<RefreshStatusType | null>;
   getActiveRefreshForProfile(profileId: number): Promise<RefreshStatusType | null>;
+  getLatestRefreshForProfile(profileId: number): Promise<RefreshStatusType | null>;
   getLastCompletedSearch(profileId: number): Promise<CompletedSearch | null>;
   failStaleRefreshes(olderThan: Date, queuedBefore: Date): Promise<number>;
   updateRefreshStatus(id: number, claimedBy: string, options: RefreshStatusWrite): Promise<boolean>;
@@ -52,6 +61,7 @@ async function insertActiveRefresh(
   profileId: number,
   claim: Pick<RefreshStatusType, 'claimedBy' | 'claimedAt' | 'heartbeatAt'>,
   description = '',
+  kind: RefreshKind = 'REFRESH',
 ): Promise<RefreshStatusType> {
   // Every refresh_status time is written from here, never by the database's
   // now(), so they all compare in UTC whatever the session time zone.
@@ -66,6 +76,7 @@ async function insertActiveRefresh(
         status: 'PENDING',
         step: 'PENDING',
         description,
+        kind,
         ...claim,
       })
       .returning();
@@ -90,9 +101,10 @@ async function insertActiveRefresh(
 export async function newProfileRefreshStatus(
   profileId: number,
   claimedBy: string,
+  kind: RefreshKind = 'REFRESH',
 ): Promise<RefreshStatusType> {
   const now = new Date();
-  return insertActiveRefresh(profileId, { claimedBy, claimedAt: now, heartbeatAt: now });
+  return insertActiveRefresh(profileId, { claimedBy, claimedAt: now, heartbeatAt: now }, '', kind);
 }
 
 /**
@@ -175,6 +187,22 @@ export async function getActiveRefreshForProfile(
     .select()
     .from(refreshStatus)
     .where(and(eq(refreshStatus.profileId, profileId), isActive))
+    .orderBy(desc(refreshStatus.id))
+    .limit(1);
+  return row ?? null;
+}
+
+/**
+ * The profile's most recent run (a refresh or a rescore, of any outcome); null
+ * when it never had one. Newest first by id, like the other per-profile reads.
+ */
+export async function getLatestRefreshForProfile(
+  profileId: number,
+): Promise<RefreshStatusType | null> {
+  const [row] = await db
+    .select()
+    .from(refreshStatus)
+    .where(eq(refreshStatus.profileId, profileId))
     .orderBy(desc(refreshStatus.id))
     .limit(1);
   return row ?? null;

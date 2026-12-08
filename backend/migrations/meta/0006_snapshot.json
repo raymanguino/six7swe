@@ -1,5 +1,5 @@
 {
-  "id": "19e9ce76-a1fa-41c1-a7a6-368e87febeb4",
+  "id": "068b2663-b993-4625-93f0-88e61869ea62",
   "prevId": "2a8287dd-bb25-4f4e-b9a2-67d2524f14f3",
   "version": "7",
   "dialect": "postgresql",
@@ -476,6 +476,14 @@
           "type": "integer",
           "primaryKey": false,
           "notNull": false
+        },
+        "kind": {
+          "name": "kind",
+          "type": "refresh_kind",
+          "typeSchema": "public",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "'REFRESH'"
         }
       },
       "indexes": {
@@ -491,27 +499,6 @@
           ],
           "isUnique": true,
           "where": "\"refresh_status\".\"status\" in ('PENDING', 'IN_PROGRESS')",
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        },
-        "refresh_status_profile_id_idx": {
-          "name": "refresh_status_profile_id_idx",
-          "columns": [
-            {
-              "expression": "profile_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            },
-            {
-              "expression": "id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": false,
           "concurrently": false,
           "method": "btree",
           "with": {}
@@ -651,6 +638,14 @@
         "week",
         "month",
         "since_last"
+      ]
+    },
+    "public.refresh_kind": {
+      "name": "refresh_kind",
+      "schema": "public",
+      "values": [
+        "REFRESH",
+        "RESCORE"
       ]
     },
     "public.refresh_update_status": {
