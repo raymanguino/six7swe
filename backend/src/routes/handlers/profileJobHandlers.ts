@@ -240,6 +240,44 @@ export async function getRefreshStatus(
 }
 
 /**
+ * Returns the profile's most recent run, active or finished, so a page can show
+ * where it stands without knowing a refresh id. `{ refresh: null }` when the
+ * profile never ran. `kind` says whether the row is a refresh or a rescore.
+ */
+export async function getLatestRefresh(
+  request: FastifyRequest,
+  reply: FastifyReply,
+): Promise<unknown> {
+  try {
+    const params = request.params as { profileId?: unknown };
+    const profileId = parseRouteId(params.profileId);
+    if (profileId === null) {
+      return reply.code(400).send({ error: 'Invalid profile ID' });
+    }
+
+    await assertOwnsProfile(request, profileId);
+
+    const row: RefreshStatus | null =
+      await request.server.refreshStatusService.getLatestRefreshForProfile(profileId);
+    if (!row) {
+      return reply.code(200).send({ refresh: null });
+    }
+
+    // The claim columns (which process runs it) stay internal.
+    const { id, kind, status, step, description, createdAt, updatedAt } = row;
+    return reply
+      .code(200)
+      .send({ refresh: { id, profileId, kind, status, step, description, createdAt, updatedAt } });
+  } catch (error) {
+    if (error instanceof ProfileNotFoundError) {
+      return reply.code(404).send({ error: 'Refresh status not found' });
+    }
+    request.log.error({ err: error }, 'Error fetching the latest refresh');
+    return reply.code(500).send({ error: 'Failed to fetch the latest refresh.' });
+  }
+}
+
+/**
  * The scored matches for a profile. For the knowledge owner's profiles each
  * match carries its staleness and the documents cited as evidence; for every
  * other profile no knowledge detail is sent at all.

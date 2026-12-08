@@ -340,7 +340,7 @@ function buildJobRefresh(options: JobRefreshServiceOptions) {
    */
   async function claimRefresh(profileId: number): Promise<number> {
     const refresh = await recordActiveRefresh(refreshStatusService, profileId, () =>
-      refreshStatusService.newProfileRefreshStatus(profileId, claimant),
+      refreshStatusService.newProfileRefreshStatus(profileId, claimant, 'RESCORE'),
     );
     return refresh.id;
   }

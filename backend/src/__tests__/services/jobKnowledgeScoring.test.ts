@@ -68,6 +68,7 @@ const CLAIMED: RefreshStatus = {
   claimedAt: new Date(),
   heartbeatAt: new Date(),
   searchWindowSeconds: null,
+  kind: 'REFRESH',
 };
 
 function chunk(documentId: string, filename: string, content: string): RetrievedChunkDto {

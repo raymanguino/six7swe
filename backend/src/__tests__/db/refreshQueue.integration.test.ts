@@ -325,4 +325,34 @@ describeWithDatabase('the refresh queue against a real database', () => {
     await run(profileId, null, 3600, 0);
     expect(await api.getLastCompletedSearch(profileId)).toEqual(newer);
   }, 30_000);
+
+  it('reads the latest run per profile, newest first, with its kind', async () => {
+    const profileId = await newProfile();
+    const otherProfileId = await newProfile();
+    expect(await api.getLatestRefreshForProfile(profileId)).toBeNull();
+
+    const refresh = await api.enqueueRefresh(profileId);
+    expect(await api.getLatestRefreshForProfile(profileId)).toMatchObject({
+      id: refresh.id,
+      kind: 'REFRESH',
+      status: 'PENDING',
+    });
+    await finish(refresh.id);
+
+    const rescore = await api.newProfileRefreshStatus(profileId, 'api-1', 'RESCORE');
+    const other = await api.enqueueRefresh(otherProfileId);
+    expect(await api.getLatestRefreshForProfile(profileId)).toMatchObject({
+      id: rescore.id,
+      kind: 'RESCORE',
+    });
+    expect((await api.getLatestRefreshForProfile(otherProfileId))?.id).toBe(other.id);
+
+    await finish(rescore.id);
+    await finish(other.id);
+    await db.owner`update refresh_status set status = 'FAILED' where id = ${rescore.id}`;
+    expect(await api.getLatestRefreshForProfile(profileId)).toMatchObject({
+      id: rescore.id,
+      status: 'FAILED',
+    });
+  }, 30_000);
 });

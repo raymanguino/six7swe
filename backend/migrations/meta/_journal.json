@@ -43,6 +43,13 @@
       "when": 1796674005469,
       "tag": "0005_profile_search_filters",
       "breakpoints": true
+    },
+    {
+      "idx": 6,
+      "version": "7",
+      "when": 1796758027811,
+      "tag": "0006_refresh_kind",
+      "breakpoints": true
     }
   ]
 }

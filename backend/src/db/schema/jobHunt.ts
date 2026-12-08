@@ -45,6 +45,9 @@ export const refreshUpdateStatusEnum = pgEnum('refresh_update_status', [
   'FAILED',
 ]);
 
+/** What a `refresh_status` row records: a LinkedIn refresh, or a rescore of stored matches. */
+export const refreshKindEnum = pgEnum('refresh_kind', ['REFRESH', 'RESCORE']);
+
 export const refreshUpdateStatusStepEnum = pgEnum('refresh_update_status_step', [
   'PENDING',
   'FETCHING_JOBS',
@@ -168,6 +171,10 @@ export const refreshStatus = pgTable('refresh_status', {
   // "since last search" reaches back to the start of its latest COMPLETED row
   // that has one.
   searchWindowSeconds: integer('search_window_seconds'),
+  // Whether the row is a refresh or a rescore (#331). `search_window_seconds`
+  // cannot tell them apart: it is also null on a refresh that is still queued
+  // or failed before its search.
+  kind: refreshKindEnum('kind').notNull().default('REFRESH'),
 }, (table) => ({
   // At most one refresh may be active for a profile at a time.
   //
@@ -243,6 +250,7 @@ export type ProfileJob = typeof profileJobs.$inferSelect;
 export type InsertProfileJob = typeof profileJobs.$inferInsert;
 
 export type JobSource = (typeof jobSourceEnum.enumValues)[number];
+export type RefreshKind = (typeof refreshKindEnum.enumValues)[number];
 export type RefreshUpdateStatus = (typeof refreshUpdateStatusEnum.enumValues)[number];
 export type RefreshUpdateStatusStep = (typeof refreshUpdateStatusStepEnum.enumValues)[number];
 export type MatchBand = (typeof matchBandEnum.enumValues)[number];
