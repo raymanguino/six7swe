@@ -19,8 +19,11 @@ export function useSearchProfile(id: number | null): {
   data: LoadedProfile | null;
   loading: boolean;
   error: string | null;
+  /** Fetches the profile again in place, keeping the current data on screen meanwhile. */
+  reload: () => void;
 } {
   const [result, setResult] = useState<Result | null>(null);
+  const [reloadCount, setReloadCount] = useState(0);
 
   useEffect(() => {
     if (id === null) return;
@@ -49,12 +52,13 @@ export function useSearchProfile(id: number | null): {
     return () => {
       cancelled = true;
     };
-  }, [id]);
+  }, [id, reloadCount]);
 
   const current = result !== null && result.id === id ? result : null;
   return {
     data: current?.data ?? null,
     loading: id !== null && current === null,
     error: current?.error ?? null,
+    reload: () => setReloadCount((n) => n + 1),
   };
 }
