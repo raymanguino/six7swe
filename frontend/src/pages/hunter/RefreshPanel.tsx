@@ -151,6 +151,7 @@ export default function RefreshPanel({
       if (!live()) return;
       setError(err instanceof Error ? err.message : 'Failed to start refresh');
       // A run queued from elsewhere may be why the start failed: adopt it.
+      setLoadingLatest(true);
       readLatest(live);
     } finally {
       setStarting(false);
