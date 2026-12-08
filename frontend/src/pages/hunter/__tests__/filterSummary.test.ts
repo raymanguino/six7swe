@@ -69,7 +69,7 @@ describe('summarizeFilters', () => {
   it('shows the since-last-search window after a prior run', () => {
     const lastRun: SearchWindow = {
       datePosted: 'since_last',
-      seconds: 3 * 86400,
+      seconds: 3 * 86400 + 3600, // the backend adds an hour of overlap
       lastSearch: { startedAt: '2026-12-04T10:00:00.000Z', windowSeconds: 86400 },
     };
     expect(sinceLastChips(lastRun)).toEqual([
@@ -115,14 +115,14 @@ describe('summarizeFiltersLine', () => {
 });
 
 describe('formatWindow', () => {
-  it('rounds up so the label never understates the window', () => {
+  it('rounds days to the nearest so a one-hour overlap does not tip a day', () => {
     expect(formatWindow(0)).toBe('1 hour');
     expect(formatWindow(100)).toBe('1 hour');
     expect(formatWindow(5 * 3600)).toBe('5 hours');
     expect(formatWindow(86399)).toBe('24 hours');
     expect(formatWindow(86400)).toBe('1 day');
     expect(formatWindow(129600)).toBe('2 days');
-    expect(formatWindow(3 * 86400 + 3600)).toBe('4 days');
+    expect(formatWindow(3 * 86400 + 3600)).toBe('3 days');
     expect(formatWindow(2592000)).toBe('30 days');
   });
 });

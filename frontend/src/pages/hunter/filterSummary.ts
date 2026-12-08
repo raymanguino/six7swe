@@ -67,7 +67,7 @@ function labelsFor<T extends string>(
 /** A window length for people: whole days, or hours under a day. */
 export function formatWindow(seconds: number): string {
   if (seconds >= DAY_SECONDS) {
-    const days = Math.ceil(seconds / DAY_SECONDS);
+    const days = Math.round(seconds / DAY_SECONDS);
     return `${days} ${days === 1 ? 'day' : 'days'}`;
   }
   const hours = Math.max(1, Math.ceil(seconds / HOUR_SECONDS));
