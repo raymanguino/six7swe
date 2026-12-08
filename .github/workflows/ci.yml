@@ -141,6 +141,9 @@ jobs:
       - name: Test the knowledge service
         run: pnpm --filter @six7swe/knowledge test
 
+      - name: Test the frontend
+        run: pnpm --filter @six7swe/frontend test
+
       - name: Build
         run: pnpm build
 
