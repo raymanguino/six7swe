@@ -86,6 +86,12 @@ export function buildLockdownStatements({ tables, sequences, functions }: Public
   // A table created after this runs must not inherit the grants back.
   statements.push(...defaultPrivileges((kind) => `REVOKE ALL ON ${kind} FROM ${BROWSER_ROLES}`));
 
+  // Supabase grants EXECUTE on new functions to the browser roles through a
+  // schema-level default; the global revoke below does not reach it.
+  statements.push(
+    `ALTER DEFAULT PRIVILEGES FOR ROLE ${OWNER_ROLE} IN SCHEMA public REVOKE EXECUTE ON FUNCTIONS FROM ${BROWSER_ROLES};`,
+  );
+
   // The *global* form: it is the global default that supplies the built-in
   // EXECUTE to PUBLIC for a new function, so a schema-scoped revoke leaves it.
   statements.push(
