@@ -172,7 +172,14 @@ function StaleBanner({
 }
 
 /** Shows the scored matches for a profile. */
-export default function JobList({ profileId }: { profileId: number }) {
+export default function JobList({
+  profileId,
+  reloadToken = 0,
+}: {
+  profileId: number;
+  /** Changing this reloads the matches in place, e.g. after a refresh finishes. */
+  reloadToken?: number;
+}) {
   const [matches, setMatches] = useState<MatchWithDetails[]>([]);
   const [knowledge, setKnowledge] = useState<MatchKnowledgeState | null>(null);
   const [loading, setLoading] = useState(true);
@@ -215,6 +222,13 @@ export default function JobList({ profileId }: { profileId: number }) {
   useEffect(() => {
     void load();
   }, [load]);
+
+  const lastTokenRef = useRef(reloadToken);
+  useEffect(() => {
+    if (lastTokenRef.current === reloadToken) return;
+    lastTokenRef.current = reloadToken;
+    void reloadQuietly();
+  }, [reloadToken, reloadQuietly]);
 
   if (loading) {
     return <p className="text-sm text-gray-500">Loading matches...</p>;

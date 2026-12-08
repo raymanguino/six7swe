@@ -51,6 +51,13 @@ describe('relativeTime', () => {
     expect(relativeTime('2026-12-08T09:00:00Z', now)).toBe('3 h ago');
     expect(relativeTime('2026-12-06T12:00:00Z', now)).toBe('2 d ago');
   });
+  it('rounds down at the boundaries', () => {
+    expect(relativeTime('2026-12-08T11:59:01Z', now)).toBe('just now');
+    expect(relativeTime('2026-12-08T11:00:30Z', now)).toBe('59 min ago');
+    expect(relativeTime('2026-12-08T11:00:00Z', now)).toBe('1 h ago');
+    expect(relativeTime('2026-12-07T12:00:30Z', now)).toBe('23 h ago');
+    expect(relativeTime('2026-12-07T12:00:00Z', now)).toBe('1 d ago');
+  });
   it('is empty without a usable timestamp', () => {
     expect(relativeTime(null, now)).toBe('');
     expect(relativeTime('nope', now)).toBe('');
