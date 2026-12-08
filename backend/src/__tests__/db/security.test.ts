@@ -62,6 +62,12 @@ describe('the database lockdown', () => {
     );
   });
 
+  it('revokes the schema-level default EXECUTE on functions from the browser roles', () => {
+    expect(joined).toContain(
+      'ALTER DEFAULT PRIVILEGES FOR ROLE postgres IN SCHEMA public REVOKE EXECUTE ON FUNCTIONS FROM anon, authenticated;',
+    );
+  });
+
   it('revokes the default function privilege so a new function stays closed', () => {
     // The global form, not the schema-scoped one: the global default is what
     // supplies the built-in EXECUTE privilege for a new function, so the

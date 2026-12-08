@@ -18,6 +18,7 @@ describeWithDatabase('the lockdown against a real database', () => {
     create function public.add_one(i bigint) returns bigint language sql as 'select i + 1';
     create function public.whoami() returns text language sql security definer
       as 'select current_user::text';
+    alter default privileges in schema public grant execute on functions to anon, authenticated;
     alter default privileges in schema public grant select on tables to "${bystander.role}";`,
     [bystander],
     [roleA, roleB, bystander],
@@ -62,6 +63,22 @@ describeWithDatabase('the lockdown against a real database', () => {
     expect(count).toBe(3);
     expect(open).toEqual([]);
   });
+
+  it('keeps a function created after the lockdown closed to anon and authenticated', async () => {
+    await applyLockdown(db.owner, roleA);
+    await db.owner.unsafe(
+      `create function public.late_fn() returns integer language sql as 'select 1'`,
+    );
+    try {
+      const [state] = await db.owner<{ anon: boolean; authenticated: boolean }[]>`
+        select has_function_privilege('anon', 'public.late_fn()', 'EXECUTE') as anon,
+          has_function_privilege('authenticated', 'public.late_fn()', 'EXECUTE') as authenticated
+      `;
+      expect(state).toEqual({ anon: false, authenticated: false });
+    } finally {
+      await db.owner.unsafe('drop function public.late_fn()');
+    }
+  }, 30_000);
 
   it('keeps the lockdown when the role check fails', async () => {
     await db.owner.unsafe(`
