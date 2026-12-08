@@ -38,10 +38,6 @@ jobs:
 
     env:
       KNOWLEDGE_TEST_DATABASE_URL: postgresql://postgres:postgres@localhost:5432/postgres
-      # The backend's database integration suites skip when no database
-      # answers; required here, so a missing one fails the job instead.
-      LOCKDOWN_TEST_DATABASE_URL: postgresql://postgres:postgres@localhost:5432/postgres
-      LOCKDOWN_TEST_REQUIRED: '1'
 
     steps:
       - name: Checkout
@@ -100,15 +96,50 @@ jobs:
           pnpm --filter @six7swe/knowledge db:migrate
 
       # The lockdown suites check what Supabase's API roles can reach, so they
-      # need those roles. Supabase creates them; plain Postgres does not.
+      # need those roles and the grants Supabase gives them in `public`; plain
+      # Postgres has neither. Default privileges are per database and the
+      # suites work in databases cloned from template1, so both get them.
       - name: Prepare the backend test database
         env:
           PGPASSWORD: postgres
         run: |
-          psql -h localhost -U postgres -d postgres -v ON_ERROR_STOP=1             -c 'CREATE ROLE anon NOLOGIN NOINHERIT'             -c 'CREATE ROLE authenticated NOLOGIN NOINHERIT'             -c 'CREATE ROLE service_role NOLOGIN NOINHERIT BYPASSRLS'
+          for database in template1 postgres; do
+            psql -h localhost -U postgres -d "$database" -v ON_ERROR_STOP=1 --single-transaction <<'SQL'
+          DO $$
+          BEGIN
+            IF to_regrole('anon') IS NULL THEN
+              CREATE ROLE anon NOLOGIN NOINHERIT;
+            END IF;
+            IF to_regrole('authenticated') IS NULL THEN
+              CREATE ROLE authenticated NOLOGIN NOINHERIT;
+            END IF;
+            IF to_regrole('service_role') IS NULL THEN
+              CREATE ROLE service_role NOLOGIN NOINHERIT BYPASSRLS;
+            END IF;
+          END
+          $$;
+          GRANT USAGE ON SCHEMA public TO anon, authenticated, service_role;
+          ALTER DEFAULT PRIVILEGES FOR ROLE postgres IN SCHEMA public
+            GRANT ALL ON TABLES TO anon, authenticated, service_role;
+          ALTER DEFAULT PRIVILEGES FOR ROLE postgres IN SCHEMA public
+            GRANT ALL ON FUNCTIONS TO anon, authenticated, service_role;
+          ALTER DEFAULT PRIVILEGES FOR ROLE postgres IN SCHEMA public
+            GRANT ALL ON SEQUENCES TO anon, authenticated, service_role;
+          SQL
+          done
 
-      - name: Test
-        run: pnpm test
+      # Two steps, so the backend's database settings stay out of the
+      # knowledge service's tests.
+      - name: Test the backend
+        env:
+          # The suites skip when no database answers; required here, so a
+          # missing one fails the job instead.
+          LOCKDOWN_TEST_DATABASE_URL: postgresql://postgres:postgres@localhost:5432/postgres
+          LOCKDOWN_TEST_REQUIRED: '1'
+        run: pnpm --filter @six7swe/backend test
+
+      - name: Test the knowledge service
+        run: pnpm --filter @six7swe/knowledge test
 
       - name: Build
         run: pnpm build
