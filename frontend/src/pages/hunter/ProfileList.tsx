@@ -53,15 +53,23 @@ export default function ProfileList() {
     editId === null ? null : (profiles.find((profile) => profile.id === editId) ?? null);
   const waitingForEdit = editParam !== null && editing === null && loading;
   const badEdit = editParam !== null && editing === null && !loading && !error;
+  // Never offer the create form under an edit link: it would invite a duplicate.
+  const editLoadFailed = editParam !== null && editing === null && !loading && error !== null;
+  const [deletingId, setDeletingId] = useState<number | null>(null);
 
   const stopEditing = () => setSearchParams({});
 
-  const handleSaved = (updated: SearchProfile) =>
+  const handleSaved = (updated: SearchProfile) => {
     setProfiles((current) =>
       current.map((profile) => (profile.id === updated.id ? updated : profile)),
     );
+    // A list load already in flight may predate the save: replace it with a fresh one.
+    if (loading) void load();
+  };
 
   const handleDelete = async (profile: SearchProfile) => {
+    if (deletingId !== null) return;
+    setDeletingId(profile.id);
     setError(null);
     try {
       await apiRequest(`/job-hunt/profiles/${profile.id}`, { method: 'DELETE' });
@@ -69,6 +77,8 @@ export default function ProfileList() {
       await load();
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Failed to delete profile');
+    } finally {
+      setDeletingId(null);
     }
   };
 
@@ -82,14 +92,24 @@ export default function ProfileList() {
         </p>
       </section>
 
-      {error && <p className={ERROR_BOX}>{error}</p>}
+      {error && (
+        <p role="alert" className={ERROR_BOX}>
+          {error}
+        </p>
+      )}
 
       <section className="space-y-6 rounded-xl border border-gray-200 bg-white p-6 dark:border-gray-700 dark:bg-gray-800">
         {badEdit && (
-          <p className={ERROR_BOX}>That profile was not found, so this form creates a new one.</p>
+          <p role="status" className={ERROR_BOX}>
+            That profile was not found, so this form creates a new one.
+          </p>
         )}
         {waitingForEdit ? (
           <p className="text-sm text-gray-500">Loading profile...</p>
+        ) : editLoadFailed ? (
+          <p className="text-sm text-gray-600 dark:text-gray-300">
+            Couldn&apos;t load the profile to edit.
+          </p>
         ) : (
           // Keyed so switching profiles, or back to a new one, starts from a clean form.
           <ProfileEditForm
@@ -131,6 +151,7 @@ export default function ProfileList() {
                 <div className="flex items-center gap-3">
                   <Link
                     to={`/hunter/profiles/${profile.id}`}
+                    aria-label={`Open ${profile.name}`}
                     className="text-sm font-medium text-primary-600 hover:underline"
                   >
                     Open
@@ -138,6 +159,7 @@ export default function ProfileList() {
                   <Link
                     to={`/hunter/profiles?edit=${profile.id}`}
                     onClick={() => window.scrollTo({ top: 0, behavior: 'smooth' })}
+                    aria-label={`Edit ${profile.name}`}
                     className="text-sm font-medium text-primary-600 hover:underline"
                   >
                     Edit
@@ -145,7 +167,9 @@ export default function ProfileList() {
                   <button
                     type="button"
                     onClick={() => handleDelete(profile)}
-                    className="text-sm font-medium text-red-600 hover:underline"
+                    disabled={deletingId !== null}
+                    aria-label={`Delete ${profile.name}`}
+                    className="text-sm font-medium text-red-600 hover:underline disabled:opacity-50"
                   >
                     Delete
                   </button>

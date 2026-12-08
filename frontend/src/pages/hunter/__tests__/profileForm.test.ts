@@ -71,6 +71,12 @@ describe('changedProfileFields', () => {
     expect(changedProfileFields(SAVED, values)).toEqual({ keywords: ['Kubernetes', 'Go'] });
   });
 
+  it('sends a cleared additional context as null', () => {
+    const withContext: SearchProfile = { ...SAVED, additionalContext: 'Prefers startups' };
+    const values = { ...formFromProfile(withContext), additionalContext: '  ' };
+    expect(changedProfileFields(withContext, values)).toEqual({ additionalContext: null });
+  });
+
   it('compares a filter an older response lacks as its default', () => {
     const older = { ...SAVED } as Partial<SearchProfile>;
     delete older.verifiedOnly;

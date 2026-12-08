@@ -90,14 +90,24 @@ export default function ProfileEditForm({
         {saved ? 'Edit profile' : 'New profile'}
       </h3>
 
-      {error && <p className={ERROR_BOX}>{error}</p>}
+      {error && (
+        <p role="alert" className={ERROR_BOX}>
+          {error}
+        </p>
+      )}
       {notice && (
-        <p className="rounded-lg bg-green-50 p-3 text-sm text-green-700 dark:bg-green-900/40 dark:text-green-200">
+        <p
+          role="status"
+          className="rounded-lg bg-green-50 p-3 text-sm text-green-700 dark:bg-green-900/40 dark:text-green-200"
+        >
           {notice}
         </p>
       )}
 
-      <ProfileFormFields values={values} onChange={handleChange} />
+      {/* Locked while saving, so the response never overwrites what was typed meanwhile. */}
+      <fieldset disabled={submitting} className="min-w-0">
+        <ProfileFormFields values={values} onChange={handleChange} />
+      </fieldset>
 
       <div className="flex items-center gap-4">
         <button

@@ -108,10 +108,11 @@ export default function ProfileFormFields({ values, onChange }: ProfileFormField
             onChange={(e) => onChange({ geoId: e.target.value })}
             placeholder="105149290"
             pattern="[0-9]*"
-            title="Numeric region id, not a city name."
+            inputMode="numeric"
+            aria-describedby="profile-geo-hint"
             className={INPUT}
           />
-          <p className="mt-1 text-xs text-gray-500 dark:text-gray-400">
+          <p id="profile-geo-hint" className="mt-1 text-xs text-gray-500 dark:text-gray-400">
             Numeric region id, not a city name.
           </p>
         </div>

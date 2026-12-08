@@ -64,6 +64,26 @@ function sameSet(a: readonly string[], b: readonly string[]): boolean {
   return sameList([...a].sort(), [...b].sort());
 }
 
+const same = <T>(a: T, b: T) => a === b;
+
+/**
+ * How each payload field is compared. Every field must be listed, so a new
+ * one fails to compile until it is, and can never drop out of the PATCH.
+ */
+const FIELD_EQUALS: {
+  [K in keyof ProfilePayload]: (a: ProfilePayload[K], b: ProfilePayload[K]) => boolean;
+} = {
+  name: same,
+  keywords: sameList,
+  location: same,
+  additionalContext: same,
+  datePosted: same,
+  experienceLevels: sameSet,
+  jobTypes: sameSet,
+  workplaceTypes: sameSet,
+  verifiedOnly: same,
+};
+
 /**
  * The fields of `values` that differ from the saved profile, ready to PATCH.
  * Empty when nothing changed, so it also drives the Save button. Text is
@@ -75,24 +95,17 @@ export function changedProfileFields(
   values: ProfileFormValues,
 ): Partial<ProfilePayload> {
   const next = toProfilePayload(values);
-  const savedFilters = withFilterDefaults(saved);
+  const before: ProfilePayload = {
+    name: saved.name,
+    keywords: saved.keywords ?? [],
+    location: saved.location ?? null,
+    additionalContext: saved.additionalContext ?? null,
+    ...withFilterDefaults(saved),
+  };
   const changes: Partial<ProfilePayload> = {};
-
-  if (next.name !== saved.name) changes.name = next.name;
-  if (!sameList(next.keywords, saved.keywords ?? [])) changes.keywords = next.keywords;
-  if (next.location !== (saved.location ?? null)) changes.location = next.location;
-  if (next.additionalContext !== (saved.additionalContext ?? null)) {
-    changes.additionalContext = next.additionalContext;
-  }
-  if (next.datePosted !== savedFilters.datePosted) changes.datePosted = next.datePosted;
-  if (!sameSet(next.experienceLevels, savedFilters.experienceLevels)) {
-    changes.experienceLevels = next.experienceLevels;
-  }
-  if (!sameSet(next.jobTypes, savedFilters.jobTypes)) changes.jobTypes = next.jobTypes;
-  if (!sameSet(next.workplaceTypes, savedFilters.workplaceTypes)) {
-    changes.workplaceTypes = next.workplaceTypes;
-  }
-  if (next.verifiedOnly !== savedFilters.verifiedOnly) changes.verifiedOnly = next.verifiedOnly;
-
+  const record = <K extends keyof ProfilePayload>(key: K) => {
+    if (!FIELD_EQUALS[key](next[key], before[key])) changes[key] = next[key];
+  };
+  (Object.keys(FIELD_EQUALS) as (keyof ProfilePayload)[]).forEach(record);
   return changes;
 }
