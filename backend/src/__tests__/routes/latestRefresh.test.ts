@@ -26,10 +26,10 @@ function row(overrides: Record<string, unknown> = {}) {
   };
 }
 
-async function get(url: string, latest: unknown, owns = true) {
+async function get(url: string, latest: unknown, owns = true, byId: unknown = null) {
   const refreshStatusService = {
     getLatestRefreshForProfile: jest.fn().mockResolvedValue(latest),
-    getRefreshStatus: jest.fn().mockResolvedValue(null),
+    getRefreshStatus: jest.fn().mockResolvedValue(byId),
   };
   const app = Fastify();
   await app.register(fastifyRequestContext, { defaultStoreValues: { user: UnauthenticatedUser } });
@@ -96,5 +96,17 @@ describe('GET /job-hunt/profiles/:profileId/jobs/refresh/latest', () => {
   it('is not read as a refresh id by the :refreshId route', async () => {
     const { refreshStatusService } = await get(LATEST, null);
     expect(refreshStatusService.getRefreshStatus).not.toHaveBeenCalled();
+  });
+
+  it('still routes a numeric id to the :refreshId handler, with the same shape', async () => {
+    const { response, refreshStatusService } = await get(
+      '/job-hunt/profiles/1/jobs/refresh/9',
+      null,
+      true,
+      row(),
+    );
+    expect(response.statusCode).toBe(200);
+    expect(refreshStatusService.getRefreshStatus).toHaveBeenCalledWith(9);
+    expect(response.json().refreshStatus).toMatchObject({ id: 9, kind: 'REFRESH' });
   });
 });

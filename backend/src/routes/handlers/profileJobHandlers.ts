@@ -226,10 +226,10 @@ export async function getRefreshStatus(
     }
 
     // The claim columns (which process runs it) stay internal.
-    const { id, status, step, description, createdAt, updatedAt } = refreshStatus;
-    return reply
-      .code(200)
-      .send({ refreshStatus: { id, profileId, status, step, description, createdAt, updatedAt } });
+    const { id, kind, status, step, description, createdAt, updatedAt } = refreshStatus;
+    return reply.code(200).send({
+      refreshStatus: { id, profileId, kind, status, step, description, createdAt, updatedAt },
+    });
   } catch (error) {
     if (error instanceof ProfileNotFoundError) {
       return reply.code(404).send({ error: 'Refresh status not found' });
@@ -270,7 +270,7 @@ export async function getLatestRefresh(
       .send({ refresh: { id, profileId, kind, status, step, description, createdAt, updatedAt } });
   } catch (error) {
     if (error instanceof ProfileNotFoundError) {
-      return reply.code(404).send({ error: 'Refresh status not found' });
+      return reply.code(404).send({ error: 'Profile not found' });
     }
     request.log.error({ err: error }, 'Error fetching the latest refresh');
     return reply.code(500).send({ error: 'Failed to fetch the latest refresh.' });

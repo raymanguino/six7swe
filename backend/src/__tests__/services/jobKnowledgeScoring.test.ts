@@ -451,12 +451,18 @@ describe('rescore', () => {
     // Scored at hash 'old2'; the posting has since changed to 'h2'.
     const older = makeJob(2, 'h2');
     const preKnowledge = makeJob(3, 'h3');
-    const { service, inserted, done } = build({
+    const { service, inserted, done, newProfileRefreshStatus } = build({
       knowledge,
       existing: [makeMatch(fresh, 5), makeMatch(older, 4, 'old2'), makeMatch(preKnowledge, null)],
     });
 
     await expect(service.rescore({ profileId: 1 })).resolves.toEqual({ refreshStatusId: 42 });
+    // The row is recorded as a rescore, not a refresh.
+    expect(newProfileRefreshStatus).toHaveBeenCalledWith(
+      expect.any(Number),
+      expect.any(String),
+      'RESCORE',
+    );
 
     expect(await done).toMatch(/^COMPLETED: Rescore completed. Rescored 2 match/);
     expect(inserted.map((row) => [row.job_id, row.job_hash, row.knowledge_version])).toEqual([
