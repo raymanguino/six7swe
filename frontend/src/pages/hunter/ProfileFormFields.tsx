@@ -60,10 +60,16 @@ function CheckboxGroup<T extends string>({
 interface ProfileFormFieldsProps {
   values: ProfileFormValues;
   onChange: (patch: Partial<ProfileFormValues>) => void;
+  /** Why the keywords cannot be saved, shown under the keywords input. */
+  keywordError?: string | null;
 }
 
 /** Every input a search profile has, search filters included; the parent owns the form. */
-export default function ProfileFormFields({ values, onChange }: ProfileFormFieldsProps) {
+export default function ProfileFormFields({
+  values,
+  onChange,
+  keywordError,
+}: ProfileFormFieldsProps) {
   const setFilter = (patch: Partial<ProfileSearchFilters>) =>
     onChange({ filters: { ...values.filters, ...patch } });
   const { filters } = values;
@@ -94,8 +100,19 @@ export default function ProfileFormFields({ values, onChange }: ProfileFormField
             value={values.keywords}
             onChange={(e) => onChange({ keywords: e.target.value })}
             placeholder="Go, Kubernetes"
+            aria-invalid={keywordError ? true : undefined}
+            aria-describedby={keywordError ? 'profile-keywords-error' : undefined}
             className={INPUT}
           />
+          {keywordError && (
+            <p
+              id="profile-keywords-error"
+              role="alert"
+              className="mt-1 text-xs text-red-600 dark:text-red-300"
+            >
+              {keywordError}
+            </p>
+          )}
         </div>
 
         <div>

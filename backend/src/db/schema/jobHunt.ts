@@ -189,6 +189,9 @@ export const refreshStatus = pgTable('refresh_status', {
   activeProfileUnique: uniqueIndex('refresh_status_active_profile_unique')
     .on(table.profileId)
     .where(sql`${table.status} in ('PENDING', 'IN_PROGRESS')`),
+  // The per-profile lookups (last completed search, latest and active refresh)
+  // filter by profile and read the newest id.
+  profileIdIdx: index('refresh_status_profile_id_idx').on(table.profileId, table.id),
   // The claim reads the oldest queued row.
   queuedIdx: index('refresh_status_queued_idx')
     .on(table.id)

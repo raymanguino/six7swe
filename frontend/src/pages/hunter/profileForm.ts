@@ -1,4 +1,5 @@
 import { DEFAULT_PROFILE_FILTERS, withFilterDefaults } from './filterSummary';
+import { parseKeywords } from './keywords';
 import type { ProfileSearchFilters, SearchProfile } from './types';
 
 /** What the profile form holds: text inputs as typed, plus the search filters. */
@@ -45,10 +46,7 @@ export function formFromProfile(profile: SearchProfile): ProfileFormValues {
 export function toProfilePayload(values: ProfileFormValues): ProfilePayload {
   return {
     name: values.name.trim(),
-    keywords: values.keywords
-      .split(',')
-      .map((keyword) => keyword.trim())
-      .filter(Boolean),
+    keywords: parseKeywords(values.keywords),
     location: values.geoId.trim() || null,
     additionalContext: values.additionalContext.trim() || null,
     ...values.filters,

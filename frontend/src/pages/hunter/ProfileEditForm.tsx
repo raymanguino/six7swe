@@ -9,6 +9,7 @@ import {
   type ProfileFormValues,
 } from './profileForm';
 import ProfileFormFields from './ProfileFormFields';
+import { validateKeywords } from './keywords';
 
 const ERROR_BOX =
   'rounded-lg bg-red-50 p-3 text-sm text-red-700 dark:bg-red-900/40 dark:text-red-200';
@@ -34,6 +35,7 @@ export default function ProfileEditForm({
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
+  const [keywordError, setKeywordError] = useState<string | null>(null);
 
   const changes = saved ? changedProfileFields(saved, values) : null;
   const canSubmit =
@@ -44,14 +46,20 @@ export default function ProfileEditForm({
   const handleChange = (patch: Partial<ProfileFormValues>) => {
     setValues((current) => ({ ...current, ...patch }));
     setNotice(null);
+    if (patch.keywords !== undefined) setKeywordError(null);
   };
 
   const handleSubmit = async (event: React.FormEvent) => {
     event.preventDefault();
     if (!canSubmit) return;
-    setSubmitting(true);
-    setError(null);
     setNotice(null);
+    setError(null);
+    // Only keywords that will be sent are checked, so a legacy over-limit list does not block other edits.
+    const problem =
+      changes === null || changes.keywords !== undefined ? validateKeywords(values.keywords) : null;
+    setKeywordError(problem);
+    if (problem) return;
+    setSubmitting(true);
 
     try {
       if (saved && changes) {
@@ -106,7 +114,7 @@ export default function ProfileEditForm({
 
       {/* Locked while saving, so the response never overwrites what was typed meanwhile. */}
       <fieldset disabled={submitting} className="min-w-0">
-        <ProfileFormFields values={values} onChange={handleChange} />
+        <ProfileFormFields values={values} onChange={handleChange} keywordError={keywordError} />
       </fieldset>
 
       <div className="flex items-center gap-4">

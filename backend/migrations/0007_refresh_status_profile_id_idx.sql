@@ -1,0 +1,1 @@
+CREATE INDEX "refresh_status_profile_id_idx" ON "refresh_status" USING btree ("profile_id","id");
