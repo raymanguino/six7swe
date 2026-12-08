@@ -4,6 +4,8 @@ export type MatchBand = 'LOW' | 'MEDIUM' | 'HIGH' | 'TOP';
 
 export type RefreshStatus = 'PENDING' | 'IN_PROGRESS' | 'COMPLETED' | 'FAILED';
 
+export type RefreshKind = 'REFRESH' | 'RESCORE';
+
 export type RefreshStep = 'PENDING' | 'FETCHING_JOBS' | 'FILTERING_JOBS';
 
 /** How far back a profile's search reaches; mirrors the backend's `DatePosted`. */
@@ -110,6 +112,7 @@ export interface Job {
 export interface RefreshStatusRow {
   id: number;
   profileId: number;
+  kind: RefreshKind;
   status: RefreshStatus;
   step: RefreshStep;
   description: string | null;

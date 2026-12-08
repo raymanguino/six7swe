@@ -1,3 +1,4 @@
+import { useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
 import { summarizeFilters } from './filterSummary';
 import RefreshPanel from './RefreshPanel';
@@ -10,7 +11,13 @@ export default function ProfileDetail() {
   const { profileId } = useParams<{ profileId: string }>();
 
   const numericId = parseNumericParam(profileId);
-  const { data, loading, error } = useSearchProfile(numericId);
+  const { data, loading, error, reload } = useSearchProfile(numericId);
+  // Bumped when a watched run finishes, so the list reloads its matches in place.
+  const [listVersion, setListVersion] = useState(0);
+  const handleRunFinished = () => {
+    reload();
+    setListVersion((v) => v + 1);
+  };
 
   if (numericId === null) {
     return (
@@ -21,9 +28,7 @@ export default function ProfileDetail() {
         >
           &larr; All profiles
         </Link>
-        <p className="text-sm text-gray-600 dark:text-gray-300">
-          This profile link is not valid.
-        </p>
+        <p className="text-sm text-gray-600 dark:text-gray-300">This profile link is not valid.</p>
       </div>
     );
   }
@@ -68,14 +73,12 @@ export default function ProfileDetail() {
         )}
       </div>
 
-      <RefreshPanel profileId={numericId} />
+      <RefreshPanel key={numericId} profileId={numericId} onFinished={handleRunFinished} />
 
       <section>
-        <h3 className="mb-4 text-lg font-semibold text-gray-900 dark:text-white">
-          Scored matches
-        </h3>
+        <h3 className="mb-4 text-lg font-semibold text-gray-900 dark:text-white">Scored matches</h3>
         {/* Keyed so a different profile starts with fresh list and rescore state. */}
-        <JobList key={numericId} profileId={numericId} />
+        <JobList key={numericId} profileId={numericId} reloadToken={listVersion} />
       </section>
     </div>
   );
