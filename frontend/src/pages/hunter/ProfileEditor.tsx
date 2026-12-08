@@ -1,15 +1,10 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useEffect, useState } from 'react';
 import { useParams } from 'react-router-dom';
 import { apiRequest } from '../../utils/api';
-import type {
-  DatePosted,
-  ExperienceLevel,
-  JobType,
-  SearchProfile,
-  WorkplaceType,
-} from './types';
+import type { ProfileSearchFilters, SearchProfile } from './types';
 import {
   DATE_POSTED_OPTIONS,
+  DEFAULT_PROFILE_FILTERS,
   EXPERIENCE_LEVEL_OPTIONS,
   JOB_TYPE_OPTIONS,
   WORKPLACE_TYPE_OPTIONS,
@@ -69,6 +64,20 @@ function CheckboxGroup<T extends string>({
 export default function ProfileEditor() {
   const { profileId } = useParams<{ profileId: string }>();
   const numericId = parseNumericParam(profileId);
+
+  if (numericId === null) {
+    return (
+      <p className="rounded-lg bg-red-50 p-3 text-sm text-red-700 dark:bg-red-900/40 dark:text-red-200">
+        This profile link is not valid.
+      </p>
+    );
+  }
+
+  // Keyed so a different profile starts with a clean form, never the previous one's values.
+  return <ProfileEditorForm key={numericId} numericId={numericId} />;
+}
+
+function ProfileEditorForm({ numericId }: { numericId: number }) {
   const [profile, setProfile] = useState<SearchProfile | null>(null);
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
@@ -79,42 +88,54 @@ export default function ProfileEditor() {
   const [keywords, setKeywords] = useState('');
   const [geoId, setGeoId] = useState('');
   const [additionalContext, setAdditionalContext] = useState('');
-  const [datePosted, setDatePosted] = useState<DatePosted>('24h');
-  const [experienceLevels, setExperienceLevels] = useState<ExperienceLevel[]>([]);
-  const [jobTypes, setJobTypes] = useState<JobType[]>([]);
-  const [workplaceTypes, setWorkplaceTypes] = useState<WorkplaceType[]>([]);
-  const [verifiedOnly, setVerifiedOnly] = useState(false);
-
-  const load = useCallback(async () => {
-    if (numericId === null) return;
-    try {
-      setLoading(true);
-      setError(null);
-      const data = await apiRequest(`/job-hunt/profiles/${numericId}`);
-      const loaded = data.profile as SearchProfile;
-      setProfile(loaded);
-      setName(loaded.name);
-      setKeywords((loaded.keywords ?? []).join(', '));
-      setGeoId(loaded.location ?? '');
-      setAdditionalContext(loaded.additionalContext ?? '');
-      setDatePosted(loaded.datePosted);
-      setExperienceLevels(loaded.experienceLevels);
-      setJobTypes(loaded.jobTypes);
-      setWorkplaceTypes(loaded.workplaceTypes);
-      setVerifiedOnly(loaded.verifiedOnly);
-    } catch (err) {
-      setError(err instanceof Error ? err.message : 'Failed to load profile');
-    } finally {
-      setLoading(false);
-    }
-  }, [numericId]);
+  const [filters, setFilters] = useState<ProfileSearchFilters>(DEFAULT_PROFILE_FILTERS);
 
   useEffect(() => {
-    void load();
-  }, [load]);
+    let cancelled = false;
+    void (async () => {
+      try {
+        const data = await apiRequest(`/job-hunt/profiles/${numericId}`);
+        if (cancelled) return;
+        const loaded = data.profile as SearchProfile;
+        setProfile(loaded);
+        setName(loaded.name);
+        setKeywords((loaded.keywords ?? []).join(', '));
+        setGeoId(loaded.location ?? '');
+        setAdditionalContext(loaded.additionalContext ?? '');
+        setFilters({
+          datePosted: loaded.datePosted ?? DEFAULT_PROFILE_FILTERS.datePosted,
+          experienceLevels: loaded.experienceLevels ?? [],
+          jobTypes: loaded.jobTypes ?? [],
+          workplaceTypes: loaded.workplaceTypes ?? [],
+          verifiedOnly: loaded.verifiedOnly ?? false,
+        });
+      } catch (err) {
+        if (cancelled) return;
+        setError(err instanceof Error ? err.message : 'Failed to load profile');
+      } finally {
+        if (!cancelled) setLoading(false);
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [numericId]);
+
+  /** Wraps a field setter so any edit clears the "Saved." banner. */
+  const edited =
+    <V,>(set: (value: V) => void) =>
+    (value: V) => {
+      set(value);
+      setSaved(false);
+    };
+  const setFilter = edited((patch: Partial<ProfileSearchFilters>) =>
+    setFilters((current) => ({ ...current, ...patch })),
+  );
 
   const handleSave = async (event: React.FormEvent) => {
     event.preventDefault();
+    // Only ever save the profile that is loaded for this link.
+    if (!profile || profile.id !== numericId) return;
     setSaving(true);
     setError(null);
     setSaved(false);
@@ -130,11 +151,7 @@ export default function ProfileEditor() {
             .filter(Boolean),
           location: geoId.trim() || null,
           additionalContext: additionalContext.trim() || null,
-          datePosted,
-          experienceLevels,
-          jobTypes,
-          workplaceTypes,
-          verifiedOnly,
+          ...filters,
         }),
       });
       setProfile(data.profile as SearchProfile);
@@ -145,14 +162,6 @@ export default function ProfileEditor() {
       setSaving(false);
     }
   };
-
-  if (numericId === null) {
-    return (
-      <p className="rounded-lg bg-red-50 p-3 text-sm text-red-700 dark:bg-red-900/40 dark:text-red-200">
-        This profile link is not valid.
-      </p>
-    );
-  }
 
   if (loading) {
     return <p className="text-sm text-gray-500">Loading profile...</p>;
@@ -192,7 +201,7 @@ export default function ProfileEditor() {
           id="edit-name"
           required
           value={name}
-          onChange={(e) => setName(e.target.value)}
+          onChange={(e) => edited(setName)(e.target.value)}
           className="w-full rounded-lg border border-gray-300 px-3 py-2 text-sm dark:border-gray-600 dark:bg-gray-700 dark:text-white"
         />
       </div>
@@ -207,7 +216,7 @@ export default function ProfileEditor() {
         <input
           id="edit-keywords"
           value={keywords}
-          onChange={(e) => setKeywords(e.target.value)}
+          onChange={(e) => edited(setKeywords)(e.target.value)}
           className="w-full rounded-lg border border-gray-300 px-3 py-2 text-sm dark:border-gray-600 dark:bg-gray-700 dark:text-white"
         />
       </div>
@@ -222,7 +231,7 @@ export default function ProfileEditor() {
         <input
           id="edit-geo"
           value={geoId}
-          onChange={(e) => setGeoId(e.target.value)}
+          onChange={(e) => edited(setGeoId)(e.target.value)}
           placeholder="105149290"
           pattern="[0-9]*"
           title="Numeric region id, not a city name."
@@ -240,7 +249,7 @@ export default function ProfileEditor() {
         <textarea
           id="edit-context"
           value={additionalContext}
-          onChange={(e) => setAdditionalContext(e.target.value)}
+          onChange={(e) => edited(setAdditionalContext)(e.target.value)}
           rows={4}
           className="w-full rounded-lg border border-gray-300 px-3 py-2 text-sm dark:border-gray-600 dark:bg-gray-700 dark:text-white"
         />
@@ -258,8 +267,11 @@ export default function ProfileEditor() {
           </label>
           <select
             id="edit-date-posted"
-            value={datePosted}
-            onChange={(e) => setDatePosted(e.target.value as DatePosted)}
+            value={filters.datePosted}
+            onChange={(e) => {
+              const option = DATE_POSTED_OPTIONS.find((o) => o.value === e.target.value);
+              if (option) setFilter({ datePosted: option.value });
+            }}
             className="w-full rounded-lg border border-gray-300 px-3 py-2 text-sm dark:border-gray-600 dark:bg-gray-700 dark:text-white"
           >
             {DATE_POSTED_OPTIONS.map((option) => (
@@ -268,7 +280,7 @@ export default function ProfileEditor() {
               </option>
             ))}
           </select>
-          {datePosted === 'since_last' && (
+          {filters.datePosted === 'since_last' && (
             <p className="mt-1 text-xs text-gray-500 dark:text-gray-400">
               Searches back to your last completed search, or a week when there is none.
             </p>
@@ -279,30 +291,30 @@ export default function ProfileEditor() {
           legend="Experience level"
           hint="Leave all unchecked for any level."
           options={EXPERIENCE_LEVEL_OPTIONS}
-          selected={experienceLevels}
-          onChange={setExperienceLevels}
+          selected={filters.experienceLevels}
+          onChange={(experienceLevels) => setFilter({ experienceLevels })}
         />
         <CheckboxGroup
           legend="Employment type"
           hint="Leave all unchecked for any type."
           options={JOB_TYPE_OPTIONS}
-          selected={jobTypes}
-          onChange={setJobTypes}
+          selected={filters.jobTypes}
+          onChange={(jobTypes) => setFilter({ jobTypes })}
         />
         <CheckboxGroup
           legend="Workplace type"
           hint="Leave all unchecked for any workplace."
           options={WORKPLACE_TYPE_OPTIONS}
-          selected={workplaceTypes}
-          onChange={setWorkplaceTypes}
+          selected={filters.workplaceTypes}
+          onChange={(workplaceTypes) => setFilter({ workplaceTypes })}
         />
 
         <div>
           <label className="flex items-center gap-2 text-sm font-medium text-gray-700 dark:text-gray-300">
             <input
               type="checkbox"
-              checked={verifiedOnly}
-              onChange={(e) => setVerifiedOnly(e.target.checked)}
+              checked={filters.verifiedOnly}
+              onChange={(e) => setFilter({ verifiedOnly: e.target.checked })}
             />
             Verified jobs only (best effort)
           </label>

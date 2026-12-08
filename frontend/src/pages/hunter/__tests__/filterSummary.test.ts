@@ -10,6 +10,13 @@ const DEFAULTS: ProfileSearchFilters = {
   verifiedOnly: false,
 };
 
+const SINCE_LAST: ProfileSearchFilters = { ...DEFAULTS, datePosted: 'since_last' };
+
+/** The chips for a "since last search" profile, without the filters that never change. */
+function sinceLastChips(searchWindow: SearchWindow | null): string[] {
+  return summarizeFilters(SINCE_LAST, searchWindow);
+}
+
 describe('summarizeFilters', () => {
   it('summarizes the default profile', () => {
     expect(summarizeFilters(DEFAULTS)).toEqual([
@@ -28,7 +35,22 @@ describe('summarizeFilters', () => {
         workplaceTypes: ['3'],
         verifiedOnly: true,
       }),
-    ).toEqual(['Mid-Senior, Director', 'Full-time, Contract', 'Hybrid', 'Verified', 'Past month']);
+    ).toEqual([
+      'Mid-Senior, Director',
+      'Full-time, Contract',
+      'Hybrid',
+      'Verified (best effort)',
+      'Past month',
+    ]);
+  });
+
+  it('tells the internship level from the internship job type', () => {
+    expect(summarizeFilters({ ...DEFAULTS, experienceLevels: ['1'], jobTypes: ['I'] })).toEqual([
+      'Internship (level)',
+      'Internship',
+      'On-site, Remote, Hybrid',
+      'Past 24 hours',
+    ]);
   });
 
   it('says any when no level or workplace is chosen', () => {
@@ -39,35 +61,48 @@ describe('summarizeFilters', () => {
     ]);
   });
 
+  it('survives an older response with missing filter fields', () => {
+    const old = {} as ProfileSearchFilters;
+    expect(summarizeFilters(old)).toEqual(['Any level', 'Any workplace', 'Past 24 hours']);
+  });
+
   it('shows the since-last-search window after a prior run', () => {
-    const window: SearchWindow = {
+    const lastRun: SearchWindow = {
       datePosted: 'since_last',
-      seconds: 3 * 86400 + 3600,
+      seconds: 3 * 86400,
       lastSearch: { startedAt: '2026-12-04T10:00:00.000Z', windowSeconds: 86400 },
     };
-    expect(summarizeFilters({ ...DEFAULTS, datePosted: 'since_last' }, window).slice(-1)[0]).toBe(
+    expect(sinceLastChips(lastRun)).toEqual([
+      'Mid-Senior',
+      'On-site, Remote, Hybrid',
       'Since last search (3 days)',
-    );
+    ]);
   });
 
   it('shows the week fallback when there is no prior run', () => {
-    const window: SearchWindow = { datePosted: 'since_last', seconds: 7 * 86400, lastSearch: null };
-    expect(summarizeFilters({ ...DEFAULTS, datePosted: 'since_last' }, window).slice(-1)[0]).toBe(
+    const noRun: SearchWindow = { datePosted: 'since_last', seconds: 7 * 86400, lastSearch: null };
+    expect(sinceLastChips(noRun)).toEqual([
+      'Mid-Senior',
+      'On-site, Remote, Hybrid',
       'Since last search (no prior run, 7 days)',
-    );
+    ]);
   });
 
   it('shows no window when the backend sent none', () => {
-    expect(summarizeFilters({ ...DEFAULTS, datePosted: 'since_last' }, null).slice(-1)[0]).toBe(
+    expect(sinceLastChips(null)).toEqual([
+      'Mid-Senior',
+      'On-site, Remote, Hybrid',
       'Since last search',
-    );
+    ]);
   });
 
   it('ignores a window that belongs to another date setting', () => {
     const stale: SearchWindow = { datePosted: '24h', seconds: 86400, lastSearch: null };
-    expect(summarizeFilters({ ...DEFAULTS, datePosted: 'since_last' }, stale).slice(-1)[0]).toBe(
+    expect(sinceLastChips(stale)).toEqual([
+      'Mid-Senior',
+      'On-site, Remote, Hybrid',
       'Since last search',
-    );
+    ]);
   });
 });
 
@@ -80,9 +115,14 @@ describe('summarizeFiltersLine', () => {
 });
 
 describe('formatWindow', () => {
-  it('uses days, singular for one, and hours under a day', () => {
-    expect(formatWindow(86400)).toBe('1 day');
-    expect(formatWindow(5 * 3600)).toBe('5 hours');
+  it('rounds up so the label never understates the window', () => {
+    expect(formatWindow(0)).toBe('1 hour');
     expect(formatWindow(100)).toBe('1 hour');
+    expect(formatWindow(5 * 3600)).toBe('5 hours');
+    expect(formatWindow(86399)).toBe('24 hours');
+    expect(formatWindow(86400)).toBe('1 day');
+    expect(formatWindow(129600)).toBe('2 days');
+    expect(formatWindow(3 * 86400 + 3600)).toBe('4 days');
+    expect(formatWindow(2592000)).toBe('30 days');
   });
 });
