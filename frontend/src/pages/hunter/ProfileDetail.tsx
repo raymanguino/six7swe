@@ -37,9 +37,17 @@ export default function ProfileDetail() {
         >
           &larr; All profiles
         </Link>
-        <h2 className="mt-2 text-2xl font-bold text-gray-900 dark:text-white">
-          {data ? data.profile.name : `Profile #${numericId}`}
-        </h2>
+        <div className="mt-2 flex flex-wrap items-baseline justify-between gap-2">
+          <h2 className="text-2xl font-bold text-gray-900 dark:text-white">
+            {data ? data.profile.name : `Profile #${numericId}`}
+          </h2>
+          <Link
+            to={`/hunter/profiles?edit=${numericId}`}
+            className="text-sm font-medium text-primary-600 hover:underline"
+          >
+            Edit profile
+          </Link>
+        </div>
         {loading && <p className="mt-2 text-sm text-gray-500">Loading&hellip;</p>}
         {error && (
           <p className="mt-2 text-sm text-red-700 dark:text-red-300">
