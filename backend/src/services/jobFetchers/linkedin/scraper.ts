@@ -1,6 +1,11 @@
 import { Page } from 'puppeteer';
+import type { FastifyBaseLogger } from 'fastify';
 import type { JobInput } from '../../../db/api/job';
-import { parseJobCriteria, type JobCriterion } from '../../../domain/jobHunt/jobCriteria';
+import {
+  parseJobCriteria,
+  unreadJobCriteria,
+  type JobCriterion,
+} from '../../../domain/jobHunt/jobCriteria';
 
 /** One row of the job page's criteria list (seniority level, employment type, ...). */
 const JOB_CRITERIA_ITEM_SELECTOR = '.description__job-criteria-item';
@@ -41,7 +46,8 @@ export async function jobListFromPage(
 
 export async function jobDetailsFromPage(
   job: Partial<JobInput>,
-  page: Page
+  page: Page,
+  logger?: FastifyBaseLogger,
 ): Promise<JobInput | null> {
   await page.goto(job.link!, { waitUntil: 'networkidle2' });
 
@@ -84,6 +90,10 @@ export async function jobDetailsFromPage(
       }),
     ),
   );
+  const unread = unreadJobCriteria(criteria);
+  if (unread.length > 0) {
+    logger?.warn({ link: job.link, unread }, 'Could not read the job page criteria');
+  }
   const { seniorityLevel, employmentType } = parseJobCriteria(criteria);
   job.seniorityLevel = seniorityLevel;
   job.employmentType = employmentType;

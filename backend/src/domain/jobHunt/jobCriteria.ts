@@ -62,14 +62,34 @@ export function parseEmploymentType(label: string | undefined): JobType | null {
   return lookup(EMPLOYMENT_TYPES, label);
 }
 
+const valueOf = (criteria: readonly JobCriterion[], header: string) =>
+  criteria.find((criterion) => normalize(criterion.header) === header)?.value;
+
 /** Reads the seniority level and employment type from a job page's criteria list. */
 export function parseJobCriteria(criteria: readonly JobCriterion[]): JobCriteria {
-  const valueOf = (header: string) =>
-    criteria.find((criterion) => normalize(criterion.header) === header)?.value;
   return {
-    seniorityLevel: parseSeniorityLevel(valueOf('seniority level')),
-    employmentType: parseEmploymentType(valueOf('employment type')),
+    seniorityLevel: parseSeniorityLevel(valueOf(criteria, 'seniority level')),
+    employmentType: parseEmploymentType(valueOf(criteria, 'employment type')),
   };
+}
+
+/**
+ * What the scraper could not read, so a changed page or label shows in the
+ * logs: no criteria list at all, or a value that is neither known nor
+ * "Not Applicable". Empty when everything shown was read.
+ */
+export function unreadJobCriteria(criteria: readonly JobCriterion[]): string[] {
+  if (criteria.length === 0) return ['no criteria list'];
+  const parsers = {
+    'seniority level': parseSeniorityLevel,
+    'employment type': parseEmploymentType,
+  };
+  return Object.entries(parsers).flatMap(([header, parse]) => {
+    const value = valueOf(criteria, header);
+    const unread =
+      value !== undefined && parse(value) === null && normalize(value) !== 'not applicable';
+    return unread ? [`${header}: ${normalize(value)}`] : [];
+  });
 }
 
 /** The profile's chosen values; an empty list chooses every value. */

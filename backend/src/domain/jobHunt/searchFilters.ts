@@ -48,7 +48,10 @@ export const DEFAULT_PROFILE_SEARCH_FILTERS: ProfileSearchFilters = {
   verifiedOnly: false,
 };
 
-/** The filters as the URL builder sends them: the date range is a number of seconds. */
+/**
+ * The filters as the URL builder takes them: the date range is a number of
+ * seconds, and it is the only one sent (#340). The rest ride along unused.
+ */
 export type LinkedInSearchFilters = Omit<ProfileSearchFilters, 'datePosted'> & {
   postedWithinSeconds: number;
 };

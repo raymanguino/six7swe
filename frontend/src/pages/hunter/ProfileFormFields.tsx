@@ -16,7 +16,6 @@ function toggled<T extends string>(order: ReadonlyArray<{ value: T }>, current: 
 
 interface CheckboxGroupProps<T extends string> {
   legend: string;
-  hint?: string;
   options: ReadonlyArray<{ value: T; label: string }>;
   selected: T[];
   onChange: (next: T[]) => void;
@@ -24,7 +23,6 @@ interface CheckboxGroupProps<T extends string> {
 
 function CheckboxGroup<T extends string>({
   legend,
-  hint,
   options,
   selected,
   onChange,
@@ -47,7 +45,6 @@ function CheckboxGroup<T extends string>({
           </label>
         ))}
       </div>
-      {hint && <p className="mt-1 text-xs text-gray-500 dark:text-gray-400">{hint}</p>}
     </fieldset>
   );
 }
@@ -175,20 +172,18 @@ export default function ProfileFormFields({
         </div>
 
         <p className="text-xs text-gray-500 dark:text-gray-400">
-          LinkedIn does not filter by experience level or employment type, so these are applied
-          after scraping: a job is skipped when its page shows a level or type you did not choose.
-          Jobs whose page shows none are kept.
+          Experience level and employment type are applied after scraping: a job is skipped when its
+          page shows a level or type you did not choose, and kept when it shows none. Leave either
+          empty to accept any.
         </p>
         <CheckboxGroup
           legend="Experience level"
-          hint="Applied after scraping. Leave all unchecked for any level."
           options={EXPERIENCE_LEVEL_OPTIONS}
           selected={filters.experienceLevels}
           onChange={(experienceLevels) => setFilter({ experienceLevels })}
         />
         <CheckboxGroup
           legend="Employment type"
-          hint="Applied after scraping. Leave all unchecked for any type."
           options={JOB_TYPE_OPTIONS}
           selected={filters.jobTypes}
           onChange={(jobTypes) => setFilter({ jobTypes })}

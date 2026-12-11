@@ -1,4 +1,5 @@
 import { Browser, TimeoutError } from 'puppeteer';
+import type { FastifyBaseLogger } from 'fastify';
 import type { JobInput } from '../../../db/api/job';
 import type { JobSearchQuery } from '../../../domain/jobHunt/jobs';
 import { retry } from '../../../util';
@@ -34,6 +35,8 @@ export interface LinkedInJobFetcherOptions {
  */
 export class LinkedIn implements JobFetcher {
   private browser: Browser | null = null;
+
+  constructor(private readonly logger?: FastifyBaseLogger) {}
 
   private async getBrowser(): Promise<Browser> {
     if (!this.browser) {
@@ -150,7 +153,7 @@ export class LinkedIn implements JobFetcher {
           await retry(async () => {
             const page = await newPage(browser);
             try {
-              const detailedJob = await scraper.jobDetailsFromPage(job, page);
+              const detailedJob = await scraper.jobDetailsFromPage(job, page, this.logger);
               if (detailedJob) {
                 results.push(detailedJob);
               }

@@ -3,6 +3,7 @@ import {
   parseEmploymentType,
   parseJobCriteria,
   parseSeniorityLevel,
+  unreadJobCriteria,
 } from '../../domain/jobHunt/jobCriteria';
 
 describe('parseSeniorityLevel', () => {
@@ -100,5 +101,24 @@ describe('matchesJobCriteria', () => {
   it('keeps every job when nothing is chosen', () => {
     const any = { experienceLevels: [], jobTypes: [] };
     expect(matchesJobCriteria({ seniorityLevel: '6', employmentType: 'V' }, any)).toBe(true);
+  });
+});
+
+describe('unreadJobCriteria', () => {
+  it('reports a page with no criteria list', () => {
+    expect(unreadJobCriteria([])).toEqual(['no criteria list']);
+  });
+
+  it('reports a value it does not know, but not "Not Applicable"', () => {
+    expect(
+      unreadJobCriteria([
+        { header: 'Seniority level', value: 'Not Applicable' },
+        { header: 'Employment type', value: ' Seasonal ' },
+      ]),
+    ).toEqual(['employment type: seasonal']);
+  });
+
+  it('reports nothing when every value was read', () => {
+    expect(unreadJobCriteria([{ header: 'Seniority level', value: 'Director' }])).toEqual([]);
   });
 });

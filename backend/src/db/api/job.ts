@@ -125,8 +125,9 @@ export async function bulkInsertJobs(items: JobInput[]): Promise<Job[]> {
         description: sql`excluded.description`,
         location: sql`excluded.location`,
         datePosted: sql`excluded.date_posted`,
-        seniorityLevel: sql`excluded.seniority_level`,
-        employmentType: sql`excluded.employment_type`,
+        // A page that shows no value this time keeps the one read before.
+        seniorityLevel: sql`coalesce(excluded.seniority_level, ${jobs.seniorityLevel})`,
+        employmentType: sql`coalesce(excluded.employment_type, ${jobs.employmentType})`,
         hash: sql`excluded.hash`,
         updatedAt: new Date(),
       },

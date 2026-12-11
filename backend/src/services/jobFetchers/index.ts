@@ -61,7 +61,7 @@ export async function runJobFetch(
   onStatus?: (status: string) => void | Promise<void>,
   logger?: FastifyBaseLogger,
 ): Promise<void> {
-  const fetchers: Array<JobFetcher> = [new LinkedIn()];
+  const fetchers: Array<JobFetcher> = [new LinkedIn(logger)];
 
   try {
     await onStatus?.('Fetching jobs...');
