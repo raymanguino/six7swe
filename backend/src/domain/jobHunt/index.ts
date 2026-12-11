@@ -4,3 +4,4 @@ export * from './filtering';
 export * from './jobs';
 export * from './identity';
 export * from './searchFilters';
+export * from './jobCriteria';

@@ -94,7 +94,9 @@ export const profiles = pgTable('profiles', {
   // LinkedIn search filters (#316). The defaults are the filters every search
   // used before they were configurable, so an existing profile searches as it
   // did. The allowed values are in domain/jobHunt/searchFilters.ts; an empty
-  // array leaves that filter out of the search.
+  // array leaves that filter out. Only date_posted reaches LinkedIn;
+  // experience_levels and job_types filter the scraped jobs (#350), and
+  // workplace_types and verified_only are stored and not applied (#340).
   datePosted: profileDatePostedEnum('date_posted')
     .notNull()
     .default(DEFAULT_PROFILE_SEARCH_FILTERS.datePosted),
@@ -141,6 +143,12 @@ export const jobs = pgTable('jobs', {
   // `hash` leaves them mismatched, so the next scoring extracts again.
   requirements: text('requirements'),
   requirementsHash: varchar('requirements_hash', { length: 64 }),
+  // The seniority level and employment type the job page lists (#350), as
+  // the `f_E` / `f_JT` values a profile's filters use
+  // (domain/jobHunt/jobCriteria.ts). Null when the page shows none, or
+  // "Not Applicable": a refresh keeps a job whose value is unknown.
+  seniorityLevel: varchar('seniority_level', { length: 8 }).$type<ExperienceLevel>(),
+  employmentType: varchar('employment_type', { length: 8 }).$type<JobType>(),
   createdAt: timestamp('created_at').defaultNow(),
   updatedAt: timestamp('updated_at').defaultNow(),
 }, (table) => ({

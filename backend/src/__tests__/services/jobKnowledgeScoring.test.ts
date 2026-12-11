@@ -96,6 +96,8 @@ function makeJob(id: number, hash: string): Job {
     hash,
     requirements: null,
     requirementsHash: null,
+    seniorityLevel: null,
+    employmentType: null,
     createdAt: new Date(),
     updatedAt: new Date(),
   };
@@ -172,6 +174,8 @@ function build(options: {
   profileAuthId?: string | null;
   /** Extracts nothing by default, so every query is the plain description. */
   requirementsExtractor?: RoleRequirementsExtractor | 'default';
+  /** The profile being refreshed; the mid-senior default profile when omitted. */
+  profile?: Profile;
 }) {
   const status = terminalStatus(options.failTerminalWrite ?? false);
   const newProfileRefreshStatus = jest.fn(async () => ({ id: 42 }));
@@ -199,7 +203,7 @@ function build(options: {
       },
     } as never,
     profileService: {
-      getProfileById: async () => profile,
+      getProfileById: async () => options.profile ?? profile,
       getProfileOwnerAuthId: async () =>
         options.profileAuthId === undefined ? OWNER_SUB : options.profileAuthId,
     } as never,
@@ -318,6 +322,50 @@ describe('refresh scoring against the knowledge base', () => {
     expect(matchJobMock.mock.calls[0][0].profileContext).toContain(
       'No background documents are available.',
     );
+  });
+});
+
+describe('experience level and employment type filters (#350)', () => {
+  function withCriteria(
+    id: number,
+    seniorityLevel: Job['seniorityLevel'],
+    employmentType: Job['employmentType'],
+  ): Job {
+    return { ...makeJob(id, `h${id}`), seniorityLevel, employmentType };
+  }
+
+  it('scores only the jobs whose known values the profile chose, keeping unknown ones', async () => {
+    const { service, inserted, done } = build({
+      knowledge: null,
+      profile: { ...profile, experienceLevels: ['3', '4'], jobTypes: ['F'] },
+      fetched: [
+        withCriteria(1, '4', 'F'),
+        withCriteria(2, '2', 'F'), // entry level: dropped
+        withCriteria(3, '4', 'C'), // contract: dropped
+        withCriteria(4, null, null), // not shown on the page: kept
+        withCriteria(5, '3', null),
+      ],
+    });
+
+    await service.runQueued(CLAIMED);
+
+    expect(await done).toBe(
+      "COMPLETED: Refresh completed. Scored 3 job(s), 0 failed to evaluate. Skipped 2 outside the profile's experience level or employment type.",
+    );
+    expect(inserted.map((row) => row.job_id)).toEqual([1, 4, 5]);
+  });
+
+  it('scores every job when the profile chose no level and no type', async () => {
+    const { service, inserted, done } = build({
+      knowledge: null,
+      profile: { ...profile, experienceLevels: [], jobTypes: [] },
+      fetched: [withCriteria(1, '1', 'I'), withCriteria(2, '6', 'O')],
+    });
+
+    await service.runQueued(CLAIMED);
+
+    expect(await done).toBe('COMPLETED: Refresh completed. Scored 2 job(s), 0 failed to evaluate.');
+    expect(inserted.map((row) => row.job_id)).toEqual([1, 2]);
   });
 });
 

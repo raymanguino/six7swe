@@ -256,7 +256,7 @@ describe('profile search filters', () => {
     const response = await create({
       datePosted: 'since_last',
       experienceLevels: ['1', '2', '3', '4', '5', '6'],
-      jobTypes: ['F', 'P', 'C', 'T', 'I', 'V'],
+      jobTypes: ['F', 'P', 'C', 'T', 'I', 'V', 'O'],
       workplaceTypes: ['2', '2'],
       verifiedOnly: true,
     });
@@ -266,7 +266,7 @@ describe('profile search filters', () => {
       expect.objectContaining({
         datePosted: 'since_last',
         experienceLevels: ['1', '2', '3', '4', '5', '6'],
-        jobTypes: ['F', 'P', 'C', 'T', 'I', 'V'],
+        jobTypes: ['F', 'P', 'C', 'T', 'I', 'V', 'O'],
         workplaceTypes: ['2'],
         verifiedOnly: true,
       }),

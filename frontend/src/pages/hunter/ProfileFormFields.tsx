@@ -1,10 +1,53 @@
 import type { ProfileSearchFilters } from './types';
-import { DATE_POSTED_OPTIONS } from './filterSummary';
+import { DATE_POSTED_OPTIONS, EXPERIENCE_LEVEL_OPTIONS, JOB_TYPE_OPTIONS } from './filterSummary';
 import type { ProfileFormValues } from './profileForm';
 
 const LABEL = 'mb-1 block text-sm font-medium text-gray-700 dark:text-gray-300';
 const INPUT =
   'w-full rounded-lg border border-gray-300 px-3 py-2 text-sm dark:border-gray-600 dark:bg-gray-700 dark:text-white';
+
+/** Adds or removes `value`, keeping the list in the order of `order`. */
+function toggled<T extends string>(order: ReadonlyArray<{ value: T }>, current: T[], value: T) {
+  const next = current.includes(value)
+    ? current.filter((item) => item !== value)
+    : [...current, value];
+  return order.map((option) => option.value).filter((item) => next.includes(item));
+}
+
+interface CheckboxGroupProps<T extends string> {
+  legend: string;
+  options: ReadonlyArray<{ value: T; label: string }>;
+  selected: T[];
+  onChange: (next: T[]) => void;
+}
+
+function CheckboxGroup<T extends string>({
+  legend,
+  options,
+  selected,
+  onChange,
+}: CheckboxGroupProps<T>) {
+  return (
+    <fieldset>
+      <legend className={LABEL}>{legend}</legend>
+      <div className="flex flex-wrap gap-x-4 gap-y-2">
+        {options.map((option) => (
+          <label
+            key={option.value}
+            className="flex items-center gap-2 text-sm text-gray-700 dark:text-gray-300"
+          >
+            <input
+              type="checkbox"
+              checked={selected.includes(option.value)}
+              onChange={() => onChange(toggled(options, selected, option.value))}
+            />
+            {option.label}
+          </label>
+        ))}
+      </div>
+    </fieldset>
+  );
+}
 
 interface ProfileFormFieldsProps {
   values: ProfileFormValues;
@@ -127,6 +170,24 @@ export default function ProfileFormFields({
             </p>
           )}
         </div>
+
+        <p className="text-xs text-gray-500 dark:text-gray-400">
+          Experience level and employment type are applied after scraping: a job is skipped when its
+          page shows a level or type you did not choose, and kept when it shows none. Leave either
+          empty to accept any.
+        </p>
+        <CheckboxGroup
+          legend="Experience level"
+          options={EXPERIENCE_LEVEL_OPTIONS}
+          selected={filters.experienceLevels}
+          onChange={(experienceLevels) => setFilter({ experienceLevels })}
+        />
+        <CheckboxGroup
+          legend="Employment type"
+          options={JOB_TYPE_OPTIONS}
+          selected={filters.jobTypes}
+          onChange={(jobTypes) => setFilter({ jobTypes })}
+        />
       </fieldset>
     </div>
   );

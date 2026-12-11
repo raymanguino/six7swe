@@ -10,13 +10,21 @@ export type RefreshStep = 'PENDING' | 'FETCHING_JOBS' | 'FILTERING_JOBS';
 
 /** How far back a profile's search reaches; mirrors the backend's `DatePosted`. */
 export type DatePosted = '24h' | 'week' | 'month' | 'since_last';
+/** LinkedIn `f_E`: 1 internship, 2 entry, 3 associate, 4 mid-senior, 5 director, 6 executive. */
+export type ExperienceLevel = '1' | '2' | '3' | '4' | '5' | '6';
+/** LinkedIn `f_JT`: full-time, part-time, contract, temporary, internship, volunteer, other. */
+export type JobType = 'F' | 'P' | 'C' | 'T' | 'I' | 'V' | 'O';
+
 /**
- * The search filters the UI edits. LinkedIn's logged-out search ignores the
- * experience level, employment type, workplace type and verified filters, so
- * only the date is offered (#340); the API still stores the others.
+ * The search filters the UI edits. LinkedIn's logged-out search honours only
+ * the date (#340). Experience level and employment type are applied after
+ * scraping, from each job page (#350). Workplace type and verified are not
+ * offered; the API still stores them.
  */
 export interface ProfileSearchFilters {
   datePosted: DatePosted;
+  experienceLevels: ExperienceLevel[];
+  jobTypes: JobType[];
 }
 
 export interface SearchProfile extends ProfileSearchFilters {

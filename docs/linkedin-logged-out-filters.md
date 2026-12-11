@@ -40,8 +40,11 @@ logged-out private browser window; do not use the scraper.
 
 ## What follows
 
-- The profile columns `experience_levels`, `job_types`, `workplace_types` and
-  `verified_only` stay in the database and the API still accepts them, but neither
-  the URL nor the UI uses them. Filtering on them after scraping is #350.
+- Experience level and employment type are applied after scraping (#350): each job
+  page's criteria list shows a "Seniority level" and an "Employment type", and a
+  refresh skips a job whose known value the profile did not choose.
+- The profile columns `workplace_types` and `verified_only` stay in the database and
+  the API still accepts them, but nothing uses them: logged-out job pages show no
+  workplace field and no verified badge.
 - A search page lists only its first batch of results. Loading more through
   `seeMoreJobPostings` is #351.
