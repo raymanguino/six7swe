@@ -124,6 +124,28 @@ export const profiles = pgTable('profiles', {
   userNameUnique: unique().on(table.userId, table.name),
 }));
 
+/**
+ * A user's names for LinkedIn geoIds (#361), shown in place of the numeric id
+ * a profile's `location` holds. Display only: `profiles.location` stays the
+ * geoId and has no foreign key here, so renaming or deleting a name never
+ * touches a profile or its search. Each user has their own list.
+ */
+export const geoLocations = pgTable('geo_locations', {
+  id: serial('id').primaryKey(),
+  userId: integer('user_id')
+    .notNull()
+    .references(() => users.id, { onDelete: 'cascade' }),
+  geoId: varchar('geo_id', { length: 255 }).notNull(),
+  name: varchar('name', { length: 255 }).notNull(),
+  createdAt: timestamp('created_at').defaultNow(),
+  updatedAt: timestamp('updated_at').defaultNow(),
+}, (table) => ({
+  // Named so a unique violation tells which of the two a write repeated
+  // (`db/api/geoLocation.ts`).
+  userGeoIdUnique: unique('geo_locations_user_geo_id_unique').on(table.userId, table.geoId),
+  userNameUnique: unique('geo_locations_user_name_unique').on(table.userId, table.name),
+}));
+
 export const jobs = pgTable('jobs', {
   id: serial('id').primaryKey(),
   sourceId: jobSourceEnum('source_id').default('LINKEDIN'),
@@ -250,6 +272,9 @@ export type InsertUser = typeof users.$inferInsert;
 
 export type Profile = typeof profiles.$inferSelect;
 export type InsertProfile = typeof profiles.$inferInsert;
+
+export type GeoLocation = typeof geoLocations.$inferSelect;
+export type InsertGeoLocation = typeof geoLocations.$inferInsert;
 
 export type Job = typeof jobs.$inferSelect;
 export type InsertJob = typeof jobs.$inferInsert;
