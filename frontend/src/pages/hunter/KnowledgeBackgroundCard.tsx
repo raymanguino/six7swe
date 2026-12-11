@@ -26,9 +26,9 @@ export default function KnowledgeBackgroundCard() {
 
   useEffect(() => {
     let cancelled = false;
-    apiRequest('/job-hunt/knowledge')
+    apiRequest<KnowledgeStatus>('/job-hunt/knowledge')
       .then((data) => {
-        if (!cancelled) setStatus(data as KnowledgeStatus);
+        if (!cancelled) setStatus(data);
       })
       .catch((err: unknown) => {
         if (!cancelled) {

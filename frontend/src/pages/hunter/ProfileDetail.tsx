@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
+import Chip from '../../components/Chip';
 import { summarizeFilters } from './filterSummary';
 import RefreshPanel from './RefreshPanel';
 import JobList from './JobList';
@@ -62,11 +63,8 @@ export default function ProfileDetail() {
         {data && (
           <ul className="mt-2 flex flex-wrap gap-2" aria-label="Search filters">
             {summarizeFilters(data.profile, data.searchWindow).map((chip) => (
-              <li
-                key={chip}
-                className="rounded-full bg-gray-100 px-3 py-1 text-xs font-medium text-gray-700 dark:bg-gray-700 dark:text-gray-200"
-              >
-                {chip}
+              <li key={chip}>
+                <Chip>{chip}</Chip>
               </li>
             ))}
           </ul>

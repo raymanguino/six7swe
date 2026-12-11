@@ -63,11 +63,14 @@ export default function ProfileEditForm({
 
     try {
       if (saved && changes) {
-        const data = await apiRequest(`/job-hunt/profiles/${saved.id}`, {
-          method: 'PATCH',
-          body: JSON.stringify(changes),
-        });
-        const updated = data.profile as SearchProfile;
+        const data = await apiRequest<{ profile: SearchProfile }>(
+          `/job-hunt/profiles/${saved.id}`,
+          {
+            method: 'PATCH',
+            body: JSON.stringify(changes),
+          },
+        );
+        const updated = data.profile;
         // The response is for this form's profile; never show another one's values.
         if (updated.id !== saved.id) throw new Error('Saved a different profile than expected');
         setValues(formFromProfile(updated));

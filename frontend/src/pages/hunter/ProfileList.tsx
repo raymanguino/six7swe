@@ -33,9 +33,9 @@ export default function ProfileList() {
     try {
       setLoading(true);
       setError(null);
-      const data = await apiRequest('/job-hunt/profiles');
+      const data = await apiRequest<{ profiles?: SearchProfile[] }>('/job-hunt/profiles');
       if (request !== latestLoad.current) return;
-      setProfiles((data.profiles ?? []) as SearchProfile[]);
+      setProfiles(data.profiles ?? []);
     } catch (err) {
       if (request !== latestLoad.current) return;
       setError(err instanceof Error ? err.message : 'Failed to load profiles');

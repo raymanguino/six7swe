@@ -67,10 +67,10 @@ export default function RefreshPanel({
         if (!live()) return;
         let next: RefreshStatusRow;
         try {
-          const data = await apiRequest(
+          const data = await apiRequest<{ refreshStatus: RefreshStatusRow }>(
             `/job-hunt/profiles/${profileId}/jobs/refresh/${refreshId}`,
           );
-          next = data.refreshStatus as RefreshStatusRow;
+          next = data.refreshStatus;
         } catch (err) {
           if (!live()) return;
           failures += 1;
@@ -101,10 +101,12 @@ export default function RefreshPanel({
   /** Reads the latest run, and keeps watching it when it is still going. */
   const readLatest = useCallback(
     (live: () => boolean) => {
-      apiRequest(`/job-hunt/profiles/${profileId}/jobs/refresh/latest`)
+      apiRequest<{ refresh?: RefreshStatusRow | null }>(
+        `/job-hunt/profiles/${profileId}/jobs/refresh/latest`,
+      )
         .then((data) => {
           if (!live()) return;
-          const latest = (data.refresh ?? null) as RefreshStatusRow | null;
+          const latest = data.refresh ?? null;
           setLoadError(null);
           setStatus(latest);
           if (latest !== null && isRunning(latest)) poll(latest.id);
@@ -132,9 +134,12 @@ export default function RefreshPanel({
     setLoadError(null);
 
     try {
-      const data = await apiRequest(`/job-hunt/profiles/${profileId}/jobs/refresh`, {
-        method: 'POST',
-      });
+      const data = await apiRequest<{ refreshStatusId: number }>(
+        `/job-hunt/profiles/${profileId}/jobs/refresh`,
+        {
+          method: 'POST',
+        },
+      );
       if (!live()) return;
       setStatus({
         id: data.refreshStatusId,
@@ -146,7 +151,7 @@ export default function RefreshPanel({
         createdAt: null,
         updatedAt: null,
       });
-      poll(data.refreshStatusId as number);
+      poll(data.refreshStatusId);
     } catch (err) {
       if (!live()) return;
       setError(err instanceof Error ? err.message : 'Failed to start refresh');
