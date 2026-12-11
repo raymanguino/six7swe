@@ -2,6 +2,7 @@ import {
   classifyMoreBatch,
   countBaseCards,
   collectSearchBatches,
+  moreBatchFromJobs,
   type MoreBatch,
 } from '../../services/jobFetchers/linkedin/pagination';
 import {
@@ -95,6 +96,32 @@ describe('collectSearchBatches', () => {
     expect(collected.endedBecause).toBe('stopped');
     expect(collected.stopReason).toBe('redirected to /authwall');
     expect(collected.jobs).toHaveLength(4);
+  });
+
+  it('stops, keeping what it has, when a batch of cards is unreadable', async () => {
+    const snapshot = {
+      url: 'https://www.linkedin.com/jobs-guest/x',
+      title: '',
+      html: '<li><div class="base-card"></div></li>',
+    };
+    const unreadable = moreBatchFromJobs(snapshot, []);
+    expect(unreadable.kind).toBe('stopped');
+    const { result } = run([{ kind: 'jobs', jobs: jobs('4'), cards: 1 }, unreadable], 5);
+    const collected = await result;
+    expect(collected.endedBecause).toBe('stopped');
+    expect(collected.stopReason).toBe(
+      unreadable.kind === 'stopped' ? unreadable.reason : undefined,
+    );
+    expect(collected.jobs).toHaveLength(4);
+  });
+
+  it('reads a batch with jobs as jobs', () => {
+    const snapshot = { url: 'u', title: '', html: '<div class="base-card"></div>' };
+    expect(moreBatchFromJobs(snapshot, jobs('9'))).toEqual({
+      kind: 'jobs',
+      jobs: jobs('9'),
+      cards: 1,
+    });
   });
 
   it('drops job ids already seen and stops when a batch adds none', async () => {

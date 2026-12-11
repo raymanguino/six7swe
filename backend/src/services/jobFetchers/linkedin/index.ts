@@ -6,7 +6,13 @@ import { retry } from '../../../util';
 import { JobFetcher, JobFetcherSearchResults, newBrowser, newPage } from '..';
 import { loadLinkedInSearchConfig } from '../../../config/linkedinSearch';
 import { buildLinkedInJobListUrl, buildLinkedInSeeMoreUrl, sanitizeJobLink } from './url';
-import { classifyMoreBatch, collectSearchBatches, countBaseCards, type MoreBatch } from './pagination';
+import {
+  classifyMoreBatch,
+  collectSearchBatches,
+  countBaseCards,
+  moreBatchFromJobs,
+  type MoreBatch,
+} from './pagination';
 import * as scraper from './scraper';
 import {
   SEARCH_SETTLED_SELECTOR,
@@ -50,12 +56,15 @@ export class LinkedIn implements JobFetcher {
   /**
    * The first search page, then up to `LINKEDIN_MAX_EXTRA_BATCHES` more from
    * "See more jobs" (#351). Only the first page can fail the search: a later
-   * batch that is blocked, empty or unreadable ends the loading and keeps
+   * batch that is blocked, empty or unreadable (cards the scraper could not
+   * read are a stop, not the end of the results) ends the loading and keeps
    * what was already found.
    */
   async fetchSearchResults(query: JobSearchQuery): Promise<JobFetcherSearchResults> {
     const first = await this.fetchFirstPage(query);
-    const { maxExtraBatches, pauseMs } = loadLinkedInSearchConfig(process.env, (message) => this.logger?.warn(message));
+    const { maxExtraBatches, pauseMs } = loadLinkedInSearchConfig(process.env, (message) =>
+      this.logger?.warn(message),
+    );
     const collected = await collectSearchBatches({
       firstBatch: first.jobs,
       firstBatchCards: first.cards,
@@ -79,6 +88,8 @@ export class LinkedIn implements JobFetcher {
   /** One "See more jobs" request: a single attempt, never throws. */
   private async fetchMoreBatch(query: JobSearchQuery, start: number): Promise<MoreBatch> {
     const url = buildLinkedInSeeMoreUrl(query.keywords, query.geoId, query.filters, start);
+    const closeFailed = (err: unknown) =>
+      this.logger?.warn({ err }, 'LinkedIn: closing a search page failed');
     let page: Page | undefined;
     try {
       page = await newPage(await this.getBrowser());
@@ -94,13 +105,11 @@ export class LinkedIn implements JobFetcher {
       for (const job of jobs) {
         if (job.link) job.link = sanitizeJobLink(job.link);
       }
-      return jobs.length > 0
-        ? { kind: 'jobs', jobs, cards: countBaseCards(snapshot.html) }
-        : { kind: 'empty' };
+      return moreBatchFromJobs(snapshot, jobs);
     } catch (error) {
       return { kind: 'stopped', reason: navigationFailureMessage(error) };
     } finally {
-      await page?.close().catch(() => undefined);
+      await page?.close().catch(closeFailed);
     }
   }
 
@@ -150,7 +159,11 @@ export class LinkedIn implements JobFetcher {
       } catch (error) {
         causes.push(navigationFailureMessage(error));
       } finally {
-        await page.close().catch(() => undefined);
+        await page
+          .close()
+          .catch((err: unknown) =>
+            this.logger?.warn({ err }, 'LinkedIn: closing a search page failed'),
+          );
       }
     }
     throw new Error(combineAttemptFailures(causes));

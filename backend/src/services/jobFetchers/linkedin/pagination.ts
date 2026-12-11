@@ -1,5 +1,5 @@
 import type { JobInput } from '../../../db/api/job';
-import { classifySearchPage, type SearchPageSnapshot } from './searchPage';
+import { classifySearchPage, unreadableCardsMessage, type SearchPageSnapshot } from './searchPage';
 
 type SearchJob = Partial<JobInput>;
 
@@ -112,4 +112,15 @@ export function classifyMoreBatch(
       : { kind: 'stopped', reason: `unrecognised page: ${outcome.excerpt}` };
   }
   return { kind: 'stopped', reason: outcome.reason };
+}
+
+/**
+ * The outcome of a page classified as cards, once the scraper has read it.
+ * Cards that yield no job are unreadable (a changed layout), which is a stop
+ * with a reason like the first page's, not the end of the results.
+ */
+export function moreBatchFromJobs(snapshot: SearchPageSnapshot, jobs: Array<SearchJob>): MoreBatch {
+  return jobs.length > 0
+    ? { kind: 'jobs', jobs, cards: countBaseCards(snapshot.html) }
+    : { kind: 'stopped', reason: unreadableCardsMessage(snapshot) };
 }
