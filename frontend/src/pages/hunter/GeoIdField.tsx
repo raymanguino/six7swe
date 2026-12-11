@@ -2,7 +2,9 @@ import { useId, useState } from 'react';
 import {
   GEO_ID_PATTERN,
   geoLocationErrorMessage,
+  enterSelection,
   matchingLocations,
+  nextActiveIndex,
   type GeoLocation,
 } from './geoLocations';
 import type { GeoLocations } from './useGeoLocations';
@@ -36,6 +38,7 @@ export default function GeoIdField({ value, onChange, geo }: GeoIdFieldProps) {
   const name = geo.names.get(typed);
   const options = matchingLocations(geo.locations, typed);
   const expanded = open && options.length > 0;
+  const invalid = typed !== '' && !GEO_ID_PATTERN.test(typed);
   const canName = GEO_ID_PATTERN.test(typed) && name === undefined;
 
   const pick = (location: GeoLocation) => {
@@ -49,11 +52,14 @@ export default function GeoIdField({ value, onChange, geo }: GeoIdFieldProps) {
       event.preventDefault();
       if (options.length === 0) return;
       setOpen(true);
-      const step = event.key === 'ArrowDown' ? 1 : -1;
-      setActive((current) => (current + step + options.length) % options.length);
-    } else if (event.key === 'Enter' && expanded && options[active]) {
-      event.preventDefault();
-      pick(options[active]);
+      const key = event.key;
+      setActive((current) => nextActiveIndex(current, key, options.length));
+    } else if (event.key === 'Enter' && expanded) {
+      const choice = enterSelection(options, active, typed);
+      if (choice) {
+        event.preventDefault();
+        pick(choice);
+      }
     } else if (event.key === 'Escape' && expanded) {
       event.preventDefault();
       setOpen(false);
@@ -88,6 +94,7 @@ export default function GeoIdField({ value, onChange, geo }: GeoIdFieldProps) {
         aria-controls={listId}
         aria-autocomplete="list"
         aria-activedescendant={expanded && active >= 0 ? `${uid}-opt-${active}` : undefined}
+        aria-invalid={invalid ? true : undefined}
         aria-describedby={hintId}
         autoComplete="off"
         value={value}
@@ -130,7 +137,11 @@ export default function GeoIdField({ value, onChange, geo }: GeoIdFieldProps) {
       </ul>
 
       <p id={hintId} className="mt-1 text-xs text-gray-500 dark:text-gray-400">
-        {name ? `Named: ${name}` : 'Numeric region id, not a city name.'}
+        {name
+          ? `Named: ${name}`
+          : invalid
+            ? 'Pick a saved name or type a numeric id.'
+            : 'Numeric region id, not a city name.'}
         {canName && !naming && (
           <>
             {' '}
@@ -171,6 +182,14 @@ export default function GeoIdField({ value, onChange, geo }: GeoIdFieldProps) {
             {saving ? 'Saving...' : 'Save'}
           </button>
         </div>
+      )}
+      {geo.loadError && (
+        <p className="mt-1 text-xs text-red-600 dark:text-red-300">
+          Couldn&apos;t load saved names.{' '}
+          <button type="button" onClick={() => void geo.reload()} className="underline">
+            Retry
+          </button>
+        </p>
       )}
       {error && (
         <p role="alert" className="mt-1 text-xs text-red-600 dark:text-red-300">

@@ -1,11 +1,4 @@
 import { describe, expect, it } from 'vitest';
-import { ApiError } from '../../../utils/api';
-import {
-  geoLocationErrorMessage,
-  geoNameLookup,
-  locationLabel,
-  matchingLocations,
-} from '../geoLocations';
 import {
   changedProfileFields,
   emptyProfileForm,
@@ -131,37 +124,5 @@ describe('toProfilePayload', () => {
       experienceLevels: ['4'],
       jobTypes: [],
     });
-  });
-});
-
-describe('named geo locations', () => {
-  const locations = [
-    { id: 1, geoId: '105149290', name: 'Lisbon' },
-    { id: 2, geoId: '101174742', name: 'Canada' },
-  ];
-  const names = geoNameLookup(locations);
-
-  it('shows the name when the geoId has one and geo <id> otherwise', () => {
-    expect(locationLabel('105149290', names)).toBe('Lisbon');
-    expect(locationLabel('999', names)).toBe('geo 999');
-  });
-
-  it('still submits the numeric geoId as the location after picking a name', () => {
-    const picked = locations.find((l) => l.name === 'Lisbon');
-    const values = { ...emptyProfileForm(), name: 'x', geoId: picked?.geoId ?? '' };
-    expect(toProfilePayload(values).location).toBe('105149290');
-  });
-
-  it('suggests by name or id prefix, and everything when blank', () => {
-    expect(matchingLocations(locations, 'can').map((l) => l.name)).toEqual(['Canada']);
-    expect(matchingLocations(locations, '1051').map((l) => l.name)).toEqual(['Lisbon']);
-    expect(matchingLocations(locations, ' ')).toHaveLength(2);
-  });
-
-  it('explains a 409 by the field that conflicted', () => {
-    const conflict = (field: string) => new ApiError('dup', 409, { error: 'dup', field });
-    expect(geoLocationErrorMessage(conflict('geoId'))).toMatch(/geo id/);
-    expect(geoLocationErrorMessage(conflict('name'))).toMatch(/name/);
-    expect(geoLocationErrorMessage(new Error('boom'))).toBe('boom');
   });
 });

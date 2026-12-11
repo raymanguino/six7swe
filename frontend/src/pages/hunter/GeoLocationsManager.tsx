@@ -14,7 +14,7 @@ export default function GeoLocationsManager({ geo }: { geo: GeoLocations }) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
-  if (geo.locations.length === 0) return null;
+  if (geo.locations.length === 0 && !geo.loadError) return null;
 
   const run = async (action: () => Promise<void>) => {
     if (busy) return;
@@ -45,6 +45,14 @@ export default function GeoLocationsManager({ geo }: { geo: GeoLocations }) {
       {error && (
         <p role="alert" className="text-xs text-red-600 dark:text-red-300">
           {error}
+        </p>
+      )}
+      {geo.loadError && (
+        <p className="text-xs text-red-600 dark:text-red-300">
+          Couldn&apos;t load saved names.{' '}
+          <button type="button" onClick={() => void geo.reload()} className="underline">
+            Retry
+          </button>
         </p>
       )}
       <ul className="space-y-2">
@@ -83,7 +91,12 @@ export default function GeoLocationsManager({ geo }: { geo: GeoLocations }) {
                   >
                     Save
                   </button>
-                  <button type="button" onClick={() => setEditingId(null)} className={LINK}>
+                  <button
+                    type="button"
+                    onClick={() => setEditingId(null)}
+                    disabled={busy}
+                    className={LINK}
+                  >
                     Cancel
                   </button>
                 </>
@@ -103,7 +116,12 @@ export default function GeoLocationsManager({ geo }: { geo: GeoLocations }) {
                   </button>
                   <button
                     type="button"
-                    onClick={() => void run(() => geo.remove(location.id))}
+                    onClick={() =>
+                      void run(async () => {
+                        await geo.remove(location.id);
+                        setEditingId((current) => (current === location.id ? null : current));
+                      })
+                    }
                     disabled={busy}
                     aria-label={`Delete ${location.name}`}
                     className="text-sm font-medium text-red-600 hover:underline disabled:opacity-50"
