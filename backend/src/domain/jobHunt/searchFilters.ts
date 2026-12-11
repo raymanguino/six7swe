@@ -33,6 +33,9 @@ export interface ProfileSearchFilters {
 }
 
 /**
+ * Only `datePosted` is sent to LinkedIn; its logged-out search ignores the
+ * rest (#340), which stay stored for a possible filter after scraping (#350).
+ *
  * The filters every profile had before they were configurable (mid-senior,
  * any workplace type, past 24 hours, no employment-type filter, not
  * verified-only). The column defaults in the schema match these, so an
