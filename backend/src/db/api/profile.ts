@@ -1,6 +1,7 @@
 import { eq, and, asc, sql } from 'drizzle-orm';
 import { db } from '../index';
 import { profiles, users, type Profile } from '../schema/jobHunt';
+import { deleteExcludedMatches } from './profileJob';
 import type { ProfileSearchFilters } from '../../domain/jobHunt/searchFilters';
 
 export interface ProfileService {
@@ -90,10 +91,7 @@ export async function getProfilesForUser(userId: number): Promise<Profile[]> {
  * Every read of another user's profile goes through this, so a caller cannot
  * reach a profile by guessing its id.
  */
-export async function getProfileForUser(
-  id: number,
-  userId: number,
-): Promise<Profile | null> {
+export async function getProfileForUser(id: number, userId: number): Promise<Profile | null> {
   const [profile] = await db
     .select()
     .from(profiles)
@@ -137,13 +135,20 @@ export async function updateProfile(
     updates.additionalContext = input.additionalContext;
   }
 
-  const [profile] = await db
-    .update(profiles)
-    .set(updates)
-    .where(and(eq(profiles.id, id), eq(profiles.userId, userId)))
-    .returning();
+  return await db.transaction(async (tx) => {
+    const [profile] = await tx
+      .update(profiles)
+      .set(updates)
+      .where(and(eq(profiles.id, id), eq(profiles.userId, userId)))
+      .returning();
+    if (!profile) return null;
 
-  return profile ?? null;
+    // A narrowed filter leaves matches the profile no longer wants (#355).
+    if (input.experienceLevels !== undefined || input.jobTypes !== undefined) {
+      await deleteExcludedMatches(tx, profile);
+    }
+    return profile;
+  });
 }
 
 export async function deleteProfile(id: number, userId: number): Promise<boolean> {

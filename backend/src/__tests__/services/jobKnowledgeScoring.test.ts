@@ -196,6 +196,7 @@ function build(options: {
       setJobRequirements,
     } as never,
     profileJobService: {
+      pruneExcludedMatches: async () => undefined,
       getMatchKeysForProfile: async () => existing.map((match) => match.key),
       bulkInsertProfileJobs: async (rows: InsertProfileJobInput[]) => {
         inserted.push(...rows);

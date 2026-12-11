@@ -178,7 +178,9 @@ interface RunBackground {
  * A job to score, with the hash its match row records and any requirements
  * already extracted for it.
  */
-type JobToScore = JobForMatching & Pick<Job, 'id' | 'hash' | 'requirements' | 'requirementsHash'>;
+type JobToScore = JobForMatching &
+  Pick<Job, 'id' | 'hash' | 'requirements' | 'requirementsHash'> &
+  Partial<Pick<Job, 'seniorityLevel' | 'employmentType'>>;
 
 interface ScoredBatch {
   scored: number;
@@ -323,6 +325,10 @@ function buildJobRefresh(options: JobRefreshServiceOptions) {
     } catch (error) {
       throw new KnowledgeUnavailableError({ cause: error });
     }
+    // A job's seniority or employment type can be filled in after it was
+    // matched, which excludes the match without any profile edit. Delete
+    // those first, so they are neither counted as stale nor rescored (#355).
+    await profileJobService.pruneExcludedMatches(profile);
     const keys = await profileJobService.getMatchKeysForProfile(profileId);
     if (!keys.some((key) => isScoreStale(key.knowledgeVersion, version))) {
       return { refreshStatusId: null };
@@ -528,6 +534,7 @@ function buildJobRefresh(options: JobRefreshServiceOptions) {
       const background = await loadBackground(source);
       claim.assertHeld();
 
+      await profileJobService.pruneExcludedMatches(profile);
       const keys = await profileJobService.getMatchKeysForProfile(profile.id);
       const staleIds = keys
         .filter((key) => isScoreStale(key.knowledgeVersion, background.version))
@@ -617,6 +624,38 @@ function buildJobRefresh(options: JobRefreshServiceOptions) {
   }
 
   /**
+   * Scoring takes minutes, and the profile was loaded before it began. The
+   * insert upserts, so a match for a job the profile's filters excluded in
+   * the meantime (#355) would come back; drop those rows against the
+   * profile's current filters. A profile deleted meanwhile has nothing to keep.
+   * A filter narrowed in the milliseconds between this read and the upsert
+   * still lets a row through; the next narrowing, refresh or rescore prunes it.
+   */
+  async function withoutExcludedByCurrentFilters(
+    profileId: number,
+    jobsScored: readonly JobToScore[],
+    rows: InsertProfileJobInput[],
+  ): Promise<InsertProfileJobInput[]> {
+    if (rows.length === 0) return rows;
+    const current = await profileService.getProfileById(profileId);
+    if (!current) return [];
+    const byId = new Map(jobsScored.map((job) => [job.id, job]));
+    return rows.filter((row) => {
+      const job = byId.get(row.job_id);
+      return (
+        !job ||
+        matchesJobCriteria(
+          {
+            seniorityLevel: job.seniorityLevel ?? null,
+            employmentType: job.employmentType ?? null,
+          },
+          current,
+        )
+      );
+    });
+  }
+
+  /**
    * Retrieves background for each job, scores it and stores the matches.
    * Each row records the corpus version its chunks came from, so a corpus
    * change during the run leaves that row stale rather than mislabelled.
@@ -703,9 +742,11 @@ function buildJobRefresh(options: JobRefreshServiceOptions) {
       .map((entry) => entry.row);
 
     claim.assertHeld();
-    await profileJobService.bulkInsertProfileJobs(rows);
+    const kept = await withoutExcludedByCurrentFilters(profile.id, toScore, rows);
+    if (kept.length > 0) await profileJobService.bulkInsertProfileJobs(kept);
 
-    return { scored: rows.length, failed: evaluations.length - rows.length };
+    // Rows dropped for the current filters were evaluated, not failed.
+    return { scored: kept.length, failed: evaluations.length - rows.length };
   }
 
   return { enqueue, rescore, runQueued };

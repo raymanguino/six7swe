@@ -332,6 +332,7 @@ describe('job refresh claim loss', () => {
       } as never,
       profileJobService: {
         // Every job was scored against an older corpus, so a rescore redoes them all.
+        pruneExcludedMatches: async () => undefined,
         getMatchKeysForProfile: async () =>
           jobs.map((job) => ({ jobId: job.id, jobHash: 'old', knowledgeVersion: 1 })),
         bulkInsertProfileJobs,
@@ -392,6 +393,123 @@ describe('job refresh claim loss', () => {
     expect(bulkInsertProfileJobs).not.toHaveBeenCalled();
     expect(statuses).not.toContain('FAILED');
     expect(statuses).not.toContain('COMPLETED');
+  });
+});
+
+describe('a filter narrowed while a rescore is scoring (#355)', () => {
+  const OWNER_SUB = 'owner-sub';
+  const MATCH = {
+    score: 80,
+    band: 'TOP' as const,
+    analysis: 'Strong fit',
+    matchedSkills: ['TypeScript'],
+    gaps: [],
+    summary: 'Good match',
+  };
+
+  const job = (id: number, seniorityLevel: Job['seniorityLevel']): Job =>
+    ({
+      id,
+      sourceId: 'LINKEDIN',
+      sourceJobId: `src-${id}`,
+      link: `https://example.com/jobs/${id}`,
+      company: 'Acme',
+      position: `Engineer ${id}`,
+      description: 'Build TypeScript services',
+      location: 'Remote',
+      datePosted: null,
+      hash: `hash-${id}`,
+      requirements: null,
+      requirementsHash: null,
+      seniorityLevel,
+      employmentType: null,
+      createdAt: new Date(),
+      updatedAt: new Date(),
+    }) as Job;
+
+  /** A rescore of `jobs`, all stale; `profileAfter` is what the profile reads once scoring starts. */
+  async function runRescore(
+    jobs: Job[],
+    profileAfter: (narrowed: boolean) => ReturnType<typeof makeProfile> | null,
+  ) {
+    let narrowed = false;
+    matchJobMock.mockReset();
+    matchJobMock.mockImplementation(async () => {
+      // The user narrows the filter while the model is scoring.
+      narrowed = true;
+      return MATCH;
+    });
+    const bulkInsertProfileJobs = jest.fn(async () => []);
+    const pruneExcludedMatches = jest.fn(async () => undefined);
+    let ended: () => void = () => undefined;
+    const done = new Promise<void>((resolve) => {
+      ended = resolve;
+    });
+    const service = createJobRefreshRunner({
+      jobFetchService: { runJobFetch: async () => undefined },
+      jobService: { getJobsByIds: async () => jobs } as never,
+      profileJobService: {
+        pruneExcludedMatches,
+        getMatchKeysForProfile: async () =>
+          jobs.map((j) => ({ jobId: j.id, jobHash: j.hash, knowledgeVersion: 1 })),
+        bulkInsertProfileJobs,
+      } as never,
+      profileService: {
+        getProfileById: async () => profileAfter(narrowed),
+        getProfileOwnerAuthId: async () => OWNER_SUB,
+      } as never,
+      refreshStatusService: {
+        getActiveRefreshForProfile: async () => null,
+        newProfileRefreshStatus: async () => ({ id: 42 }),
+        updateRefreshStatus: async (_id: number, _by: string, options: { status?: string }) => {
+          if (options.status === 'COMPLETED' || options.status === 'FAILED') ended();
+          return true;
+        },
+        heartbeatRefresh: async () => true,
+      } as never,
+      knowledge: {
+        source: {
+          getVersion: jest.fn().mockResolvedValue(2),
+          retrieve: jest.fn().mockResolvedValue({ version: 2, chunks: [] }),
+          getBackgroundSummary: jest.fn().mockResolvedValue([]),
+          getSummary: jest.fn().mockResolvedValue({ documentCount: 1, updatedAt: null }),
+        },
+        ownerAuthId: OWNER_SUB,
+      },
+      logger,
+      matchConcurrency: 1,
+      heartbeatMs: 5,
+      claimant: 'worker-1',
+    });
+
+    await service.rescore({ profileId: 1 });
+    await done;
+    return { bulkInsertProfileJobs, pruneExcludedMatches };
+  }
+
+  it('does not write back a match the profile now excludes', async () => {
+    const { bulkInsertProfileJobs } = await runRescore([job(1, '5'), job(2, '4')], (narrowed) =>
+      makeProfile(narrowed ? { experienceLevels: ['4'] } : {}),
+    );
+
+    expect(bulkInsertProfileJobs).toHaveBeenCalledTimes(1);
+    const rows = (bulkInsertProfileJobs.mock.calls[0] as unknown as [{ job_id: number }[]])[0];
+    expect(rows.map((row) => row.job_id)).toEqual([2]);
+  });
+
+  it('prunes excluded matches before it looks for stale ones, on the start and in the run', async () => {
+    const { pruneExcludedMatches } = await runRescore([job(1, '4')], () => makeProfile());
+
+    expect(pruneExcludedMatches).toHaveBeenCalledTimes(2);
+    expect(pruneExcludedMatches).toHaveBeenCalledWith(expect.objectContaining({ id: 1 }));
+  });
+
+  it('writes nothing, and does not throw, when the profile was deleted while scoring', async () => {
+    const { bulkInsertProfileJobs } = await runRescore([job(1, '4')], (narrowed) =>
+      narrowed ? null : makeProfile(),
+    );
+
+    expect(bulkInsertProfileJobs).not.toHaveBeenCalled();
   });
 });
 
