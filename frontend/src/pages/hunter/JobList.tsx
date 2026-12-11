@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { apiRequest } from '../../utils/api';
-import type { MatchBand, MatchKnowledgeState, ProfileJob, RefreshStatusRow } from './types';
+import MatchCriteria from './MatchCriteria';
+import type { Job, MatchBand, MatchKnowledgeState, ProfileJob, RefreshStatusRow } from './types';
 
 const RESCORE_POLL_MS = 3000;
 /** Consecutive failed status polls before the rescore is reported as lost. */
@@ -16,6 +17,8 @@ interface MatchWithDetails extends ProfileJob {
     position: string;
     location: string | null;
     datePosted: string | null;
+    seniorityLevel: Job['seniorityLevel'];
+    employmentType: Job['employmentType'];
   };
 }
 
@@ -296,6 +299,10 @@ export default function JobList({
                   {match.job.location ? ` · ${match.job.location}` : ''}
                   {match.job.datePosted ? ` · ${match.job.datePosted}` : ''}
                 </p>
+                <MatchCriteria
+                  seniorityLevel={match.job.seniorityLevel}
+                  employmentType={match.job.employmentType}
+                />
               </div>
 
               <div className="flex items-center gap-2">
