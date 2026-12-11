@@ -6,15 +6,15 @@
  */
 
 jest.mock('../../db/index', () => ({
-  db: { insert: jest.fn(), update: jest.fn() },
+  db: { insert: jest.fn() },
 }));
 
 import { DrizzleQueryError } from 'drizzle-orm';
 import { db } from '../../db/index';
-import { createGeoLocation, updateGeoLocation } from '../../db/api/geoLocation';
+import { createGeoLocation } from '../../db/api/geoLocation';
 import { GeoLocationConflictError } from '../../domain/jobHunt';
 
-const mockDb = db as unknown as { insert: jest.Mock; update: jest.Mock };
+const mockDb = db as unknown as { insert: jest.Mock };
 
 function wrapped(code: string, constraintName?: string): DrizzleQueryError {
   const cause = Object.assign(new Error('driver error'), {
@@ -31,18 +31,10 @@ function insertRejects(error: unknown): void {
   });
 }
 
-/** update(...).set(...).where(...).returning() rejecting with the given error. */
-function updateRejects(error: unknown): void {
-  mockDb.update.mockReturnValue({
-    set: () => ({ where: () => ({ returning: () => Promise.reject(error) }) }),
-  });
-}
-
 const input = { userId: 1, geoId: '105149290', name: 'Toronto' };
 
 beforeEach(() => {
   mockDb.insert.mockReset();
-  mockDb.update.mockReset();
 });
 
 it.each([
@@ -57,19 +49,14 @@ it.each([
   expect((error as GeoLocationConflictError).field).toBe(field);
 });
 
-it('reports a repeated name on update as a name conflict', async () => {
-  updateRejects(wrapped('23505', 'geo_locations_user_name_unique'));
-
-  const error = await updateGeoLocation(3, 1, { name: 'Toronto' }).catch((e: unknown) => e);
-
-  expect(error).toBeInstanceOf(GeoLocationConflictError);
-  expect((error as GeoLocationConflictError).field).toBe('name');
-});
-
 it.each([
   ['another constraint', wrapped('23505', 'some_other_unique')],
   ['a unique violation with no constraint name', wrapped('23505')],
   ['a different error', wrapped('23503', 'geo_locations_user_id_users_id_fk')],
+  [
+    'a constraint name on a node other than the violation',
+    Object.assign(wrapped('23505'), { constraint_name: 'geo_locations_user_name_unique' }),
+  ],
 ])('rethrows %s unchanged', async (_label, failure) => {
   insertRejects(failure);
 

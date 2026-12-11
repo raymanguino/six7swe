@@ -1,7 +1,7 @@
 import { and, asc, eq } from 'drizzle-orm';
 import { db } from '../index';
 import { geoLocations, type GeoLocation } from '../schema/jobHunt';
-import { isUniqueViolation } from '../uniqueViolation';
+import { uniqueViolationConstraint } from '../uniqueViolation';
 import { GeoLocationConflictError, type GeoLocationConflictField } from '../../domain/jobHunt';
 
 /**
@@ -26,33 +26,19 @@ const CONSTRAINT_FIELDS: ReadonlyMap<string, GeoLocationConflictField> = new Map
   ['geo_locations_user_name_unique', 'name'],
 ]);
 
-/** Bound on the `.cause` walk, as in `isUniqueViolation`. */
-const MAX_CAUSE_DEPTH = 10;
-
 /**
- * The field a unique violation repeated, read from the constraint name the
- * driver reports somewhere in the `.cause` chain; null when it is not one of
- * this table's constraints.
+ * Runs a write, turning a unique violation on one of this table's constraints
+ * into {@link GeoLocationConflictError}; other errors pass through unchanged.
  */
-function conflictField(error: unknown): GeoLocationConflictField | null {
-  let current: unknown = error;
-  for (let depth = 0; depth < MAX_CAUSE_DEPTH; depth += 1) {
-    if (typeof current !== 'object' || current === null) return null;
-    const constraint = (current as { constraint_name?: unknown }).constraint_name;
-    const field = typeof constraint === 'string' ? CONSTRAINT_FIELDS.get(constraint) : undefined;
-    if (field) return field;
-    current = (current as { cause?: unknown }).cause;
-  }
-  return null;
-}
-
-/** Rethrows a unique violation on this table as {@link GeoLocationConflictError}. */
-function rethrowConflict(error: unknown): never {
-  if (isUniqueViolation(error)) {
-    const field = conflictField(error);
+async function mapConflicts<T>(write: () => Promise<T>): Promise<T> {
+  try {
+    return await write();
+  } catch (error) {
+    const constraint = uniqueViolationConstraint(error);
+    const field = constraint === null ? undefined : CONSTRAINT_FIELDS.get(constraint);
     if (field) throw new GeoLocationConflictError(field);
+    throw error;
   }
-  throw error;
 }
 
 /** The user's mappings, sorted by name. */
@@ -66,15 +52,12 @@ export async function getGeoLocationsForUser(userId: number): Promise<GeoLocatio
 
 /** Throws {@link GeoLocationConflictError} when the user already has the geoId or name. */
 export async function createGeoLocation(input: CreateGeoLocationInput): Promise<GeoLocation> {
-  let row: GeoLocation | undefined;
-  try {
-    [row] = await db
+  const [row] = await mapConflicts(() =>
+    db
       .insert(geoLocations)
       .values({ userId: input.userId, geoId: input.geoId, name: input.name })
-      .returning();
-  } catch (error) {
-    rethrowConflict(error);
-  }
+      .returning(),
+  );
   if (!row) {
     throw new Error('Failed to create geo location');
   }
@@ -95,16 +78,14 @@ export async function updateGeoLocation(
   if (input.geoId !== undefined) updates.geoId = input.geoId;
   if (input.name !== undefined) updates.name = input.name;
 
-  try {
-    const [row] = await db
+  const [row] = await mapConflicts(() =>
+    db
       .update(geoLocations)
       .set(updates)
       .where(and(eq(geoLocations.id, id), eq(geoLocations.userId, userId)))
-      .returning();
-    return row ?? null;
-  } catch (error) {
-    rethrowConflict(error);
-  }
+      .returning(),
+  );
+  return row ?? null;
 }
 
 /** Deletes a mapping the user owns; false when the user has none with this id. */
