@@ -1,6 +1,8 @@
 import type { ProfileSearchFilters } from './types';
 import { DATE_POSTED_OPTIONS, EXPERIENCE_LEVEL_OPTIONS, JOB_TYPE_OPTIONS } from './filterSummary';
 import type { ProfileFormValues } from './profileForm';
+import GeoIdField from './GeoIdField';
+import type { GeoLocations } from './useGeoLocations';
 
 const LABEL = 'mb-1 block text-sm font-medium text-gray-700 dark:text-gray-300';
 const INPUT =
@@ -54,6 +56,7 @@ interface ProfileFormFieldsProps {
   onChange: (patch: Partial<ProfileFormValues>) => void;
   /** Why the keywords cannot be saved, shown under the keywords input. */
   keywordError?: string | null;
+  geo: GeoLocations;
 }
 
 /** Every input a search profile has, search filters included; the parent owns the form. */
@@ -61,6 +64,7 @@ export default function ProfileFormFields({
   values,
   onChange,
   keywordError,
+  geo,
 }: ProfileFormFieldsProps) {
   const setFilter = (patch: Partial<ProfileSearchFilters>) =>
     onChange({ filters: { ...values.filters, ...patch } });
@@ -107,24 +111,7 @@ export default function ProfileFormFields({
           )}
         </div>
 
-        <div>
-          <label htmlFor="profile-geo" className={LABEL}>
-            LinkedIn geo id
-          </label>
-          <input
-            id="profile-geo"
-            value={values.geoId}
-            onChange={(e) => onChange({ geoId: e.target.value })}
-            placeholder="105149290"
-            pattern="[0-9]*"
-            inputMode="numeric"
-            aria-describedby="profile-geo-hint"
-            className={INPUT}
-          />
-          <p id="profile-geo-hint" className="mt-1 text-xs text-gray-500 dark:text-gray-400">
-            Numeric region id, not a city name.
-          </p>
-        </div>
+        <GeoIdField value={values.geoId} onChange={(geoId) => onChange({ geoId })} geo={geo} />
       </div>
 
       <div>

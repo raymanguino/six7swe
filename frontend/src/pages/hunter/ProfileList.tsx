@@ -6,6 +6,9 @@ import { summarizeFiltersLine } from './filterSummary';
 import { parseNumericParam } from './params';
 import ProfileEditForm from './ProfileEditForm';
 import KnowledgeBackgroundCard from './KnowledgeBackgroundCard';
+import GeoLocationsManager from './GeoLocationsManager';
+import { locationLabel } from './geoLocations';
+import { useGeoLocations } from './useGeoLocations';
 
 const ERROR_BOX =
   'rounded-lg bg-red-50 p-3 text-sm text-red-700 dark:bg-red-900/40 dark:text-red-200';
@@ -22,6 +25,7 @@ export default function ProfileList() {
   const editParam = searchParams.get('edit');
   const editId = editParam === null ? null : parseNumericParam(editParam);
 
+  const geo = useGeoLocations();
   const [profiles, setProfiles] = useState<SearchProfile[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -118,10 +122,13 @@ export default function ProfileList() {
             onCreated={load}
             onSaved={handleSaved}
             onCancel={stopEditing}
+            geo={geo}
           />
         )}
         <KnowledgeBackgroundCard />
       </section>
+
+      <GeoLocationsManager geo={geo} />
 
       <section>
         {loading && profiles.length === 0 ? (
@@ -142,7 +149,7 @@ export default function ProfileList() {
                   <p className="font-semibold text-gray-900 dark:text-white">{profile.name}</p>
                   <p className="text-sm text-gray-600 dark:text-gray-300">
                     {(profile.keywords ?? []).join(', ') || 'No keywords'}
-                    {profile.location ? ` · geo ${profile.location}` : ''}
+                    {profile.location ? ` · ${locationLabel(profile.location, geo.names)}` : ''}
                   </p>
                   <p className="text-xs text-gray-500 dark:text-gray-400">
                     {summarizeFiltersLine(profile)}

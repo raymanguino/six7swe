@@ -10,6 +10,7 @@ import {
 } from './profileForm';
 import ProfileFormFields from './ProfileFormFields';
 import { validateKeywords } from './keywords';
+import type { GeoLocations } from './useGeoLocations';
 
 const ERROR_BOX =
   'rounded-lg bg-red-50 p-3 text-sm text-red-700 dark:bg-red-900/40 dark:text-red-200';
@@ -20,6 +21,7 @@ interface ProfileEditFormProps {
   onCreated: () => Promise<void>;
   onSaved: (updated: SearchProfile) => void;
   onCancel: () => void;
+  geo: GeoLocations;
 }
 
 /** Creates a profile, or edits `saved` and PATCHes only the fields that changed. */
@@ -28,6 +30,7 @@ export default function ProfileEditForm({
   onCreated,
   onSaved,
   onCancel,
+  geo,
 }: ProfileEditFormProps) {
   const [values, setValues] = useState<ProfileFormValues>(() =>
     saved ? formFromProfile(saved) : emptyProfileForm(),
@@ -117,7 +120,12 @@ export default function ProfileEditForm({
 
       {/* Locked while saving, so the response never overwrites what was typed meanwhile. */}
       <fieldset disabled={submitting} className="min-w-0">
-        <ProfileFormFields values={values} onChange={handleChange} keywordError={keywordError} />
+        <ProfileFormFields
+          values={values}
+          onChange={handleChange}
+          keywordError={keywordError}
+          geo={geo}
+        />
       </fieldset>
 
       <div className="flex items-center gap-4">
