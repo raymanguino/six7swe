@@ -76,7 +76,7 @@ function useRescore(profileId: number, onDone: () => Promise<void>) {
 
     let data: { refreshStatusId?: number } | undefined;
     try {
-      data = await apiRequest<{ refreshStatusId?: number }>(
+      data = await apiRequest<{ refreshStatusId?: number } | undefined>(
         `/job-hunt/profiles/${profileId}/jobs/rescore`,
         {
           method: 'POST',
@@ -345,11 +345,11 @@ export default function JobList({
             )}
 
             {(match.firstSkillMatch || match.secondSkillMatch || match.thirdSkillMatch) && (
-              <div className="mt-3 flex flex-wrap gap-2 text-xs">
+              <div className="mt-3 flex flex-wrap gap-2">
                 {[match.firstSkillMatch, match.secondSkillMatch, match.thirdSkillMatch]
-                  .filter(Boolean)
-                  .map((skill) => (
-                    <Chip key={skill as string}>{skill}</Chip>
+                  .filter((skill): skill is string => Boolean(skill))
+                  .map((skill, i) => (
+                    <Chip key={`${i}-${skill}`}>{skill}</Chip>
                   ))}
               </div>
             )}

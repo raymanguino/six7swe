@@ -79,7 +79,10 @@ export default function ChatAssistant() {
           ...(example ? { example: true } : {}),
         }),
       });
-      setMessages((prev) => [...prev, { role: 'assistant', content: data.response, timestamp: new Date() }]);
+      setMessages((prev) => [
+        ...prev,
+        { role: 'assistant', content: data.response, timestamp: new Date() },
+      ]);
     } catch (error) {
       const detail = error instanceof Error ? error.message : '';
       setMessages((prev) => [
