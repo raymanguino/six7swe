@@ -2,6 +2,7 @@ import { eq, and, sql, asc, isNull, inArray } from 'drizzle-orm';
 import { db } from '../index';
 import { jobs, type Job, type JobSource } from '../schema/jobHunt';
 import { hashData } from '../../util';
+import type { ExperienceLevel, JobType } from '../../domain/jobHunt/searchFilters';
 
 export interface JobService {
   getAllJobs(filter?: JobFilter): Promise<Job[]>;
@@ -27,6 +28,9 @@ export interface JobInput {
   description: string;
   location?: string;
   datePosted?: string;
+  /** From the job page's criteria list; null or missing when it shows none (#350). */
+  seniorityLevel?: ExperienceLevel | null;
+  employmentType?: JobType | null;
 }
 
 export async function getAllJobs(
@@ -103,6 +107,8 @@ export async function bulkInsertJobs(items: JobInput[]): Promise<Job[]> {
       description: job.description,
       location: job.location ?? null,
       datePosted: job.datePosted ?? null,
+      seniorityLevel: job.seniorityLevel ?? null,
+      employmentType: job.employmentType ?? null,
       hash,
     };
   });
@@ -119,6 +125,8 @@ export async function bulkInsertJobs(items: JobInput[]): Promise<Job[]> {
         description: sql`excluded.description`,
         location: sql`excluded.location`,
         datePosted: sql`excluded.date_posted`,
+        seniorityLevel: sql`excluded.seniority_level`,
+        employmentType: sql`excluded.employment_type`,
         hash: sql`excluded.hash`,
         updatedAt: new Date(),
       },

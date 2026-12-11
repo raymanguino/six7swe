@@ -427,9 +427,15 @@ every score hitting its timeouts), so an hour covers waiting behind one worst-ca
 
 LinkedIn's logged-out search honours only the date posted filter (`f_TPR`); it ignores
 experience level, employment type, workplace type and verified, so the URL sends only
-`f_TPR` and the profile form offers only the date (#340). The columns stay for a
-possible filter after scraping (#350); loading beyond the first batch of results is
-#351. The finding and how to repeat it by hand are in
+`f_TPR` (#340). Experience level and employment type are applied after scraping
+instead (#350): the worker reads the seniority level and employment type from each job
+page's criteria list (the page it already loads for the description), stores them on
+`jobs.seniority_level` / `jobs.employment_type` as the `f_E` / `f_JT` values, and a
+refresh drops a job before scoring when its known value is not among the profile's
+`experience_levels` / `job_types` (`domain/jobHunt/jobCriteria.ts`). A value the page
+does not show, or shows as "Not Applicable", is unknown and never drops a job.
+Workplace type and verified are stored but not applied or offered: logged-out job pages
+show neither. Loading beyond the first batch of results is #351. The finding and how to repeat it by hand are in
 [linkedin-logged-out-filters.md](./linkedin-logged-out-filters.md).
 
 Jobs are re-scored when their content hash changed, so an edited posting is not

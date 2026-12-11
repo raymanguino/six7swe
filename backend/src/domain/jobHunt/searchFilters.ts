@@ -3,8 +3,9 @@
  *
  * Pure domain logic. Only `datePosted` is sent to LinkedIn (`f_TPR`). The other
  * four keep LinkedIn's parameter values, but its logged-out `/jobs/search/` page
- * ignores them (#340), so they are stored and not applied (#350 may filter on
- * them after scraping).
+ * ignores them (#340). Experience level and employment type are applied after
+ * scraping, from each job page (`jobCriteria.ts`, #350); workplace type and
+ * verified are stored and not applied.
  */
 
 /** How far back the search reaches (`f_TPR`). */
@@ -15,8 +16,8 @@ export type DatePosted = (typeof DATE_POSTED_VALUES)[number];
 export const EXPERIENCE_LEVEL_VALUES = ['1', '2', '3', '4', '5', '6'] as const;
 export type ExperienceLevel = (typeof EXPERIENCE_LEVEL_VALUES)[number];
 
-/** `f_JT`: F full-time, P part-time, C contract, T temporary, I internship, V volunteer. */
-export const JOB_TYPE_VALUES = ['F', 'P', 'C', 'T', 'I', 'V'] as const;
+/** `f_JT`: F full-time, P part-time, C contract, T temporary, I internship, V volunteer, O other. */
+export const JOB_TYPE_VALUES = ['F', 'P', 'C', 'T', 'I', 'V', 'O'] as const;
 export type JobType = (typeof JOB_TYPE_VALUES)[number];
 
 /** `f_WT`: 1 on-site, 2 remote, 3 hybrid. */
@@ -35,8 +36,9 @@ export interface ProfileSearchFilters {
 /**
  * What a new profile stores (past 24 hours, mid-senior, any workplace type, no
  * employment-type filter, not verified-only). The column defaults in the schema
- * match these. Only `datePosted` affects the search; the rest are stored and
- * not applied (#340, #350).
+ * match these. Only `datePosted` affects the search; experience level and
+ * employment type filter the scraped jobs (#350); the rest are stored and not
+ * applied (#340).
  */
 export const DEFAULT_PROFILE_SEARCH_FILTERS: ProfileSearchFilters = {
   datePosted: '24h',

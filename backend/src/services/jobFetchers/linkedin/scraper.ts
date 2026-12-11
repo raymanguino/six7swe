@@ -1,5 +1,9 @@
 import { Page } from 'puppeteer';
 import type { JobInput } from '../../../db/api/job';
+import { parseJobCriteria, type JobCriterion } from '../../../domain/jobHunt/jobCriteria';
+
+/** One row of the job page's criteria list (seniority level, employment type, ...). */
+const JOB_CRITERIA_ITEM_SELECTOR = '.description__job-criteria-item';
 
 export async function jobListFromPage(
   page: Page
@@ -68,6 +72,21 @@ export async function jobDetailsFromPage(
   await page.waitForSelector(descriptionSelector, { timeout: 10000 });
   const description = await page.$eval(descriptionSelector, el => el.textContent?.trim() ?? '');
   job.description = description;
+
+  // The criteria list is on the page already loaded for the description, so
+  // reading it costs no request. It is not waited for: a page without it
+  // leaves both values unknown, and an unknown value never drops a job (#350).
+  const criteria = await page.$$eval(JOB_CRITERIA_ITEM_SELECTOR, (items) =>
+    items.map(
+      (item): JobCriterion => ({
+        header: item.querySelector('.description__job-criteria-subheader')?.textContent ?? '',
+        value: item.querySelector('.description__job-criteria-text')?.textContent ?? '',
+      }),
+    ),
+  );
+  const { seniorityLevel, employmentType } = parseJobCriteria(criteria);
+  job.seniorityLevel = seniorityLevel;
+  job.employmentType = employmentType;
 
   return job as JobInput;
 }

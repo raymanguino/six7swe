@@ -274,6 +274,8 @@ describe('job refresh claim loss', () => {
       hash: `hash-${id}`,
       requirements: null,
       requirementsHash: null,
+      seniorityLevel: null,
+      employmentType: null,
       createdAt: new Date(),
       updatedAt: new Date(),
     };

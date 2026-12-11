@@ -22,6 +22,7 @@ import {
   buildJobSearchQuery,
   isValidGeoId,
   isScoreStale,
+  matchesJobCriteria,
   nextRefreshState,
   resolveSearchFilters,
   selectJobsToScore,
@@ -182,6 +183,11 @@ type JobToScore = JobForMatching & Pick<Job, 'id' | 'hash' | 'requirements' | 'r
 interface ScoredBatch {
   scored: number;
   failed: number;
+}
+
+/** A fetched batch: what was scored, plus the jobs the profile's filters dropped. */
+interface FetchedBatch extends ScoredBatch {
+  skipped: number;
 }
 
 type EvaluationResult = { ok: true; row: InsertProfileJobInput } | { ok: false };
@@ -455,6 +461,7 @@ function buildJobRefresh(options: JobRefreshServiceOptions) {
 
     let scored = 0;
     let failed = 0;
+    let skipped = 0;
 
     try {
       // The run's own row is still active, so it is never the last completed search.
@@ -488,6 +495,7 @@ function buildJobRefresh(options: JobRefreshServiceOptions) {
           const result = await scoreFetchedJobs(claim, profile, background, fetchedJobs);
           scored += result.scored;
           failed += result.failed;
+          skipped += result.skipped;
         },
         async (status: string) => {
           claim.assertHeld();
@@ -497,7 +505,10 @@ function buildJobRefresh(options: JobRefreshServiceOptions) {
 
       await transition(
         { type: 'COMPLETED' },
-        `Refresh completed. Scored ${scored} job(s), ${failed} failed to evaluate.`,
+        `Refresh completed. Scored ${scored} job(s), ${failed} failed to evaluate.` +
+          (skipped > 0
+            ? ` Skipped ${skipped} outside the profile's experience level or employment type.`
+            : ''),
       );
     } catch (error) {
       logger.error({ err: error, refreshId, profileId: profile.id }, 'Job refresh failed');
@@ -553,18 +564,25 @@ function buildJobRefresh(options: JobRefreshServiceOptions) {
     profile: Profile,
     background: RunBackground,
     fetchedJobs: Array<JobInput>,
-  ): Promise<ScoredBatch> {
+  ): Promise<FetchedBatch> {
     // Independent: the keys of this profile's matches do not depend on the insert.
     const [savedJobs, matchKeys] = await Promise.all([
       jobService.bulkInsertJobs(fetchedJobs),
       profileJobService.getMatchKeysForProfile(profile.id),
     ]);
 
+    // Every job is stored (another profile may want it), but this profile
+    // scores only those its experience level and employment type filters keep:
+    // LinkedIn's logged-out search ignores them (#340, #350). A job whose
+    // value the page did not show is kept.
+    const wanted = savedJobs.filter((job) => matchesJobCriteria(job, profile));
+
     // Jobs already scored for this profile are skipped unless their content
     // changed or their score is stale against the current knowledge version.
-    const toScore = selectJobsToScore(savedJobs, matchKeys, background.version);
+    const toScore = selectJobsToScore(wanted, matchKeys, background.version);
 
-    return scoreJobs(claim, profile, background, toScore);
+    const result = await scoreJobs(claim, profile, background, toScore);
+    return { ...result, skipped: savedJobs.length - wanted.length };
   }
 
   /**
