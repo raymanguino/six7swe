@@ -154,9 +154,15 @@ export function matchFacts(param: FilterParam, facts: JobPageFacts): FactMatch {
 }
 
 const BLOCKED_PATH = /^\/(?:authwall|checkpoint|uas\/login|login|signup)(?:[/?#]|$)/i;
-const BLOCKED_TITLE = /^\s*(?:sign\s?up|sign\s?in|log\s?in|security verification)\b/i;
+/**
+ * LinkedIn's own wall titles only ("Sign Up | LinkedIn", "Log In or Sign Up | LinkedIn",
+ * "LinkedIn: Log In or Sign Up", "Security Verification | LinkedIn", "LinkedIn Login, Sign in |
+ * LinkedIn"), so a posting titled "Login Engineer | Acme" is not mistaken for one.
+ */
+const BLOCKED_TITLE =
+  /^\s*(?:(?:sign\s?up|sign\s?in|log\s?in(?: or sign\s?up)?|security verification|linkedin login, sign in)\s*\|\s*linkedin|linkedin:\s*log\s?in or sign\s?up)\s*$/i;
 
-/** True when LinkedIn served a sign-in wall or challenge instead of a job page. */
+/** True when LinkedIn served a sign-in wall instead of a job page. */
 export function isBlockedPage(url: string, title: string): boolean {
   let pathname = url;
   try {
@@ -165,6 +171,15 @@ export function isBlockedPage(url: string, title: string): boolean {
     // Not a URL: test the raw string.
   }
   return BLOCKED_PATH.test(pathname) || BLOCKED_TITLE.test(title);
+}
+
+/**
+ * True when the page has a job's top card title or criteria list. A script challenge page (an
+ * obfuscated script and a meta refresh, at the job's own URL) has neither, so it counts as
+ * blocked too.
+ */
+export function looksLikeJobPage(facts: JobPageFacts): boolean {
+  return facts.title !== '' || Object.keys(facts.criteria).length > 0;
 }
 
 export type SearchOutcome = { ok: true; ids: string[] } | { ok: false; error: string };
@@ -182,36 +197,59 @@ export interface FilterVerdict {
   reason: string;
 }
 
+/** Runs needed for a verdict: one baseline-vs-baseline comparison measures the noise. */
+export const MIN_RUNS = 2;
+
 /** How far a variant's overlap with the baseline must fall below the noise floor to count. */
 const SIGNIFICANT_DROP = 0.2;
 
 /**
+ * Whether the variant's job pages were read: `complete` (all asked for were read),
+ * `not-requested` (`--details 0`), or `stopped` (a block ended the check before they were).
+ */
+export type DetailsStatus = 'complete' | 'not-requested' | 'stopped';
+
+/**
  * A filter's verdict from every run and the job pages checked.
  *
- * Noise floor: how much two baselines from different runs overlap (1 with a single run). A
- * variant whose overlap with its run's baseline stays near that floor changed nothing: ignored.
- * One that falls well below it changed the results: honoured, unless the job pages that show the
- * filter's value mostly contradict it. A blocked search, or fewer runs than asked for, makes the
- * filter inconclusive.
+ * Needs every run asked for, at least {@link MIN_RUNS}, with no blocked search; otherwise
+ * inconclusive. The noise floor is how much the baselines of different runs overlap. A variant
+ * whose overlap with its run's baseline stays within {@link SIGNIFICANT_DROP} of that floor in any
+ * run changed nothing: ignored. One that falls well below it in every run changed the results,
+ * but is honoured only when at least one job page shows the filter's value and most pages that
+ * show a value match; otherwise inconclusive ("results changed, unconfirmed"). When a block
+ * stopped the check before the variant's pages were read, it is inconclusive whatever the ids say.
  */
 export function verdictFor(
   param: FilterParam,
   runs: readonly RunResult[],
   matches: readonly FactMatch[],
+  details: DetailsStatus,
   expectedRuns: number = runs.length,
 ): FilterVerdict {
+  const inconclusive = (reason: string): FilterVerdict => ({
+    param,
+    verdict: 'inconclusive',
+    reason,
+  });
   const blocked = runs.find((run) => !run.baseline.ok || !run.variants[param]?.ok);
   if (runs.length === 0 || runs.length < expectedRuns || blocked) {
-    return { param, verdict: 'inconclusive', reason: 'a search was blocked or did not run' };
+    return inconclusive('a search was blocked or did not run');
+  }
+  if (runs.length < MIN_RUNS) {
+    return inconclusive(`needs at least ${MIN_RUNS} runs to measure the noise floor`);
+  }
+  if (details === 'stopped') {
+    return inconclusive('the check stopped before its job pages were read');
   }
 
   const baselines = runs.map((run) => (run.baseline as { ok: true; ids: string[] }).ids);
+  if (baselines.every((ids) => ids.length === 0)) {
+    return inconclusive('the baseline returned no jobs');
+  }
   let floor = 1;
   for (let i = 1; i < baselines.length; i++) {
     floor = Math.min(floor, compareIds(baselines[0] ?? [], baselines[i] ?? []).jaccard);
-  }
-  if (baselines.every((ids) => ids.length === 0)) {
-    return { param, verdict: 'inconclusive', reason: 'the baseline returned no jobs' };
   }
 
   const overlaps = runs.map(
@@ -222,18 +260,92 @@ export function verdictFor(
   const worst = Math.max(...overlaps);
   const shown = matches.filter((m) => m !== 'unknown');
   const matched = shown.filter((m) => m === 'match').length;
-  const pages = shown.length > 0 ? `; ${matched}/${shown.length} job pages match` : '';
+  const pages = `; ${matched}/${shown.length} job pages that show the value match`;
   const numbers = `overlap ${overlaps.map((o) => o.toFixed(2)).join(', ')} vs noise floor ${floor.toFixed(2)}${pages}`;
 
   if (worst > floor - SIGNIFICANT_DROP) {
     return { param, verdict: 'ignored', reason: `results barely change: ${numbers}` };
   }
-  if (shown.length > 0 && matched / shown.length < 0.5) {
-    return {
-      param,
-      verdict: 'inconclusive',
-      reason: `results change but most job pages contradict the filter: ${numbers}`,
-    };
+  if (matched === 0) {
+    return inconclusive(`results changed, unconfirmed: no job page shows a match: ${numbers}`);
+  }
+  if (matched / shown.length < 0.5) {
+    return inconclusive(`results change but most job pages contradict the filter: ${numbers}`);
   }
   return { param, verdict: 'honoured', reason: `results change: ${numbers}` };
+}
+
+export interface Args {
+  keywords: string[];
+  geoId: string;
+  runs: number;
+  details: number;
+  delayMs: number;
+  only: FilterParam[];
+  out: string | null;
+}
+
+const PARAMS: readonly FilterParam[] = FILTER_VARIANTS.map((variant) => variant.param);
+
+function positiveInt(flag: string, value: string | undefined, min: number): number {
+  const parsed = Number(value);
+  if (!value || !Number.isInteger(parsed) || parsed < min) {
+    throw new Error(`${flag} requires an integer >= ${min}, got "${value ?? ''}"`);
+  }
+  return parsed;
+}
+
+/**
+ * The command line. A leading `--` (as `pnpm run script -- --runs 2` passes it) is skipped. At
+ * least two runs are required: the noise floor is how much two baselines differ.
+ */
+export function parseArgs(argv: readonly string[]): Args {
+  const args: Args = {
+    keywords: [],
+    geoId: '105149290',
+    runs: 2,
+    details: 5,
+    delayMs: 8000,
+    only: [],
+    out: null,
+  };
+  for (let i = argv[0] === '--' ? 1 : 0; i < argv.length; i += 1) {
+    const arg = argv[i];
+    const value = argv[i + 1];
+    switch (arg) {
+      case '--keyword':
+        if (!value) throw new Error('--keyword requires a value');
+        args.keywords.push(value);
+        break;
+      case '--geo':
+        if (!value) throw new Error('--geo requires a value');
+        args.geoId = value;
+        break;
+      case '--runs':
+        args.runs = positiveInt(arg, value, MIN_RUNS);
+        break;
+      case '--details':
+        args.details = positiveInt(arg, value, 0);
+        break;
+      case '--delay-ms':
+        // Never faster than 3 s between page loads.
+        args.delayMs = positiveInt(arg, value, 3000);
+        break;
+      case '--only':
+        if (!PARAMS.includes(value as FilterParam)) {
+          throw new Error(`--only must be one of ${PARAMS.join(', ')}, got "${value ?? ''}"`);
+        }
+        args.only.push(value as FilterParam);
+        break;
+      case '--out':
+        if (!value) throw new Error('--out requires a file path');
+        args.out = value;
+        break;
+      default:
+        throw new Error(`Unknown argument "${arg}"`);
+    }
+    i += 1;
+  }
+  if (args.keywords.length === 0) args.keywords.push('Software Engineer');
+  return args;
 }

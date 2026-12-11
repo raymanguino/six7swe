@@ -4,7 +4,9 @@ import {
   FILTER_VARIANTS,
   compareIds,
   isBlockedPage,
+  looksLikeJobPage,
   matchFacts,
+  parseArgs,
   parsePostedAgoSeconds,
   verdictFor,
   type FilterParam,
@@ -127,33 +129,105 @@ describe('matchFacts', () => {
 });
 
 describe('isBlockedPage', () => {
-  it('spots the sign-in wall by path or title', () => {
-    expect(isBlockedPage('https://www.linkedin.com/authwall?trk=bf', 'Sign Up | LinkedIn')).toBe(
-      true,
-    );
-    expect(isBlockedPage('https://www.linkedin.com/', 'Log In or Sign Up | LinkedIn')).toBe(true);
+  it('spots the sign-in wall by path', () => {
+    expect(isBlockedPage('https://www.linkedin.com/authwall?trk=bf', '')).toBe(true);
+    expect(isBlockedPage('https://www.linkedin.com/checkpoint/challenge/x', '')).toBe(true);
     expect(isBlockedPage('https://www.linkedin.com/jobs/view/123/', 'Engineer | Acme')).toBe(false);
+  });
+
+  it.each([
+    'Sign Up | LinkedIn',
+    'Log In or Sign Up | LinkedIn',
+    'LinkedIn: Log In or Sign Up',
+    'Security Verification | LinkedIn',
+    'LinkedIn Login, Sign in | LinkedIn',
+  ])('spots the wall title "%s"', (title) => {
+    expect(isBlockedPage('https://www.linkedin.com/', title)).toBe(true);
+  });
+
+  it.each(['Login Engineer | Acme', 'Sign In Flow Developer at Acme | LinkedIn', 'Log In'])(
+    'does not mistake the job title "%s" for a wall',
+    (title) => {
+      expect(isBlockedPage('https://www.linkedin.com/jobs/view/123/', title)).toBe(false);
+    },
+  );
+});
+
+describe('looksLikeJobPage', () => {
+  it('needs a top card title or a criteria list', () => {
+    expect(looksLikeJobPage(facts())).toBe(true);
+    expect(
+      looksLikeJobPage(facts({ title: '', criteria: { 'Seniority level': 'Internship' } })),
+    ).toBe(true);
+  });
+
+  it('treats a page with neither, like the script challenge, as not a job page', () => {
+    expect(looksLikeJobPage(facts({ title: '', location: '', postedAgo: '' }))).toBe(false);
+  });
+});
+
+describe('parseArgs', () => {
+  it('skips the leading -- that pnpm passes through', () => {
+    const args = parseArgs(['--', '--runs', '3', '--only', 'f_VJ', '--keyword', 'Go']);
+    expect(args).toMatchObject({ runs: 3, only: ['f_VJ'], keywords: ['Go'] });
+  });
+
+  it('defaults to two runs and Software Engineer', () => {
+    expect(parseArgs([])).toMatchObject({ runs: 2, details: 5, keywords: ['Software Engineer'] });
+  });
+
+  it('refuses fewer than two runs, a delay under 3 s and unknown filters', () => {
+    expect(() => parseArgs(['--runs', '1'])).toThrow('--runs');
+    expect(() => parseArgs(['--delay-ms', '1000'])).toThrow('--delay-ms');
+    expect(() => parseArgs(['--only', 'f_XX'])).toThrow('--only');
+    expect(() => parseArgs(['--bogus'])).toThrow('Unknown argument');
   });
 });
 
 describe('verdictFor', () => {
   const baseline = ids(0, 50);
+  const changed = [run(baseline, 'f_E', ids(100, 110)), run(baseline, 'f_E', ids(100, 111))];
 
   it('is ignored when the variant overlaps the baseline as much as two baselines do', () => {
     const runs = [run(baseline, 'f_E', ids(2, 50)), run(ids(1, 51), 'f_E', ids(0, 49))];
-    expect(verdictFor('f_E', runs, []).verdict).toBe('ignored');
+    expect(verdictFor('f_E', runs, [], 'complete').verdict).toBe('ignored');
+    expect(verdictFor('f_E', runs, [], 'not-requested').verdict).toBe('ignored');
   });
 
   it('is honoured when the results change and the job pages agree', () => {
-    const runs = [run(baseline, 'f_E', ids(100, 110)), run(baseline, 'f_E', ids(100, 111))];
-    const result = verdictFor('f_E', runs, ['match', 'match', 'unknown']);
+    const result = verdictFor('f_E', changed, ['match', 'match', 'unknown'], 'complete');
     expect(result.verdict).toBe('honoured');
-    expect(result.reason).toContain('2/2 job pages match');
+    expect(result.reason).toContain('2/2 job pages that show the value match');
+  });
+
+  it('is unconfirmed, not honoured, when no job page shows a match', () => {
+    for (const [matches, details] of [
+      [['unknown', 'unknown'], 'complete'],
+      [[], 'complete'],
+      [[], 'not-requested'],
+    ] as const) {
+      const result = verdictFor('f_E', changed, matches, details);
+      expect(result.verdict).toBe('inconclusive');
+      expect(result.reason).toContain('results changed, unconfirmed');
+    }
   });
 
   it('is inconclusive when the results change but the pages contradict the filter', () => {
-    const runs = [run(baseline, 'f_E', ids(100, 110))];
-    expect(verdictFor('f_E', runs, ['mismatch', 'mismatch', 'match']).verdict).toBe('inconclusive');
+    expect(verdictFor('f_E', changed, ['mismatch', 'mismatch', 'match'], 'complete').verdict).toBe(
+      'inconclusive',
+    );
+  });
+
+  it('is inconclusive when a block stopped the check before the pages were read', () => {
+    const runs = [run(baseline, 'f_E', ids(2, 50)), run(ids(1, 51), 'f_E', ids(0, 49))];
+    expect(verdictFor('f_E', runs, [], 'stopped').verdict).toBe('inconclusive');
+    expect(verdictFor('f_E', changed, ['match'], 'stopped').verdict).toBe('inconclusive');
+  });
+
+  it('needs two runs to measure the noise floor', () => {
+    const result = verdictFor('f_E', [run(baseline, 'f_E', ids(100, 110))], ['match'], 'complete');
+    expect(result.verdict).toBe('inconclusive');
+    expect(result.reason).toContain('at least 2 runs');
   });
 
   it('is inconclusive when a search was blocked or a run is missing', () => {
@@ -161,14 +235,15 @@ describe('verdictFor', () => {
       baseline: { ok: true, ids: baseline },
       variants: { f_VJ: { ok: false, error: 'redirected to /authwall' } },
     };
-    expect(verdictFor('f_VJ', [blocked], []).verdict).toBe('inconclusive');
-    expect(verdictFor('f_VJ', [run(baseline, 'f_VJ', baseline)], [], 2).verdict).toBe(
+    expect(verdictFor('f_VJ', [blocked, blocked], [], 'complete').verdict).toBe('inconclusive');
+    expect(verdictFor('f_VJ', [run(baseline, 'f_VJ', baseline)], [], 'complete', 2).verdict).toBe(
       'inconclusive',
     );
-    expect(verdictFor('f_VJ', [], []).verdict).toBe('inconclusive');
+    expect(verdictFor('f_VJ', [], [], 'complete').verdict).toBe('inconclusive');
   });
 
   it('is inconclusive when the baseline is empty', () => {
-    expect(verdictFor('f_JT', [run([], 'f_JT', [])], []).verdict).toBe('inconclusive');
+    const runs = [run([], 'f_JT', []), run([], 'f_JT', [])];
+    expect(verdictFor('f_JT', runs, [], 'complete').verdict).toBe('inconclusive');
   });
 });

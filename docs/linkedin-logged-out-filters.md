@@ -20,34 +20,46 @@ effort)", with a note that the logged-out search may ignore it.
 
 `pnpm --filter @six7swe/backend linkedin:filters` (`backend/scripts/linkedin-filter-check.ts`;
 pure parts in `backend/scripts/linkedin-filter-report.ts`) runs the worker's own search,
-`LinkedIn.fetchSearchResults`, page 0 only:
+`LinkedIn.fetchSearchResults`, page 0 only, with one difference: it loads each search **once**
+(`new LinkedIn({ searchAttempts: 1 })`). The worker keeps its default of two attempts.
 
 1. **Baseline.** The keywords and location, past week (`f_TPR=r604800`), no experience level,
    employment type or workplace type, not verified-only. Only `f_TPR` is sent.
 2. **One variant per filter**, each the baseline plus one value that should visibly shrink a
    broad search if honoured: `f_VJ=true`, `f_E=1` (internship), `f_WT=2` (remote), `f_JT=C`
    (contract), and `f_TPR=r3600` (past hour instead of past week).
-3. **Several runs** (`--runs`, default 2). The overlap (Jaccard index of job ids) between the
-   baselines of different runs is the noise floor: how much results drift with no filter change.
+3. **At least two runs** (`--runs`, default and minimum 2). The overlap (Jaccard index of job
+   ids) between the baselines of different runs is the noise floor: how much results drift with
+   no filter change. With fewer runs than asked for, every filter is inconclusive.
 4. **Ids.** Each variant's ids are compared with its run's baseline. A variant whose overlap stays
-   within 0.2 of the noise floor in any run is **ignored**. One that falls well below it in every
-   run changed the results.
-5. **Job pages.** The first `--details` (default 5) jobs of each variant are opened and checked
-   against the filter: "Seniority level" and "Employment type" from the criteria list, the
-   relative posted time, "Remote" in the location or title, and a verification badge in the top
-   card. A changed result set is **honoured** unless most pages that show the value contradict
-   it. Logged-out pages have no workplace field and may not show a verified badge, so for
-   `f_WT` and `f_VJ` a page that does not show the value counts as unknown, never as a mismatch.
+   within 0.2 of the noise floor in any run is **ignored**. One that falls further below it in
+   every run changed the results, which alone is not enough for **honoured** (step 5).
+5. **Job pages.** The first `--details` (default 5) jobs of each variant (from the last run) are
+   opened and checked against the filter: "Seniority level" and "Employment type" from the
+   criteria list, the relative posted time (within two hours for `f_TPR=r3600`), "Remote" in the
+   location or title, and a verification badge in the top card. Logged-out pages have no
+   workplace field and may not show a verified badge, so for `f_WT` and `f_VJ` a page that does
+   not show the value counts as unknown, never as a mismatch.
+6. **Verdict.** A filter whose results changed is **honoured** only when at least one job page
+   positively shows the filtered value and most pages that show a value match it. With no such
+   page (all unknown, or `--details 0`) it is **inconclusive** ("results changed, unconfirmed");
+   with most pages contradicting it, inconclusive too.
 
 It is polite by design: one page at a time, `--delay-ms` (default 8 s, at least 3 s) between
-loads, and it **stops at the first sign-in wall, challenge or failed search** instead of retrying
-around it. Every filter it did not finish is reported **inconclusive**.
+loads, a single load per search, and it **stops at the first sign-in wall, challenge or failed
+search** instead of retrying around it. A wall is a redirect to `/authwall`, `/checkpoint`,
+`/login` or `/signup`, or one of LinkedIn's own wall titles ("Sign Up | LinkedIn", "Log In or Sign
+Up | LinkedIn", "LinkedIn: Log In or Sign Up", "Security Verification | LinkedIn"). A job page
+with neither a top card title nor a criteria list, such as the script challenge below, counts as
+blocked too. Every filter whose searches or job pages the stop cut off is reported
+**inconclusive**, whatever its ids say.
 
 ### Rerunning
 
 ```sh
 pnpm --filter @six7swe/backend browsers:install   # once, if Chrome is not installed
 pnpm --filter @six7swe/backend linkedin:filters -- --runs 2 --details 5 --out filters.json
+# A leading -- (as pnpm passes it) is accepted.
 # Options: --keyword "Software Engineer" (repeatable), --geo 105149290, --only f_VJ (repeatable)
 ```
 
@@ -60,12 +72,15 @@ Update the table above with the result.
 ### 2026-12-11: inconclusive (blocked)
 
 Keywords `Software Engineer`, geoId `105149290` (Ontario), from a residential connection on
-Windows, Chrome 158 headless. LinkedIn served a sign-in wall or a challenge to most requests, so
-no filtered search was compared and the check was stopped, as its rules require:
+Windows, Chrome 158 headless. These were exploratory loads of the baseline URL, made while the
+script was being written and before it existed in its final form: they used the worker's default
+fetcher (two attempts per search), not the script's single attempt. LinkedIn served a sign-in
+wall or a challenge to most of them, so live requests were stopped there, no filtered search was
+compared and the script itself has not yet completed a run:
 
 - Twice, a fresh browser's first load of the baseline URL served an obfuscated script challenge
   page (it sets a cookie, then a meta refresh to `https://www.linkedin.com`) with no job cards.
-- `LinkedIn.fetchSearchResults` (two attempts each) for the baseline succeeded twice, returning
+- `LinkedIn.fetchSearchResults` (the worker's default, two attempts each) for the baseline succeeded twice, returning
   60 job cards with the same first ids both times, and failed twice: the first attempt ended on
   the `Log In or Sign Up` home page, the second was redirected to `/authwall?trk=bf`.
 - After one of those challenges, the next search load and the job page `/jobs/view/<id>/` in

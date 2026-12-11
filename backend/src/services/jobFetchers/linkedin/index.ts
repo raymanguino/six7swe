@@ -20,6 +20,15 @@ const SEARCH_RETRY_DELAY_MS = 2500;
 
 const delay = (ms: number): Promise<void> => new Promise((resolve) => setTimeout(resolve, ms));
 
+export interface LinkedInOptions {
+  /**
+   * Search page loads per `fetchSearchResults` call, each on a fresh page after a short wait.
+   * The worker keeps the default (2); the filter check (`scripts/linkedin-filter-check.ts`)
+   * passes 1 so it never retries around a sign-in wall.
+   */
+  searchAttempts?: number;
+}
+
 export interface LinkedInJobFetcherOptions {
   concurrency?: number;
   retries?: number;
@@ -34,6 +43,11 @@ export interface LinkedInJobFetcherOptions {
  */
 export class LinkedIn implements JobFetcher {
   private browser: Browser | null = null;
+  private readonly searchAttempts: number;
+
+  constructor(options: LinkedInOptions = {}) {
+    this.searchAttempts = Math.max(1, Math.floor(options.searchAttempts ?? SEARCH_ATTEMPTS));
+  }
 
   private async getBrowser(): Promise<Browser> {
     if (!this.browser) {
@@ -51,7 +65,7 @@ export class LinkedIn implements JobFetcher {
 
     // One retry on a fresh page: a block or a half-loaded page is often short-lived.
     const causes: Array<string> = [];
-    for (let attempt = 0; attempt < SEARCH_ATTEMPTS; attempt++) {
+    for (let attempt = 0; attempt < this.searchAttempts; attempt++) {
       if (attempt > 0) await delay(SEARCH_RETRY_DELAY_MS);
       const page = await newPage(browser);
       try {
