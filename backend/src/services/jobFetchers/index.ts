@@ -35,7 +35,7 @@ export interface JobFetcherSearchResults {
 }
 
 export interface JobFetcher {
-  fetchSearchResults(query: JobSearchQuery, pageNum: number): Promise<JobFetcherSearchResults>;
+  fetchSearchResults(query: JobSearchQuery): Promise<JobFetcherSearchResults>;
 
   fetchFullJobDetails(
     jobs: Array<Partial<JobInput>>,
@@ -67,7 +67,7 @@ export async function runJobFetch(
     await onStatus?.('Fetching jobs...');
 
     const searchResultsList = await Promise.all(
-      fetchers.map((fetcher) => fetcher.fetchSearchResults(query, 0)),
+      fetchers.map((fetcher) => fetcher.fetchSearchResults(query)),
     );
 
     const totalFound = searchResultsList.reduce((acc, list) => acc + list.jobs.length, 0);
