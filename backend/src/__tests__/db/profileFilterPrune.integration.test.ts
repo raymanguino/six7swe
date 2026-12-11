@@ -104,4 +104,26 @@ describeWithDatabase('pruning matches when a profile filter is narrowed', () => 
     expect(await remaining(a.profileId)).toEqual([]);
     expect(await remaining(b.profileId)).toEqual(b.jobIds);
   });
+
+  it('applies both filters in one update', async () => {
+    const { profileId, jobIds } = await profileWithMatches([
+      ['5', 'F'], // excluded by level only
+      ['4', 'C'], // excluded by type only
+      ['4', 'F'], // allowed
+      [null, null], // unknown
+    ]);
+    await api.updateProfile(profileId, 1, { experienceLevels: ['4'], jobTypes: ['F'] });
+    expect(await remaining(profileId)).toEqual([jobIds[2], jobIds[3]]);
+  });
+
+  it("removes only the narrowed profile's match when two profiles share a job", async () => {
+    const a = await profileWithMatches([['5', 'F']]);
+    const b = await profileWithMatches([]);
+    await db.owner`
+      insert into profile_jobs (profile_id, job_id, job_hash)
+      values (${b.profileId}, ${a.jobIds[0]!}, 'h')`;
+    await api.updateProfile(a.profileId, 1, { experienceLevels: ['4'] });
+    expect(await remaining(a.profileId)).toEqual([]);
+    expect(await remaining(b.profileId)).toEqual(a.jobIds);
+  });
 });

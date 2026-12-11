@@ -178,7 +178,9 @@ interface RunBackground {
  * A job to score, with the hash its match row records and any requirements
  * already extracted for it.
  */
-type JobToScore = JobForMatching & Pick<Job, 'id' | 'hash' | 'requirements' | 'requirementsHash'>;
+type JobToScore = JobForMatching &
+  Pick<Job, 'id' | 'hash' | 'requirements' | 'requirementsHash'> &
+  Partial<Pick<Job, 'seniorityLevel' | 'employmentType'>>;
 
 interface ScoredBatch {
   scored: number;
@@ -623,6 +625,36 @@ function buildJobRefresh(options: JobRefreshServiceOptions) {
    * A lost claim ends the batch: no further job is scored and nothing is
    * stored.
    */
+  /**
+   * Scoring takes minutes, and the profile was loaded before it began. The
+   * insert upserts, so a match for a job the profile's filters excluded in
+   * the meantime (#355) would come back; drop those rows against the
+   * profile's current filters. A profile deleted meanwhile has nothing to keep.
+   */
+  async function withoutExcludedByCurrentFilters(
+    profileId: number,
+    jobsScored: readonly JobToScore[],
+    rows: InsertProfileJobInput[],
+  ): Promise<InsertProfileJobInput[]> {
+    if (rows.length === 0) return rows;
+    const current = await profileService.getProfileById(profileId);
+    if (!current) return [];
+    const byId = new Map(jobsScored.map((job) => [job.id, job]));
+    return rows.filter((row) => {
+      const job = byId.get(row.job_id);
+      return (
+        !job ||
+        matchesJobCriteria(
+          {
+            seniorityLevel: job.seniorityLevel ?? null,
+            employmentType: job.employmentType ?? null,
+          },
+          current,
+        )
+      );
+    });
+  }
+
   async function scoreJobs(
     claim: RunClaim,
     profile: Profile,
@@ -703,7 +735,8 @@ function buildJobRefresh(options: JobRefreshServiceOptions) {
       .map((entry) => entry.row);
 
     claim.assertHeld();
-    await profileJobService.bulkInsertProfileJobs(rows);
+    const kept = await withoutExcludedByCurrentFilters(profile.id, toScore, rows);
+    await profileJobService.bulkInsertProfileJobs(kept);
 
     return { scored: rows.length, failed: evaluations.length - rows.length };
   }

@@ -395,6 +395,96 @@ describe('job refresh claim loss', () => {
   });
 });
 
+describe('a filter narrowed while a rescore is scoring (#355)', () => {
+  const OWNER_SUB = 'owner-sub';
+  const MATCH = {
+    score: 80,
+    band: 'TOP' as const,
+    analysis: 'Strong fit',
+    matchedSkills: ['TypeScript'],
+    gaps: [],
+    summary: 'Good match',
+  };
+
+  const job = (id: number, seniorityLevel: Job['seniorityLevel']): Job =>
+    ({
+      id,
+      sourceId: 'LINKEDIN',
+      sourceJobId: `src-${id}`,
+      link: `https://example.com/jobs/${id}`,
+      company: 'Acme',
+      position: `Engineer ${id}`,
+      description: 'Build TypeScript services',
+      location: 'Remote',
+      datePosted: null,
+      hash: `hash-${id}`,
+      requirements: null,
+      requirementsHash: null,
+      seniorityLevel,
+      employmentType: null,
+      createdAt: new Date(),
+      updatedAt: new Date(),
+    }) as Job;
+
+  it('does not write back a match the profile now excludes', async () => {
+    const jobs = [job(1, '5'), job(2, '4')];
+    let narrowed = false;
+    matchJobMock.mockReset();
+    matchJobMock.mockImplementation(async () => {
+      // The user narrows the filter while the model is scoring.
+      narrowed = true;
+      return MATCH;
+    });
+    const bulkInsertProfileJobs = jest.fn(async () => []);
+    let ended: () => void = () => undefined;
+    const done = new Promise<void>((resolve) => {
+      ended = resolve;
+    });
+    const service = createJobRefreshRunner({
+      jobFetchService: { runJobFetch: async () => undefined },
+      jobService: { getJobsByIds: async () => jobs } as never,
+      profileJobService: {
+        getMatchKeysForProfile: async () =>
+          jobs.map((j) => ({ jobId: j.id, jobHash: j.hash, knowledgeVersion: 1 })),
+        bulkInsertProfileJobs,
+      } as never,
+      profileService: {
+        getProfileById: async () => makeProfile(narrowed ? { experienceLevels: ['4'] } : {}),
+        getProfileOwnerAuthId: async () => OWNER_SUB,
+      } as never,
+      refreshStatusService: {
+        getActiveRefreshForProfile: async () => null,
+        newProfileRefreshStatus: async () => ({ id: 42 }),
+        updateRefreshStatus: async (_id: number, _by: string, options: { status?: string }) => {
+          if (options.status === 'COMPLETED' || options.status === 'FAILED') ended();
+          return true;
+        },
+        heartbeatRefresh: async () => true,
+      } as never,
+      knowledge: {
+        source: {
+          getVersion: jest.fn().mockResolvedValue(2),
+          retrieve: jest.fn().mockResolvedValue({ version: 2, chunks: [] }),
+          getBackgroundSummary: jest.fn().mockResolvedValue([]),
+          getSummary: jest.fn().mockResolvedValue({ documentCount: 1, updatedAt: null }),
+        },
+        ownerAuthId: OWNER_SUB,
+      },
+      logger,
+      matchConcurrency: 1,
+      heartbeatMs: 5,
+      claimant: 'worker-1',
+    });
+
+    await service.rescore({ profileId: 1 });
+    await done;
+
+    expect(bulkInsertProfileJobs).toHaveBeenCalledTimes(1);
+    const rows = (bulkInsertProfileJobs.mock.calls[0] as unknown as [{ job_id: number }[]])[0];
+    expect(rows.map((row) => row.job_id)).toEqual([2]);
+  });
+});
+
 describe('the API: enqueue only', () => {
   function buildApiService(overrides: Record<string, jest.Mock> = {}) {
     const stubs = {
