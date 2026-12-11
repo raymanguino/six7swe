@@ -4,7 +4,9 @@ import type { JobInput } from '../../../db/api/job';
 import type { JobSearchQuery } from '../../../domain/jobHunt/jobs';
 import { retry } from '../../../util';
 import { JobFetcher, JobFetcherSearchResults, newBrowser, newPage } from '..';
-import { buildLinkedInJobListUrl, sanitizeJobLink } from './url';
+import { loadLinkedInSearchConfig } from '../../../config/linkedinSearch';
+import { buildLinkedInJobListUrl, buildLinkedInSeeMoreUrl, sanitizeJobLink } from './url';
+import { classifyMoreBatch, collectSearchBatches, type MoreBatch } from './pagination';
 import * as scraper from './scraper';
 import {
   SEARCH_SETTLED_SELECTOR,
@@ -45,11 +47,61 @@ export class LinkedIn implements JobFetcher {
     return this.browser;
   }
 
-  async fetchSearchResults(
-    query: JobSearchQuery,
-    pageNum: number = 0,
-  ): Promise<JobFetcherSearchResults> {
-    const listUrl = buildLinkedInJobListUrl(query.keywords, query.geoId, query.filters, pageNum);
+  /**
+   * The first search page, then up to `LINKEDIN_MAX_EXTRA_BATCHES` more from
+   * "See more jobs" (#351). Only the first page can fail the search: a later
+   * batch that is blocked, empty or unreadable ends the loading and keeps
+   * what was already found.
+   */
+  async fetchSearchResults(query: JobSearchQuery): Promise<JobFetcherSearchResults> {
+    const first = await this.fetchFirstPage(query);
+    const { maxExtraBatches, pauseMs } = loadLinkedInSearchConfig();
+    const collected = await collectSearchBatches({
+      firstBatch: first.jobs,
+      fetchMore: (start) => this.fetchMoreBatch(query, start),
+      maxExtraBatches,
+      pauseMs,
+      sleep: delay,
+    });
+    this.logger?.info(
+      {
+        found: collected.jobs.length,
+        extraBatches: collected.extraBatches,
+        endedBecause: collected.endedBecause,
+        stopReason: collected.stopReason,
+      },
+      'LinkedIn search results loaded',
+    );
+    return { source: this.constructor.name, jobs: collected.jobs };
+  }
+
+  /** One "See more jobs" request: a single attempt, never throws. */
+  private async fetchMoreBatch(query: JobSearchQuery, start: number): Promise<MoreBatch> {
+    const url = buildLinkedInSeeMoreUrl(query.keywords, query.geoId, query.filters, start);
+    const page = await newPage(await this.getBrowser());
+    try {
+      await page.goto(url, { waitUntil: 'networkidle2' });
+      const snapshot: SearchPageSnapshot = {
+        url: page.url(),
+        title: await page.title(),
+        html: await page.content(),
+      };
+      const outcome = classifyMoreBatch(snapshot);
+      if (outcome.kind !== 'cards') return outcome;
+      const jobs = await scraper.jobListFromPage(page);
+      for (const job of jobs) {
+        if (job.link) job.link = sanitizeJobLink(job.link);
+      }
+      return jobs.length > 0 ? { kind: 'jobs', jobs } : { kind: 'empty' };
+    } catch (error) {
+      return { kind: 'stopped', reason: navigationFailureMessage(error) };
+    } finally {
+      await page.close().catch(() => undefined);
+    }
+  }
+
+  private async fetchFirstPage(query: JobSearchQuery): Promise<JobFetcherSearchResults> {
+    const listUrl = buildLinkedInJobListUrl(query.keywords, query.geoId, query.filters);
     const browser = await this.getBrowser();
 
     // One retry on a fresh page: a block or a half-loaded page is often short-lived.

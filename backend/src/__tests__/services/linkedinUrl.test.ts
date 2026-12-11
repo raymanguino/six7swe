@@ -1,4 +1,4 @@
-import { buildLinkedInJobListUrl } from '../../services/jobFetchers/linkedin/url';
+import { buildLinkedInJobListUrl, buildLinkedInSeeMoreUrl } from '../../services/jobFetchers/linkedin/url';
 import {
   DAY_SECONDS,
   DEFAULT_LINKEDIN_SEARCH_FILTERS,
@@ -12,7 +12,7 @@ import {
 /** The default search: only f_TPR is sent, since LinkedIn ignores the other filters (#340). */
 const DEFAULT_URL =
   'https://www.linkedin.com/jobs/search/?f_TPR=r86400&geoId=105149290' +
-  '&keywords=%22Software+Engineer%22&sortBy=DD&position=1&pageNum=0&refresh=true';
+  '&keywords=%22Software+Engineer%22&sortBy=DD&position=1&refresh=true';
 
 function params(url: string): URLSearchParams {
   return new URL(url).searchParams;
@@ -58,7 +58,6 @@ describe('buildLinkedInJobListUrl', () => {
         workplaceTypes: ['2', '3'],
         verifiedOnly: true,
       }),
-      2,
     );
 
     expect(Object.fromEntries(params(url))).toEqual({
@@ -67,7 +66,6 @@ describe('buildLinkedInJobListUrl', () => {
       keywords: '"Engineer","Developer"',
       sortBy: 'DD',
       position: '1',
-      pageNum: '2',
       refresh: 'true',
     });
   });
@@ -75,5 +73,35 @@ describe('buildLinkedInJobListUrl', () => {
   it('drops a double quote inside a keyword, so it cannot break the quoted query', () => {
     const url = buildLinkedInJobListUrl(['Senior "Staff" Engineer', '"Go"'], '1');
     expect(params(url).get('keywords')).toBe('"Senior Staff Engineer","Go"');
+  });
+});
+
+describe('buildLinkedInSeeMoreUrl', () => {
+  it('asks the guest endpoint for the same search, start results in', () => {
+    const url = new URL(
+      buildLinkedInSeeMoreUrl(
+        ['Software Engineer'],
+        '105149290',
+        filters({ postedWithinSeconds: 7 * DAY_SECONDS }),
+        200,
+      ),
+    );
+    expect(url.origin + url.pathname).toBe(
+      'https://www.linkedin.com/jobs-guest/jobs/api/seeMoreJobPostings/search',
+    );
+    expect(Object.fromEntries(url.searchParams)).toEqual({
+      f_TPR: 'r604800',
+      geoId: '105149290',
+      keywords: '"Software Engineer"',
+      sortBy: 'DD',
+      position: '1',
+      refresh: 'true',
+      start: '200',
+    });
+  });
+
+  it('never sends a negative or fractional start', () => {
+    expect(params(buildLinkedInSeeMoreUrl([], '1', filters(), -5)).get('start')).toBe('0');
+    expect(params(buildLinkedInSeeMoreUrl([], '1', filters(), 10.7)).get('start')).toBe('10');
   });
 });

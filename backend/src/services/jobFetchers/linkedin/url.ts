@@ -8,7 +8,7 @@ const LINKEDIN_BASE_URL = 'https://www.linkedin.com';
 /**
  * LinkedIn job search URL, built from a profile's filters.
  *
- * Example URL: https://www.linkedin.com/jobs/search/?f_TPR=r86400&geoId=105149290&keywords=%22Software+Engineer%22&sortBy=DD&position=1&pageNum=0&refresh=true
+ * Example URL: https://www.linkedin.com/jobs/search/?f_TPR=r86400&geoId=105149290&keywords=%22Software+Engineer%22&sortBy=DD&position=1&refresh=true
  * - f_TPR=r<seconds>: Time posted (r86400 = past 24 hours). Any number of seconds works.
  *   The only profile filter sent: LinkedIn's logged-out search ignores f_E (experience
  *   level), f_JT (employment type), f_WT (workplace type) and f_VJ (verified), so they are
@@ -16,13 +16,15 @@ const LINKEDIN_BASE_URL = 'https://www.linkedin.com';
  * - geoId=105149290: Location (105149290 = Ontario, Canada)
  * - keywords: Job title keywords, each in double quotes, joined with commas
  * - sortBy=DD: Sort by date posted (DD = Date Descending)
- * - position=1&pageNum=0: Pagination (position and pageNum)
+ * - position=1: Position of the first result
+ *
+ * Logged-out search has no page numbers, so `pageNum` is not sent. Further results come
+ * from `buildLinkedInSeeMoreUrl` (#351).
  */
 export function buildLinkedInJobListUrl(
   keywords: Array<string> = [],
   geoId: string = '105149290', // Location (105149290 = Ontario, Canada)
   filters: LinkedInSearchFilters = DEFAULT_LINKEDIN_SEARCH_FILTERS,
-  pageNum: number = 0,
 ): string {
   const baseUrl = `${LINKEDIN_BASE_URL}/jobs/search/`;
   const params = new URLSearchParams();
@@ -35,10 +37,25 @@ export function buildLinkedInJobListUrl(
   params.set('keywords', keywords.map((keyword) => `"${keyword.replace(/"/g, '')}"`).join(','));
   params.set('sortBy', 'DD'); // Sort by date posted (DD = Date Descending)
   params.set('position', '1');
-  params.set('pageNum', pageNum.toString());
   params.set('refresh', 'true');
 
   return `${baseUrl}?${params.toString()}`;
+}
+
+/**
+ * The request behind "See more jobs": the same search as `buildLinkedInJobListUrl`
+ * against the guest endpoint that returns the next batch of cards, `start` results in.
+ */
+export function buildLinkedInSeeMoreUrl(
+  keywords: Array<string> = [],
+  geoId: string = '105149290',
+  filters: LinkedInSearchFilters = DEFAULT_LINKEDIN_SEARCH_FILTERS,
+  start: number = 0,
+): string {
+  const search = new URL(buildLinkedInJobListUrl(keywords, geoId, filters));
+  search.pathname = '/jobs-guest/jobs/api/seeMoreJobPostings/search';
+  search.searchParams.set('start', Math.max(0, Math.floor(start)).toString());
+  return search.toString();
 }
 
 export function sanitizeJobLink(link: string): string {

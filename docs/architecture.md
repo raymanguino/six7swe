@@ -504,6 +504,7 @@ imports:
 | `SUPABASE_JWKS_URL` | backend | Explicit JWKS endpoint (optional) |
 | `SUPABASE_JWT_SECRET` | backend | Legacy HS256 mode (optional) |
 | `AUTH_DEV_BYPASS` | backend | Dev-only user impersonation |
+| `LINKEDIN_MAX_EXTRA_BATCHES` | job-worker | Batches of LinkedIn results loaded after the first search page, through "See more jobs" (default 5, at most 20, 0: first page only). Loading also ends on an empty batch, a batch of already-seen jobs, or a sign-in wall |
 | `JOB_REFRESH_STALE_MINUTES` | backend | Minutes without a heartbeat before a refresh is failed as abandoned (default 30, at least 3) |
 | `OWNER_AUTH_ID` | backend (job-worker and knowledge reference it) | Supabase subject that owns the knowledge base |
 | `KNOWLEDGE_URL` | backend | Knowledge service base URL, used by retrieval (chat, fitcheck, `/resume`, job hunter) and the owner proxy (private network on Railway); required in production |
