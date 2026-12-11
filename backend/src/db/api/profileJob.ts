@@ -1,8 +1,9 @@
-import { eq, asc, sql } from 'drizzle-orm';
+import { and, asc, eq, inArray, isNotNull, notInArray, or, sql } from 'drizzle-orm';
 import { db } from '../index';
 import {
   profileJobs,
   jobs,
+  type Profile,
   type ProfileJob,
   type MatchBand,
   type MatchEvidence,
@@ -14,6 +15,9 @@ export interface ProfileJobService {
   bulkInsertProfileJobs(items: InsertProfileJobInput[]): Promise<ProfileJob[]>;
   getJobsForProfile(profileId: number): Promise<ProfileJobWithDetails[]>;
   getMatchKeysForProfile(profileId: number): Promise<MatchKey[]>;
+  pruneExcludedMatches(
+    profile: Pick<Profile, 'id' | 'experienceLevels' | 'jobTypes'>,
+  ): Promise<void>;
 }
 
 /** What deciding whether a match needs (re)scoring reads, and nothing more. */
@@ -34,6 +38,48 @@ export async function getMatchKeysForProfile(profileId: number): Promise<MatchKe
     .from(profileJobs)
     .where(eq(profileJobs.profileId, profileId))
     .orderBy(asc(profileJobs.id));
+}
+
+/**
+ * Deletes the profile's matches whose job has a known seniority level or
+ * employment type outside the profile's chosen values. This is the rule of
+ * `matchesJobCriteria`: an unknown value and an empty choice keep the match.
+ */
+export async function deleteExcludedMatches(
+  tx: Pick<typeof db, 'delete'>,
+  profile: Pick<Profile, 'id' | 'experienceLevels' | 'jobTypes'>,
+): Promise<void> {
+  const excluded = [];
+  if (profile.experienceLevels.length > 0) {
+    excluded.push(
+      and(
+        isNotNull(jobs.seniorityLevel),
+        notInArray(jobs.seniorityLevel, profile.experienceLevels),
+      ),
+    );
+  }
+  if (profile.jobTypes.length > 0) {
+    excluded.push(
+      and(isNotNull(jobs.employmentType), notInArray(jobs.employmentType, profile.jobTypes)),
+    );
+  }
+  if (excluded.length === 0) return;
+
+  await tx
+    .delete(profileJobs)
+    .where(
+      and(
+        eq(profileJobs.profileId, profile.id),
+        inArray(profileJobs.jobId, sql`(select ${jobs.id} from ${jobs} where ${or(...excluded)})`),
+      ),
+    );
+}
+
+/** Deletes the profile's matches its current filters exclude (#355). */
+export async function pruneExcludedMatches(
+  profile: Pick<Profile, 'id' | 'experienceLevels' | 'jobTypes'>,
+): Promise<void> {
+  await deleteExcludedMatches(db, profile);
 }
 
 export interface InsertProfileJobInput {

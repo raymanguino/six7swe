@@ -325,6 +325,10 @@ function buildJobRefresh(options: JobRefreshServiceOptions) {
     } catch (error) {
       throw new KnowledgeUnavailableError({ cause: error });
     }
+    // A job's seniority or employment type can be filled in after it was
+    // matched, which excludes the match without any profile edit. Delete
+    // those first, so they are neither counted as stale nor rescored (#355).
+    await profileJobService.pruneExcludedMatches(profile);
     const keys = await profileJobService.getMatchKeysForProfile(profileId);
     if (!keys.some((key) => isScoreStale(key.knowledgeVersion, version))) {
       return { refreshStatusId: null };
@@ -530,6 +534,7 @@ function buildJobRefresh(options: JobRefreshServiceOptions) {
       const background = await loadBackground(source);
       claim.assertHeld();
 
+      await profileJobService.pruneExcludedMatches(profile);
       const keys = await profileJobService.getMatchKeysForProfile(profile.id);
       const staleIds = keys
         .filter((key) => isScoreStale(key.knowledgeVersion, background.version))
@@ -619,17 +624,12 @@ function buildJobRefresh(options: JobRefreshServiceOptions) {
   }
 
   /**
-   * Retrieves background for each job, scores it and stores the matches.
-   * Each row records the corpus version its chunks came from, so a corpus
-   * change during the run leaves that row stale rather than mislabelled.
-   * A lost claim ends the batch: no further job is scored and nothing is
-   * stored.
-   */
-  /**
    * Scoring takes minutes, and the profile was loaded before it began. The
    * insert upserts, so a match for a job the profile's filters excluded in
    * the meantime (#355) would come back; drop those rows against the
    * profile's current filters. A profile deleted meanwhile has nothing to keep.
+   * A filter narrowed in the milliseconds between this read and the upsert
+   * still lets a row through; the next narrowing, refresh or rescore prunes it.
    */
   async function withoutExcludedByCurrentFilters(
     profileId: number,
@@ -655,6 +655,13 @@ function buildJobRefresh(options: JobRefreshServiceOptions) {
     });
   }
 
+  /**
+   * Retrieves background for each job, scores it and stores the matches.
+   * Each row records the corpus version its chunks came from, so a corpus
+   * change during the run leaves that row stale rather than mislabelled.
+   * A lost claim ends the batch: no further job is scored and nothing is
+   * stored.
+   */
   async function scoreJobs(
     claim: RunClaim,
     profile: Profile,
@@ -736,9 +743,10 @@ function buildJobRefresh(options: JobRefreshServiceOptions) {
 
     claim.assertHeld();
     const kept = await withoutExcludedByCurrentFilters(profile.id, toScore, rows);
-    await profileJobService.bulkInsertProfileJobs(kept);
+    if (kept.length > 0) await profileJobService.bulkInsertProfileJobs(kept);
 
-    return { scored: rows.length, failed: evaluations.length - rows.length };
+    // Rows dropped for the current filters were evaluated, not failed.
+    return { scored: kept.length, failed: evaluations.length - rows.length };
   }
 
   return { enqueue, rescore, runQueued };

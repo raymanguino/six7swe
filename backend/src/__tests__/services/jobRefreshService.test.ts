@@ -332,6 +332,7 @@ describe('job refresh claim loss', () => {
       } as never,
       profileJobService: {
         // Every job was scored against an older corpus, so a rescore redoes them all.
+        pruneExcludedMatches: async () => undefined,
         getMatchKeysForProfile: async () =>
           jobs.map((job) => ({ jobId: job.id, jobHash: 'old', knowledgeVersion: 1 })),
         bulkInsertProfileJobs,
@@ -426,8 +427,11 @@ describe('a filter narrowed while a rescore is scoring (#355)', () => {
       updatedAt: new Date(),
     }) as Job;
 
-  it('does not write back a match the profile now excludes', async () => {
-    const jobs = [job(1, '5'), job(2, '4')];
+  /** A rescore of `jobs`, all stale; `profileAfter` is what the profile reads once scoring starts. */
+  async function runRescore(
+    jobs: Job[],
+    profileAfter: (narrowed: boolean) => ReturnType<typeof makeProfile> | null,
+  ) {
     let narrowed = false;
     matchJobMock.mockReset();
     matchJobMock.mockImplementation(async () => {
@@ -436,6 +440,7 @@ describe('a filter narrowed while a rescore is scoring (#355)', () => {
       return MATCH;
     });
     const bulkInsertProfileJobs = jest.fn(async () => []);
+    const pruneExcludedMatches = jest.fn(async () => undefined);
     let ended: () => void = () => undefined;
     const done = new Promise<void>((resolve) => {
       ended = resolve;
@@ -444,12 +449,13 @@ describe('a filter narrowed while a rescore is scoring (#355)', () => {
       jobFetchService: { runJobFetch: async () => undefined },
       jobService: { getJobsByIds: async () => jobs } as never,
       profileJobService: {
+        pruneExcludedMatches,
         getMatchKeysForProfile: async () =>
           jobs.map((j) => ({ jobId: j.id, jobHash: j.hash, knowledgeVersion: 1 })),
         bulkInsertProfileJobs,
       } as never,
       profileService: {
-        getProfileById: async () => makeProfile(narrowed ? { experienceLevels: ['4'] } : {}),
+        getProfileById: async () => profileAfter(narrowed),
         getProfileOwnerAuthId: async () => OWNER_SUB,
       } as never,
       refreshStatusService: {
@@ -478,10 +484,32 @@ describe('a filter narrowed while a rescore is scoring (#355)', () => {
 
     await service.rescore({ profileId: 1 });
     await done;
+    return { bulkInsertProfileJobs, pruneExcludedMatches };
+  }
+
+  it('does not write back a match the profile now excludes', async () => {
+    const { bulkInsertProfileJobs } = await runRescore([job(1, '5'), job(2, '4')], (narrowed) =>
+      makeProfile(narrowed ? { experienceLevels: ['4'] } : {}),
+    );
 
     expect(bulkInsertProfileJobs).toHaveBeenCalledTimes(1);
     const rows = (bulkInsertProfileJobs.mock.calls[0] as unknown as [{ job_id: number }[]])[0];
     expect(rows.map((row) => row.job_id)).toEqual([2]);
+  });
+
+  it('prunes excluded matches before it looks for stale ones, on the start and in the run', async () => {
+    const { pruneExcludedMatches } = await runRescore([job(1, '4')], () => makeProfile());
+
+    expect(pruneExcludedMatches).toHaveBeenCalledTimes(2);
+    expect(pruneExcludedMatches).toHaveBeenCalledWith(expect.objectContaining({ id: 1 }));
+  });
+
+  it('writes nothing, and does not throw, when the profile was deleted while scoring', async () => {
+    const { bulkInsertProfileJobs } = await runRescore([job(1, '4')], (narrowed) =>
+      narrowed ? null : makeProfile(),
+    );
+
+    expect(bulkInsertProfileJobs).not.toHaveBeenCalled();
   });
 });
 

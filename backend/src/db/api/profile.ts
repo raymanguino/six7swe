@@ -1,6 +1,7 @@
-import { eq, and, asc, sql, inArray, isNotNull, notInArray, or } from 'drizzle-orm';
+import { eq, and, asc, sql } from 'drizzle-orm';
 import { db } from '../index';
-import { jobs, profileJobs, profiles, users, type Profile } from '../schema/jobHunt';
+import { profiles, users, type Profile } from '../schema/jobHunt';
+import { deleteExcludedMatches } from './profileJob';
 import type { ProfileSearchFilters } from '../../domain/jobHunt/searchFilters';
 
 export interface ProfileService {
@@ -90,10 +91,7 @@ export async function getProfilesForUser(userId: number): Promise<Profile[]> {
  * Every read of another user's profile goes through this, so a caller cannot
  * reach a profile by guessing its id.
  */
-export async function getProfileForUser(
-  id: number,
-  userId: number,
-): Promise<Profile | null> {
+export async function getProfileForUser(id: number, userId: number): Promise<Profile | null> {
   const [profile] = await db
     .select()
     .from(profiles)
@@ -151,41 +149,6 @@ export async function updateProfile(
     }
     return profile;
   });
-}
-
-/**
- * Deletes the profile's matches whose job has a known seniority level or
- * employment type outside the profile's chosen values. This is the rule of
- * `matchesJobCriteria`: an unknown value and an empty choice keep the match.
- */
-async function deleteExcludedMatches(
-  tx: Pick<typeof db, 'delete'>,
-  profile: Pick<Profile, 'id' | 'experienceLevels' | 'jobTypes'>,
-): Promise<void> {
-  const excluded = [];
-  if (profile.experienceLevels.length > 0) {
-    excluded.push(
-      and(
-        isNotNull(jobs.seniorityLevel),
-        notInArray(jobs.seniorityLevel, profile.experienceLevels),
-      ),
-    );
-  }
-  if (profile.jobTypes.length > 0) {
-    excluded.push(
-      and(isNotNull(jobs.employmentType), notInArray(jobs.employmentType, profile.jobTypes)),
-    );
-  }
-  if (excluded.length === 0) return;
-
-  await tx
-    .delete(profileJobs)
-    .where(
-      and(
-        eq(profileJobs.profileId, profile.id),
-        inArray(profileJobs.jobId, sql`(select ${jobs.id} from ${jobs} where ${or(...excluded)})`),
-      ),
-    );
 }
 
 export async function deleteProfile(id: number, userId: number): Promise<boolean> {
