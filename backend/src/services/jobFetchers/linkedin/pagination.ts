@@ -5,7 +5,7 @@ type SearchJob = Partial<JobInput>;
 
 /** What one "See more jobs" request came back with. */
 export type MoreBatch =
-  | { kind: 'jobs'; jobs: Array<SearchJob> }
+  | { kind: 'jobs'; jobs: Array<SearchJob>; cards: number }
   | { kind: 'empty' }
   | { kind: 'stopped'; reason: string };
 
@@ -30,12 +30,21 @@ export interface CollectedSearchResults {
  */
 export async function collectSearchBatches(options: {
   firstBatch: Array<SearchJob>;
+  /** Cards on the first page, including any that could not be read; default: the jobs read. */
+  firstBatchCards?: number;
   fetchMore: (start: number) => Promise<MoreBatch>;
   maxExtraBatches: number;
   pauseMs: number;
   sleep: (ms: number) => Promise<void>;
 }): Promise<CollectedSearchResults> {
-  const { firstBatch, fetchMore, maxExtraBatches, pauseMs, sleep } = options;
+  const {
+    firstBatch,
+    firstBatchCards = firstBatch.length,
+    fetchMore,
+    maxExtraBatches,
+    pauseMs,
+    sleep,
+  } = options;
   const seen = new Set<string>();
   const jobs: Array<SearchJob> = [];
   const add = (batch: Array<SearchJob>): number => {
@@ -53,7 +62,7 @@ export async function collectSearchBatches(options: {
   };
 
   add(firstBatch);
-  let start = firstBatch.length;
+  let start = firstBatchCards;
   let extraBatches = 0;
 
   for (let i = 0; i < maxExtraBatches; i++) {
@@ -66,7 +75,7 @@ export async function collectSearchBatches(options: {
       return { jobs, extraBatches, endedBecause: 'empty' };
     }
     extraBatches++;
-    start += batch.jobs.length;
+    start += Math.max(batch.cards, batch.jobs.length);
     if (add(batch.jobs) === 0) {
       return { jobs, extraBatches, endedBecause: 'duplicates' };
     }
@@ -74,14 +83,26 @@ export async function collectSearchBatches(options: {
   return { jobs, extraBatches, endedBecause: 'limit' };
 }
 
+/** Result cards in the HTML, readable or not: what `start` counts. */
+export function countBaseCards(html: string): number {
+  let count = 0;
+  for (const match of html.matchAll(/class="([^"]*)"/g)) {
+    if (match[1].split(/\s+/).includes('base-card')) count++;
+  }
+  return count;
+}
+
 /**
  * Sorts the page a "See more jobs" request served. The response is a bare
  * fragment, so an empty body is the end of the results, not a failure; a
- * sign-in wall, challenge or unrecognised page stops loading.
+ * 4xx/5xx status (a throttled request often has an empty body), sign-in wall,
+ * challenge or unrecognised page stops loading.
  */
 export function classifyMoreBatch(
   snapshot: SearchPageSnapshot,
+  status?: number,
 ): { kind: 'cards' } | { kind: 'empty' } | { kind: 'stopped'; reason: string } {
+  if (status !== undefined && status >= 400) return { kind: 'stopped', reason: `HTTP ${status}` };
   const outcome = classifySearchPage(snapshot);
   if (outcome.kind === 'cards') return { kind: 'cards' };
   if (outcome.kind === 'no-results') return { kind: 'empty' };

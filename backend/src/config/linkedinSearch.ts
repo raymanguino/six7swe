@@ -18,16 +18,23 @@ export interface LinkedInSearchConfig {
   pauseMs: number;
 }
 
-/** Reads `LINKEDIN_MAX_EXTRA_BATCHES`; an invalid value falls back to the default. */
+/**
+ * Reads `LINKEDIN_MAX_EXTRA_BATCHES`: digits only. Anything else falls back to the
+ * default, reported through `warn`.
+ */
 export function loadLinkedInSearchConfig(
   env: Record<string, string | undefined> = process.env,
+  warn: (message: string) => void = (message) => console.warn(message),
 ): LinkedInSearchConfig {
   const raw = env.LINKEDIN_MAX_EXTRA_BATCHES?.trim();
   let maxExtraBatches = DEFAULT_MAX_EXTRA_BATCHES;
   if (raw) {
-    const value = Number(raw);
-    if (Number.isInteger(value) && value >= 0) {
-      maxExtraBatches = Math.min(value, MAX_EXTRA_BATCHES_CEILING);
+    if (/^\d+$/.test(raw)) {
+      maxExtraBatches = Math.min(Number(raw), MAX_EXTRA_BATCHES_CEILING);
+    } else {
+      warn(
+        `LINKEDIN_MAX_EXTRA_BATCHES must be a whole number, 0 or more; using ${DEFAULT_MAX_EXTRA_BATCHES}`,
+      );
     }
   }
   return { maxExtraBatches, pauseMs: BATCH_PAUSE_MS };

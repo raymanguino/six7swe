@@ -1,5 +1,6 @@
 import {
   classifyMoreBatch,
+  countBaseCards,
   collectSearchBatches,
   type MoreBatch,
 } from '../../services/jobFetchers/linkedin/pagination';
@@ -33,13 +34,14 @@ describe('collectSearchBatches', () => {
   it('steps start by the cards each request returned and pauses before each one', async () => {
     const { result, starts, sleeps } = run(
       [
-        { kind: 'jobs', jobs: jobs('4', '5') },
-        { kind: 'jobs', jobs: jobs('6', '7', '8', '9') },
+        { kind: 'jobs', jobs: jobs('4', '5'), cards: 3 },
+        { kind: 'jobs', jobs: jobs('6', '7', '8', '9'), cards: 4 },
       ],
       2,
     );
     const collected = await result;
-    expect(starts).toEqual([3, 5]);
+    // The second batch had 3 cards but only 2 could be read: start counts cards.
+    expect(starts).toEqual([3, 6]);
     expect(sleeps).toEqual([7, 7]);
     expect(collected.jobs.map((j) => j.source_job_id)).toEqual([
       '1',
@@ -58,9 +60,9 @@ describe('collectSearchBatches', () => {
   it('stops at the batch limit', async () => {
     const { result, starts } = run(
       [
-        { kind: 'jobs', jobs: jobs('4') },
-        { kind: 'jobs', jobs: jobs('5') },
-        { kind: 'jobs', jobs: jobs('6') },
+        { kind: 'jobs', jobs: jobs('4'), cards: 1 },
+        { kind: 'jobs', jobs: jobs('5'), cards: 1 },
+        { kind: 'jobs', jobs: jobs('6'), cards: 1 },
       ],
       2,
     );
@@ -75,7 +77,7 @@ describe('collectSearchBatches', () => {
   });
 
   it('stops on an empty batch', async () => {
-    const { result } = run([{ kind: 'jobs', jobs: jobs('4') }, { kind: 'empty' }], 5);
+    const { result } = run([{ kind: 'jobs', jobs: jobs('4'), cards: 1 }, { kind: 'empty' }], 5);
     const collected = await result;
     expect(collected.endedBecause).toBe('empty');
     expect(collected.extraBatches).toBe(1);
@@ -84,7 +86,7 @@ describe('collectSearchBatches', () => {
   it('stops on a sign-in wall and keeps what it has', async () => {
     const { result } = run(
       [
-        { kind: 'jobs', jobs: jobs('4') },
+        { kind: 'jobs', jobs: jobs('4'), cards: 1 },
         { kind: 'stopped', reason: 'redirected to /authwall' },
       ],
       5,
@@ -98,9 +100,9 @@ describe('collectSearchBatches', () => {
   it('drops job ids already seen and stops when a batch adds none', async () => {
     const { result, starts } = run(
       [
-        { kind: 'jobs', jobs: jobs('3', '4') },
-        { kind: 'jobs', jobs: jobs('1', '4') },
-        { kind: 'jobs', jobs: jobs('9') },
+        { kind: 'jobs', jobs: jobs('3', '4'), cards: 2 },
+        { kind: 'jobs', jobs: jobs('1', '4'), cards: 2 },
+        { kind: 'jobs', jobs: jobs('9'), cards: 1 },
       ],
       5,
     );
@@ -108,6 +110,34 @@ describe('collectSearchBatches', () => {
     expect(collected.jobs.map((j) => j.source_job_id)).toEqual(['1', '2', '3', '4']);
     expect(collected.endedBecause).toBe('duplicates');
     expect(starts).toHaveLength(2);
+  });
+});
+
+describe('collectSearchBatches start offset', () => {
+  it('begins after every card of the first page, readable or not', async () => {
+    const starts: Array<number> = [];
+    await collectSearchBatches({
+      firstBatch: jobs('1', '2'),
+      firstBatchCards: 5,
+      fetchMore: async (start) => {
+        starts.push(start);
+        return { kind: 'empty' };
+      },
+      maxExtraBatches: 1,
+      pauseMs: 0,
+      sleep: async () => undefined,
+    });
+    expect(starts).toEqual([5]);
+  });
+});
+
+describe('countBaseCards', () => {
+  it('counts base-card elements, not their parts', () => {
+    const html =
+      '<li><div class="base-card relative">a</div></li><li><div class="base-card">b</div>' +
+      '<a class="base-card__full-link">c</a></li>';
+    expect(countBaseCards(html)).toBe(2);
+    expect(countBaseCards('<body></body>')).toBe(0);
   });
 });
 
@@ -134,6 +164,13 @@ describe('classifyMoreBatch', () => {
     });
   });
 
+  it('stops on a throttled or failed response even with an empty body', () => {
+    const empty = snap('<html><head></head><body></body></html>');
+    expect(classifyMoreBatch(empty, 429)).toEqual({ kind: 'stopped', reason: 'HTTP 429' });
+    expect(classifyMoreBatch(empty, 500)).toEqual({ kind: 'stopped', reason: 'HTTP 500' });
+    expect(classifyMoreBatch(empty, 200)).toEqual({ kind: 'empty' });
+  });
+
   it('stops on an auth wall redirect', () => {
     const outcome = classifyMoreBatch(
       snap('<html></html>', 'https://www.linkedin.com/authwall?x=1'),
@@ -147,18 +184,28 @@ describe('classifyMoreBatch', () => {
 });
 
 describe('loadLinkedInSearchConfig', () => {
-  it('defaults, accepts 0, clamps, and ignores junk', () => {
-    expect(loadLinkedInSearchConfig({}).maxExtraBatches).toBe(DEFAULT_MAX_EXTRA_BATCHES);
-    expect(loadLinkedInSearchConfig({ LINKEDIN_MAX_EXTRA_BATCHES: '0' }).maxExtraBatches).toBe(0);
-    expect(loadLinkedInSearchConfig({ LINKEDIN_MAX_EXTRA_BATCHES: '3' }).maxExtraBatches).toBe(3);
-    expect(loadLinkedInSearchConfig({ LINKEDIN_MAX_EXTRA_BATCHES: '999' }).maxExtraBatches).toBe(
-      MAX_EXTRA_BATCHES_CEILING,
+  const load = (value?: string) => {
+    const warnings: Array<string> = [];
+    const config = loadLinkedInSearchConfig({ LINKEDIN_MAX_EXTRA_BATCHES: value }, (m) =>
+      warnings.push(m),
     );
-    expect(loadLinkedInSearchConfig({ LINKEDIN_MAX_EXTRA_BATCHES: 'x' }).maxExtraBatches).toBe(
-      DEFAULT_MAX_EXTRA_BATCHES,
-    );
-    expect(loadLinkedInSearchConfig({ LINKEDIN_MAX_EXTRA_BATCHES: '-1' }).maxExtraBatches).toBe(
-      DEFAULT_MAX_EXTRA_BATCHES,
-    );
+    return { max: config.maxExtraBatches, warnings };
+  };
+
+  it('defaults silently when unset or blank', () => {
+    expect(load(undefined)).toEqual({ max: DEFAULT_MAX_EXTRA_BATCHES, warnings: [] });
+    expect(load('  ')).toEqual({ max: DEFAULT_MAX_EXTRA_BATCHES, warnings: [] });
+  });
+
+  it('accepts whole numbers, including 0, and clamps to the ceiling', () => {
+    expect(load('0')).toEqual({ max: 0, warnings: [] });
+    expect(load('3')).toEqual({ max: 3, warnings: [] });
+    expect(load('999')).toEqual({ max: MAX_EXTRA_BATCHES_CEILING, warnings: [] });
+  });
+
+  it.each(['-1', 'abc', '2.5', '0x5', '1e1'])('warns and defaults on %s', (value) => {
+    const { max, warnings } = load(value);
+    expect(max).toBe(DEFAULT_MAX_EXTRA_BATCHES);
+    expect(warnings).toHaveLength(1);
   });
 });

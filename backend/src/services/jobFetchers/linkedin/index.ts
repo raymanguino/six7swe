@@ -1,4 +1,4 @@
-import { Browser, TimeoutError } from 'puppeteer';
+import { Browser, TimeoutError, type Page } from 'puppeteer';
 import type { FastifyBaseLogger } from 'fastify';
 import type { JobInput } from '../../../db/api/job';
 import type { JobSearchQuery } from '../../../domain/jobHunt/jobs';
@@ -6,7 +6,7 @@ import { retry } from '../../../util';
 import { JobFetcher, JobFetcherSearchResults, newBrowser, newPage } from '..';
 import { loadLinkedInSearchConfig } from '../../../config/linkedinSearch';
 import { buildLinkedInJobListUrl, buildLinkedInSeeMoreUrl, sanitizeJobLink } from './url';
-import { classifyMoreBatch, collectSearchBatches, type MoreBatch } from './pagination';
+import { classifyMoreBatch, collectSearchBatches, countBaseCards, type MoreBatch } from './pagination';
 import * as scraper from './scraper';
 import {
   SEARCH_SETTLED_SELECTOR,
@@ -55,9 +55,10 @@ export class LinkedIn implements JobFetcher {
    */
   async fetchSearchResults(query: JobSearchQuery): Promise<JobFetcherSearchResults> {
     const first = await this.fetchFirstPage(query);
-    const { maxExtraBatches, pauseMs } = loadLinkedInSearchConfig();
+    const { maxExtraBatches, pauseMs } = loadLinkedInSearchConfig(process.env, (message) => this.logger?.warn(message));
     const collected = await collectSearchBatches({
       firstBatch: first.jobs,
+      firstBatchCards: first.cards,
       fetchMore: (start) => this.fetchMoreBatch(query, start),
       maxExtraBatches,
       pauseMs,
@@ -78,29 +79,34 @@ export class LinkedIn implements JobFetcher {
   /** One "See more jobs" request: a single attempt, never throws. */
   private async fetchMoreBatch(query: JobSearchQuery, start: number): Promise<MoreBatch> {
     const url = buildLinkedInSeeMoreUrl(query.keywords, query.geoId, query.filters, start);
-    const page = await newPage(await this.getBrowser());
+    let page: Page | undefined;
     try {
-      await page.goto(url, { waitUntil: 'networkidle2' });
+      page = await newPage(await this.getBrowser());
+      const response = await page.goto(url, { waitUntil: 'networkidle2' });
       const snapshot: SearchPageSnapshot = {
         url: page.url(),
         title: await page.title(),
         html: await page.content(),
       };
-      const outcome = classifyMoreBatch(snapshot);
+      const outcome = classifyMoreBatch(snapshot, response?.status());
       if (outcome.kind !== 'cards') return outcome;
       const jobs = await scraper.jobListFromPage(page);
       for (const job of jobs) {
         if (job.link) job.link = sanitizeJobLink(job.link);
       }
-      return jobs.length > 0 ? { kind: 'jobs', jobs } : { kind: 'empty' };
+      return jobs.length > 0
+        ? { kind: 'jobs', jobs, cards: countBaseCards(snapshot.html) }
+        : { kind: 'empty' };
     } catch (error) {
       return { kind: 'stopped', reason: navigationFailureMessage(error) };
     } finally {
-      await page.close().catch(() => undefined);
+      await page?.close().catch(() => undefined);
     }
   }
 
-  private async fetchFirstPage(query: JobSearchQuery): Promise<JobFetcherSearchResults> {
+  private async fetchFirstPage(
+    query: JobSearchQuery,
+  ): Promise<{ jobs: Array<Partial<JobInput>>; cards: number }> {
     const listUrl = buildLinkedInJobListUrl(query.keywords, query.geoId, query.filters);
     const browser = await this.getBrowser();
 
@@ -125,7 +131,7 @@ export class LinkedIn implements JobFetcher {
         const outcome = classifySearchPage(snapshot);
 
         if (outcome.kind === 'no-results') {
-          return { source: this.constructor.name, jobs: [] };
+          return { jobs: [], cards: 0 };
         }
         if (outcome.kind === 'cards') {
           const jobs = await scraper.jobListFromPage(page);
@@ -135,7 +141,7 @@ export class LinkedIn implements JobFetcher {
                 job.link = sanitizeJobLink(job.link);
               }
             }
-            return { source: this.constructor.name, jobs };
+            return { jobs, cards: countBaseCards(snapshot.html) };
           }
           causes.push(unreadableCardsMessage(snapshot));
         } else {
