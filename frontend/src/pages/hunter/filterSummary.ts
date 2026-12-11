@@ -119,6 +119,8 @@ export function summarizeFilters(
   if (jobTypes.length > 0) chips.push(jobTypes.join(', '));
   const workplaces = labelsFor(WORKPLACE_TYPE_OPTIONS, filters.workplaceTypes);
   chips.push(workplaces.length > 0 ? workplaces.join(', ') : 'Any workplace');
+  // Best effort: LinkedIn's logged-out search is not confirmed to honour f_VJ
+  // (docs/linkedin-logged-out-filters.md).
   if (filters.verifiedOnly) chips.push('Verified (best effort)');
   chips.push(datePostedChip(filters.datePosted, searchWindow));
   return chips;

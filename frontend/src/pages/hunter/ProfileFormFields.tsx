@@ -194,7 +194,8 @@ export default function ProfileFormFields({ values, onChange }: ProfileFormField
             Verified jobs only (best effort)
           </label>
           <p className="mt-1 text-xs text-gray-500 dark:text-gray-400">
-            Asks LinkedIn for verified postings, but its logged-out search may ignore this.
+            Asks LinkedIn for verified postings. The scraper searches LinkedIn logged out, and that
+            search has not been shown to honour this filter, so unverified jobs may still appear.
           </p>
         </div>
       </fieldset>
