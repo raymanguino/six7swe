@@ -14,7 +14,7 @@ export default function GeoLocationsManager({ geo }: { geo: GeoLocations }) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
-  if (geo.locations.length === 0 && !geo.loadError) return null;
+  if (geo.locations.length === 0 && geo.loadError === null) return null;
 
   const run = async (action: () => Promise<void>) => {
     if (busy) return;
@@ -47,9 +47,9 @@ export default function GeoLocationsManager({ geo }: { geo: GeoLocations }) {
           {error}
         </p>
       )}
-      {geo.loadError && (
+      {geo.loadError !== null && (
         <p className="text-xs text-red-600 dark:text-red-300">
-          Couldn&apos;t load saved names.{' '}
+          Couldn&apos;t load saved names: {geo.loadError}.{' '}
           <button type="button" onClick={() => void geo.reload()} className="underline">
             Retry
           </button>

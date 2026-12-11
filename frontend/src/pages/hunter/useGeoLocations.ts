@@ -11,7 +11,7 @@ const sortByName = (list: GeoLocation[]) => [...list].sort((a, b) => a.name.loca
  */
 export function useGeoLocations() {
   const [locations, setLocations] = useState<GeoLocation[]>([]);
-  const [loadError, setLoadError] = useState(false);
+  const [loadError, setLoadError] = useState<string | null>(null);
 
   // One set per load in flight: the ids removed since it began, which its list must not restore.
   const removals = useRef(new Set<Set<number>>());
@@ -26,9 +26,10 @@ export function useGeoLocations() {
       const data = await apiRequest<{ geoLocations?: GeoLocation[] }>('/job-hunt/geo-locations');
       // Merged, so a name added while this was in flight is kept and a deleted one stays gone.
       setLocations((current) => mergeById(current, data.geoLocations ?? [], removed));
-      setLoadError(false);
-    } catch {
-      setLoadError(true);
+      setLoadError(null);
+    } catch (err) {
+      console.error('Failed to load geo locations', err);
+      setLoadError(err instanceof Error ? err.message : 'Failed to load saved names');
     } finally {
       removals.current.delete(removed);
     }
