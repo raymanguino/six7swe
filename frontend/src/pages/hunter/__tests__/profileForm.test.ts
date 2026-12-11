@@ -67,6 +67,19 @@ describe('changedProfileFields', () => {
     expect(changedProfileFields(older as SearchProfile, values)).toEqual({});
   });
 
+  it('patches only datePosted when it alone changes on a profile with stored filters', () => {
+    const saved = {
+      ...SAVED,
+      experienceLevels: ['4'],
+      jobTypes: ['F'],
+      workplaceTypes: ['2'],
+      verifiedOnly: true,
+    } as SearchProfile;
+    const values = formFromProfile(saved);
+    values.filters = { ...values.filters, datePosted: 'month' };
+    expect(changedProfileFields(saved, values)).toEqual({ datePosted: 'month' });
+  });
+
   it('never sends the filters LinkedIn ignores (#340)', () => {
     const saved = {
       ...SAVED,

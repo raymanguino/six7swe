@@ -1,10 +1,10 @@
 /**
  * A profile's LinkedIn search filters.
  *
- * Pure domain logic. Each profile stores which postings its search asks
- * LinkedIn for; the values here are the ones LinkedIn's logged-out
- * `/jobs/search/` page accepts, so a profile can only hold filters the URL
- * builder can send.
+ * Pure domain logic. Only `datePosted` is sent to LinkedIn (`f_TPR`). The other
+ * four keep LinkedIn's parameter values, but its logged-out `/jobs/search/` page
+ * ignores them (#340), so they are stored and not applied (#350 may filter on
+ * them after scraping).
  */
 
 /** How far back the search reaches (`f_TPR`). */
@@ -33,13 +33,10 @@ export interface ProfileSearchFilters {
 }
 
 /**
- * Only `datePosted` is sent to LinkedIn; its logged-out search ignores the
- * rest (#340), which stay stored for a possible filter after scraping (#350).
- *
- * The filters every profile had before they were configurable (mid-senior,
- * any workplace type, past 24 hours, no employment-type filter, not
- * verified-only). The column defaults in the schema match these, so an
- * existing profile searches exactly as it did.
+ * What a new profile stores (past 24 hours, mid-senior, any workplace type, no
+ * employment-type filter, not verified-only). The column defaults in the schema
+ * match these. Only `datePosted` affects the search; the rest are stored and
+ * not applied (#340, #350).
  */
 export const DEFAULT_PROFILE_SEARCH_FILTERS: ProfileSearchFilters = {
   datePosted: '24h',
