@@ -40,6 +40,10 @@ function filterValuesSchema<const T extends readonly [string, ...string[]]>(valu
  * The LinkedIn search filters (`domain/jobHunt/searchFilters.ts`). Each is
  * optional: one left out on create keeps its column default (today's search),
  * and one left out on update is unchanged.
+ *
+ * Only `datePosted` reaches LinkedIn. The other four are accepted and stored
+ * but not applied: LinkedIn's logged-out search ignores them (#340), and #350
+ * may filter on them after scraping. The UI no longer sends them.
  */
 const searchFiltersSchema = z.object({
   datePosted: z.enum(DATE_POSTED_VALUES).optional(),

@@ -425,6 +425,13 @@ this refresh": a run takes a few minutes, about 40 at worst (every posting page 
 every score hitting its timeouts), so an hour covers waiting behind one worst-case run
 (`QUEUED_REFRESH_MAX_MS` in `staleRefreshReaper.ts`).
 
+LinkedIn's logged-out search honours only the date posted filter (`f_TPR`); it ignores
+experience level, employment type, workplace type and verified, so the URL sends only
+`f_TPR` and the profile form offers only the date (#340). The columns stay for a
+possible filter after scraping (#350); loading beyond the first batch of results is
+#351. The finding and how to repeat it by hand are in
+[linkedin-logged-out-filters.md](./linkedin-logged-out-filters.md).
+
 Jobs are re-scored when their content hash changed, so an edited posting is not
 left with a stale score forever.
 

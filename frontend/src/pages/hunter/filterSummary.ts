@@ -1,11 +1,4 @@
-import type {
-  DatePosted,
-  ExperienceLevel,
-  JobType,
-  ProfileSearchFilters,
-  SearchWindow,
-  WorkplaceType,
-} from './types';
+import type { DatePosted, ProfileSearchFilters, SearchWindow } from './types';
 
 /** Every date setting has a label; a new one fails to compile until it gets one. */
 const DATE_POSTED_LABELS = {
@@ -23,60 +16,15 @@ export const DATE_POSTED_OPTIONS: ReadonlyArray<{ value: DatePosted; label: stri
 /** What a new profile starts with, and what stands in for a field an older API response lacks. */
 export const DEFAULT_PROFILE_FILTERS: ProfileSearchFilters = {
   datePosted: '24h',
-  experienceLevels: ['4'],
-  jobTypes: [],
-  workplaceTypes: ['1', '2', '3'],
-  verifiedOnly: false,
 };
 
-/**
- * Each filter field from the response when present, else its default. An
- * empty list that is present is a real "any" choice and stays empty.
- */
+/** Each filter field from the response when present, else its default. */
 export function withFilterDefaults(partial: Partial<ProfileSearchFilters>): ProfileSearchFilters {
-  const d = DEFAULT_PROFILE_FILTERS;
-  return {
-    datePosted: partial.datePosted ?? d.datePosted,
-    experienceLevels: [...(partial.experienceLevels ?? d.experienceLevels)],
-    jobTypes: [...(partial.jobTypes ?? d.jobTypes)],
-    workplaceTypes: [...(partial.workplaceTypes ?? d.workplaceTypes)],
-    verifiedOnly: partial.verifiedOnly ?? d.verifiedOnly,
-  };
+  return { datePosted: partial.datePosted ?? DEFAULT_PROFILE_FILTERS.datePosted };
 }
-
-export const EXPERIENCE_LEVEL_OPTIONS: ReadonlyArray<{ value: ExperienceLevel; label: string }> = [
-  { value: '1', label: 'Internship (level)' },
-  { value: '2', label: 'Entry level' },
-  { value: '3', label: 'Associate' },
-  { value: '4', label: 'Mid-Senior' },
-  { value: '5', label: 'Director' },
-  { value: '6', label: 'Executive' },
-];
-
-export const JOB_TYPE_OPTIONS: ReadonlyArray<{ value: JobType; label: string }> = [
-  { value: 'F', label: 'Full-time' },
-  { value: 'P', label: 'Part-time' },
-  { value: 'C', label: 'Contract' },
-  { value: 'T', label: 'Temporary' },
-  { value: 'I', label: 'Internship' },
-  { value: 'V', label: 'Volunteer' },
-];
-
-export const WORKPLACE_TYPE_OPTIONS: ReadonlyArray<{ value: WorkplaceType; label: string }> = [
-  { value: '1', label: 'On-site' },
-  { value: '2', label: 'Remote' },
-  { value: '3', label: 'Hybrid' },
-];
 
 const DAY_SECONDS = 24 * 60 * 60;
 const HOUR_SECONDS = 60 * 60;
-
-function labelsFor<T extends string>(
-  options: ReadonlyArray<{ value: T; label: string }>,
-  selected: readonly T[],
-): string[] {
-  return options.filter((option) => selected.includes(option.value)).map((o) => o.label);
-}
 
 /** A window length for people: whole days, or hours under a day. */
 export function formatWindow(seconds: number): string {
@@ -101,8 +49,7 @@ function datePostedChip(datePosted: DatePosted, searchWindow: SearchWindow | nul
 
 /**
  * The chips that describe a profile's search filters, in display order.
- * An empty employment type is left out; an empty experience level or
- * workplace type means no filter, so it reads "Any ...".
+ * Only the date posted is searched on LinkedIn (#340), so it is the only chip.
  *
  * `searchWindow` is the backend's window for the profile page; the list has
  * none, and null (lookup failed) reads the same.
@@ -112,16 +59,7 @@ export function summarizeFilters(
   searchWindow: SearchWindow | null = null,
 ): string[] {
   const filters = withFilterDefaults(input);
-  const chips: string[] = [];
-  const levels = labelsFor(EXPERIENCE_LEVEL_OPTIONS, filters.experienceLevels);
-  chips.push(levels.length > 0 ? levels.join(', ') : 'Any level');
-  const jobTypes = labelsFor(JOB_TYPE_OPTIONS, filters.jobTypes);
-  if (jobTypes.length > 0) chips.push(jobTypes.join(', '));
-  const workplaces = labelsFor(WORKPLACE_TYPE_OPTIONS, filters.workplaceTypes);
-  chips.push(workplaces.length > 0 ? workplaces.join(', ') : 'Any workplace');
-  if (filters.verifiedOnly) chips.push('Verified (best effort)');
-  chips.push(datePostedChip(filters.datePosted, searchWindow));
-  return chips;
+  return [datePostedChip(filters.datePosted, searchWindow)];
 }
 
 /** The chips as one line, for the profile list. */

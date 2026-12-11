@@ -57,11 +57,6 @@ function sameList(a: readonly string[], b: readonly string[]): boolean {
   return a.length === b.length && a.every((item, index) => item === b[index]);
 }
 
-/** Filter values are sets: their order is not a change. */
-function sameSet(a: readonly string[], b: readonly string[]): boolean {
-  return sameList([...a].sort(), [...b].sort());
-}
-
 const same = <T>(a: T, b: T) => a === b;
 
 /**
@@ -76,10 +71,6 @@ const FIELD_EQUALS: {
   location: same,
   additionalContext: same,
   datePosted: same,
-  experienceLevels: sameSet,
-  jobTypes: sameSet,
-  workplaceTypes: sameSet,
-  verifiedOnly: same,
 };
 
 /**
