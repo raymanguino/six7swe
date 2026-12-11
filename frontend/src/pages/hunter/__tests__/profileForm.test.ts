@@ -15,6 +15,8 @@ const SAVED: SearchProfile = {
   location: '105149290',
   additionalContext: null,
   datePosted: 'week',
+  experienceLevels: ['4', '5'],
+  jobTypes: ['F'],
 };
 
 describe('changedProfileFields', () => {
@@ -42,10 +44,29 @@ describe('changedProfileFields', () => {
 
   it('finds no change once an edited field is changed back', () => {
     const values = formFromProfile(SAVED);
-    const edited = { ...values, geoId: '', filters: { datePosted: 'month' as const } };
-    expect(changedProfileFields(SAVED, edited)).toEqual({ location: null, datePosted: 'month' });
-    const reverted = { ...edited, geoId: '105149290', filters: { datePosted: 'week' as const } };
+    const edited = { ...values, geoId: '', filters: { ...values.filters, jobTypes: [] } };
+    expect(changedProfileFields(SAVED, edited)).toEqual({ location: null, jobTypes: [] });
+    const reverted = {
+      ...edited,
+      geoId: '105149290',
+      filters: { ...edited.filters, jobTypes: ['F' as const] },
+    };
     expect(changedProfileFields(SAVED, reverted)).toEqual({});
+  });
+
+  it('does not treat filter values in another order as a change', () => {
+    const values = formFromProfile(SAVED);
+    values.filters = { ...values.filters, experienceLevels: ['5', '4'] };
+    expect(changedProfileFields(SAVED, values)).toEqual({});
+  });
+
+  it('sends a changed experience level or employment type (#350)', () => {
+    const values = formFromProfile(SAVED);
+    values.filters = { ...values.filters, experienceLevels: ['3', '4'], jobTypes: ['F', 'O'] };
+    expect(changedProfileFields(SAVED, values)).toEqual({
+      experienceLevels: ['3', '4'],
+      jobTypes: ['F', 'O'],
+    });
   });
 
   it('treats keywords in another order as a change', () => {
@@ -62,37 +83,29 @@ describe('changedProfileFields', () => {
   it('compares a filter an older response lacks as its default', () => {
     const older = { ...SAVED } as Partial<SearchProfile>;
     delete older.datePosted;
+    delete older.jobTypes;
     const values = formFromProfile(older as SearchProfile);
     expect(values.filters.datePosted).toBe('24h');
+    expect(values.filters.jobTypes).toEqual([]);
     expect(changedProfileFields(older as SearchProfile, values)).toEqual({});
   });
 
   it('patches only datePosted when it alone changes on a profile with stored filters', () => {
-    const saved = {
-      ...SAVED,
-      experienceLevels: ['4'],
-      jobTypes: ['F'],
-      workplaceTypes: ['2'],
-      verifiedOnly: true,
-    } as SearchProfile;
+    const saved = { ...SAVED, workplaceTypes: ['2'], verifiedOnly: true } as SearchProfile;
     const values = formFromProfile(saved);
     values.filters = { ...values.filters, datePosted: 'month' };
     expect(changedProfileFields(saved, values)).toEqual({ datePosted: 'month' });
   });
 
-  it('never sends the filters LinkedIn ignores (#340)', () => {
-    const saved = {
-      ...SAVED,
-      experienceLevels: ['4'],
-      jobTypes: ['F'],
-      workplaceTypes: ['2'],
-      verifiedOnly: true,
-    } as SearchProfile;
+  it('never sends workplace type or verified, which nothing applies (#340)', () => {
+    const saved = { ...SAVED, workplaceTypes: ['2'], verifiedOnly: true } as SearchProfile;
     const values = { ...formFromProfile(saved), name: 'Renamed' };
     expect(changedProfileFields(saved, values)).toEqual({ name: 'Renamed' });
     expect(Object.keys(toProfilePayload(values)).sort()).toEqual([
       'additionalContext',
       'datePosted',
+      'experienceLevels',
+      'jobTypes',
       'keywords',
       'location',
       'name',
@@ -108,6 +121,8 @@ describe('toProfilePayload', () => {
       location: null,
       additionalContext: null,
       datePosted: '24h',
+      experienceLevels: ['4'],
+      jobTypes: [],
     });
   });
 });
