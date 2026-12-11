@@ -60,9 +60,14 @@ export const JOB_TYPE_OPTIONS: ReadonlyArray<{ value: JobType; label: string }> 
   { value: 'O', label: 'Other' },
 ];
 
-/** The form's label for a posting's seniority level; null when it lists none or an unknown one. */
+/**
+ * The form's label for a posting's seniority level, without the form's "(level)"
+ * disambiguator (it is only there to tell the option from the Internship job type);
+ * null when it lists none or an unknown one.
+ */
 export function experienceLevelLabel(value: ExperienceLevel | null): string | null {
-  return EXPERIENCE_LEVEL_OPTIONS.find((o) => o.value === value)?.label ?? null;
+  const label = EXPERIENCE_LEVEL_OPTIONS.find((o) => o.value === value)?.label;
+  return label?.replace(/ \(level\)$/, '') ?? null;
 }
 
 /** The form's label for a posting's employment type; null when it lists none or an unknown one. */
