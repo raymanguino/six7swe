@@ -42,6 +42,11 @@ describe('named geo locations', () => {
     const added = { id: 3, geoId: '5', name: 'Added' };
     expect(mergeById([added], locations).map((l) => l.id)).toEqual([3, 2, 1]);
   });
+
+  it('does not bring back a name deleted while the load was in flight', () => {
+    const current = [locations[1]];
+    expect(mergeById(current, locations, new Set([2])).map((l) => l.id)).toEqual([1]);
+  });
 });
 
 describe('geoLocationErrorMessage', () => {

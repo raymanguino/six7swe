@@ -64,9 +64,20 @@ export function enterSelection(
   return null;
 }
 
-/** The loaded list merged into the current one by id, so a slow load keeps a name added since. */
-export function mergeById(current: readonly GeoLocation[], loaded: readonly GeoLocation[]) {
-  const byId = new Map(loaded.map((location) => [location.id, location]));
+/**
+ * The loaded list merged into the current one by id, so a slow load keeps a name added since.
+ * `removed` holds ids deleted while the load was in flight: a stale list must not bring them back.
+ */
+export function mergeById(
+  current: readonly GeoLocation[],
+  loaded: readonly GeoLocation[],
+  removed: ReadonlySet<number> = new Set(),
+) {
+  const byId = new Map(
+    loaded
+      .filter((location) => !removed.has(location.id))
+      .map((location) => [location.id, location]),
+  );
   current.forEach((location) => byId.set(location.id, location));
   return [...byId.values()].sort((a, b) => a.name.localeCompare(b.name));
 }

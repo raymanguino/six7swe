@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { ApiError, apiRequest } from '../../utils/api';
 import { geoNameLookup, mergeById, type GeoLocation } from './geoLocations';
 
@@ -13,14 +13,24 @@ export function useGeoLocations() {
   const [locations, setLocations] = useState<GeoLocation[]>([]);
   const [loadError, setLoadError] = useState(false);
 
+  // One set per load in flight: the ids removed since it began, which its list must not restore.
+  const removals = useRef(new Set<Set<number>>());
+  const noteRemoved = useCallback((id: number) => {
+    removals.current.forEach((removed) => removed.add(id));
+  }, []);
+
   const reload = useCallback(async () => {
+    const removed = new Set<number>();
+    removals.current.add(removed);
     try {
       const data = await apiRequest<{ geoLocations?: GeoLocation[] }>('/job-hunt/geo-locations');
-      // Merged, so a name added while this was in flight is kept.
-      setLocations((current) => mergeById(current, data.geoLocations ?? []));
+      // Merged, so a name added while this was in flight is kept and a deleted one stays gone.
+      setLocations((current) => mergeById(current, data.geoLocations ?? [], removed));
       setLoadError(false);
     } catch {
       setLoadError(true);
+    } finally {
+      removals.current.delete(removed);
     }
   }, []);
 
@@ -47,6 +57,7 @@ export function useGeoLocations() {
       });
     } catch (err) {
       if (err instanceof ApiError && err.status === 404) {
+        noteRemoved(id);
         setLocations((current) => current.filter((item) => item.id !== id));
       }
       throw err;
@@ -62,6 +73,7 @@ export function useGeoLocations() {
     } catch (err) {
       if (!(err instanceof ApiError && err.status === 404)) throw err;
     }
+    noteRemoved(id);
     setLocations((current) => current.filter((item) => item.id !== id));
   }, []);
 

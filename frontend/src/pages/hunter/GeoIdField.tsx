@@ -94,6 +94,8 @@ export default function GeoIdField({ value, onChange, geo }: GeoIdFieldProps) {
         aria-controls={listId}
         aria-autocomplete="list"
         aria-activedescendant={expanded && active >= 0 ? `${uid}-opt-${active}` : undefined}
+        pattern="[0-9]*"
+        title="Pick a saved name or type a numeric id"
         aria-invalid={invalid ? true : undefined}
         aria-describedby={hintId}
         autoComplete="off"
