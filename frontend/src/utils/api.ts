@@ -81,7 +81,16 @@ const apiFetch = async (endpoint: string, options: RequestInit): Promise<Respons
   });
 };
 
-export const apiRequest = async (endpoint: string, options: RequestInit = {}) => {
+/**
+ * A JSON API call. `T` is the response shape the caller expects; it is a compile-time claim
+ * only (the frontend does no runtime validation), and defaults to `unknown` so an unannotated
+ * call must narrow before use. A 204 resolves to `undefined`, so a caller whose endpoint can
+ * answer 204 must include `undefined` in `T` (or use `void`).
+ */
+export const apiRequest = async <T = unknown>(
+  endpoint: string,
+  options: RequestInit = {},
+): Promise<T> => {
   const response = await apiFetch(endpoint, options);
 
   if (!response.ok) {
@@ -89,10 +98,10 @@ export const apiRequest = async (endpoint: string, options: RequestInit = {}) =>
   }
 
   if (response.status === 204) {
-    return undefined;
+    return undefined as T;
   }
 
-  return response.json();
+  return (await response.json()) as T;
 };
 
 /**

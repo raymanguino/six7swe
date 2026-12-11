@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { apiRequest } from '../../utils/api';
+import Chip from '../../components/Chip';
 import MatchCriteria from './MatchCriteria';
 import type { Job, MatchBand, MatchKnowledgeState, ProfileJob, RefreshStatusRow } from './types';
 
@@ -75,9 +76,12 @@ function useRescore(profileId: number, onDone: () => Promise<void>) {
 
     let data: { refreshStatusId?: number } | undefined;
     try {
-      data = await apiRequest(`/job-hunt/profiles/${profileId}/jobs/rescore`, {
-        method: 'POST',
-      });
+      data = await apiRequest<{ refreshStatusId?: number } | undefined>(
+        `/job-hunt/profiles/${profileId}/jobs/rescore`,
+        {
+          method: 'POST',
+        },
+      );
     } catch (err) {
       if (!live()) return;
       setError(err instanceof Error ? err.message : 'Failed to start rescore');
@@ -102,10 +106,10 @@ function useRescore(profileId: number, onDone: () => Promise<void>) {
       if (!live()) return;
       let row: RefreshStatusRow;
       try {
-        const status = await apiRequest(
+        const status = await apiRequest<{ refreshStatus: RefreshStatusRow }>(
           `/job-hunt/profiles/${profileId}/jobs/refresh/${refreshId}`,
         );
-        row = status.refreshStatus as RefreshStatusRow;
+        row = status.refreshStatus;
       } catch (err) {
         if (!live()) return;
         // A blip should not abandon a rescore that is still running server-side.
@@ -193,10 +197,13 @@ export default function JobList({
   const fetchMatches = useCallback(async () => {
     const seq = (fetchSeqRef.current += 1);
     try {
-      const data = await apiRequest(`/job-hunt/profiles/${profileId}/jobs`);
+      const data = await apiRequest<{
+        jobs?: MatchWithDetails[];
+        knowledge?: MatchKnowledgeState | null;
+      }>(`/job-hunt/profiles/${profileId}/jobs`);
       if (seq !== fetchSeqRef.current) return;
-      setMatches((data.jobs ?? []) as MatchWithDetails[]);
-      setKnowledge((data.knowledge ?? null) as MatchKnowledgeState | null);
+      setMatches(data.jobs ?? []);
+      setKnowledge(data.knowledge ?? null);
       setError(null);
     } catch (err) {
       if (seq === fetchSeqRef.current) throw err;
@@ -338,16 +345,11 @@ export default function JobList({
             )}
 
             {(match.firstSkillMatch || match.secondSkillMatch || match.thirdSkillMatch) && (
-              <div className="mt-3 flex flex-wrap gap-2 text-xs">
+              <div className="mt-3 flex flex-wrap gap-2">
                 {[match.firstSkillMatch, match.secondSkillMatch, match.thirdSkillMatch]
-                  .filter(Boolean)
-                  .map((skill) => (
-                    <span
-                      key={skill as string}
-                      className="rounded-full bg-gray-100 px-2 py-1 text-gray-700 dark:bg-gray-700 dark:text-gray-300"
-                    >
-                      {skill}
-                    </span>
+                  .filter((skill): skill is string => Boolean(skill))
+                  .map((skill, i) => (
+                    <Chip key={`${i}-${skill}`}>{skill}</Chip>
                   ))}
               </div>
             )}

@@ -28,15 +28,16 @@ export function useSearchProfile(id: number | null): {
   useEffect(() => {
     if (id === null) return;
     let cancelled = false;
-    apiRequest(`/job-hunt/profiles/${id}`)
+    apiRequest<{ profile: SearchProfile; searchWindow?: SearchWindow | null }>(
+      `/job-hunt/profiles/${id}`,
+    )
       .then((body) => {
         if (cancelled) return;
-        // The one place the untyped response is cast.
         setResult({
           id,
           data: {
-            profile: body.profile as SearchProfile,
-            searchWindow: (body.searchWindow ?? null) as SearchWindow | null,
+            profile: body.profile,
+            searchWindow: body.searchWindow ?? null,
           },
           error: null,
         });

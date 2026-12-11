@@ -69,7 +69,7 @@ export default function ChatAssistant() {
       const history = messages
         .filter((m) => !m.isError)
         .map((m) => ({ role: m.role, content: m.content }));
-      const data = await apiRequest('/chat', {
+      const data = await apiRequest<{ response: string }>('/chat', {
         method: 'POST',
         // A clicked example is counted apart from typed questions in the eval set (#205).
         body: JSON.stringify({
@@ -79,7 +79,10 @@ export default function ChatAssistant() {
           ...(example ? { example: true } : {}),
         }),
       });
-      setMessages((prev) => [...prev, { role: 'assistant', content: data.response, timestamp: new Date() }]);
+      setMessages((prev) => [
+        ...prev,
+        { role: 'assistant', content: data.response, timestamp: new Date() },
+      ]);
     } catch (error) {
       const detail = error instanceof Error ? error.message : '';
       setMessages((prev) => [
