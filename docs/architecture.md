@@ -415,6 +415,11 @@ this refresh": a run takes a few minutes, about 40 at worst (every posting page 
 every score hitting its timeouts), so an hour covers waiting behind one worst-case run
 (`QUEUED_REFRESH_MAX_MS` in `staleRefreshReaper.ts`).
 
+The search runs logged out with the profile's filters as URL parameters. Whether
+LinkedIn honours them logged out is unconfirmed; the check, its results and how to
+rerun it (`pnpm --filter @six7swe/backend linkedin:filters`) are in
+[LinkedIn logged-out search filters](./linkedin-logged-out-filters.md).
+
 Jobs are re-scored when their content hash changed, so an edited posting is not
 left with a stale score forever.
 
