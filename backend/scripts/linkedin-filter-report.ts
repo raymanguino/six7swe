@@ -97,10 +97,21 @@ export interface JobPageFacts {
   postedAgo: string;
   /** True when the top card shows a verification badge or the word "verified". */
   verifiedShown: boolean;
+  /** Length of the page's visible text (`innerText`, so scripts do not count). */
+  bodyTextLength: number;
 }
 
-/** match: the page shows the filter's value; mismatch: it shows another; unknown: not shown. */
-export type FactMatch = 'match' | 'mismatch' | 'unknown';
+/**
+ * match: the page shows the filter's value; mismatch: it shows another; unknown: not shown;
+ * unreadable: the page was not a job page (closed or removed posting) and was skipped.
+ */
+export type FactMatch = 'match' | 'mismatch' | 'unknown' | 'unreadable';
+
+/**
+ * Filters whose job pages can show a match but never a mismatch (no workplace field, no
+ * "unverified" marker), so "most pages that show a value match" proves nothing for them.
+ */
+export const CANNOT_CONTRADICT: ReadonlySet<FilterParam> = new Set<FilterParam>(['f_WT', 'f_VJ']);
 
 const AGO = /(\d+)\s+(second|minute|hour|day|week|month|year)s?\s+ago/i;
 const UNIT_SECONDS: Readonly<Record<string, number>> = {
@@ -173,13 +184,35 @@ export function isBlockedPage(url: string, title: string): boolean {
   return BLOCKED_PATH.test(pathname) || BLOCKED_TITLE.test(title);
 }
 
+/** Below this much visible text a page is a challenge, not a posting (closed ones say why). */
+export const CHALLENGE_MAX_TEXT = 200;
+
+const JOB_VIEW_PATH = /^\/jobs\/view\//i;
+
 /**
- * True when the page has a job's top card title or criteria list. A script challenge page (an
- * obfuscated script and a meta refresh, at the job's own URL) has neither, so it counts as
- * blocked too.
+ * What a loaded job page is:
+ * - `blocked`: a sign-in wall, or a page with no job title or criteria that also looks like a
+ *   challenge (it left `/jobs/view/`, or has almost no visible text, like the script challenge
+ *   with its meta refresh). The check stops.
+ * - `unreadable`: no job title or criteria but a real page at the job's URL, e.g. a closed or
+ *   removed posting. It is skipped.
+ * - `job`: a readable posting.
  */
-export function looksLikeJobPage(facts: JobPageFacts): boolean {
-  return facts.title !== '' || Object.keys(facts.criteria).length > 0;
+export function classifyJobPage(
+  url: string,
+  title: string,
+  facts: JobPageFacts,
+): 'job' | 'blocked' | 'unreadable' {
+  if (isBlockedPage(url, title)) return 'blocked';
+  if (facts.title !== '' || Object.keys(facts.criteria).length > 0) return 'job';
+  let pathname = url;
+  try {
+    pathname = new URL(url).pathname;
+  } catch {
+    // Not a URL: test the raw string.
+  }
+  if (!JOB_VIEW_PATH.test(pathname) || facts.bodyTextLength < CHALLENGE_MAX_TEXT) return 'blocked';
+  return 'unreadable';
 }
 
 export type SearchOutcome = { ok: true; ids: string[] } | { ok: false; error: string };
@@ -209,16 +242,22 @@ const SIGNIFICANT_DROP = 0.2;
  */
 export type DetailsStatus = 'complete' | 'not-requested' | 'stopped';
 
+/** Matching pages a filter in {@link CANNOT_CONTRADICT} needs before it can be honoured. */
+export const MIN_UNCONTRADICTABLE_MATCHES = 2;
+
 /**
  * A filter's verdict from every run and the job pages checked.
  *
  * Needs every run asked for, at least {@link MIN_RUNS}, with no blocked search; otherwise
  * inconclusive. The noise floor is how much the baselines of different runs overlap. A variant
  * whose overlap with its run's baseline stays within {@link SIGNIFICANT_DROP} of that floor in any
- * run changed nothing: ignored. One that falls well below it in every run changed the results,
- * but is honoured only when at least one job page shows the filter's value and most pages that
- * show a value match; otherwise inconclusive ("results changed, unconfirmed"). When a block
- * stopped the check before the variant's pages were read, it is inconclusive whatever the ids say.
+ * run changed nothing: ignored, which needs no job pages. One that falls well below it in every
+ * run changed the results, and is honoured only with job-page evidence:
+ * - most filters: at least one page shows a match and most pages that show a value match;
+ * - {@link CANNOT_CONTRADICT} filters: at least {@link MIN_UNCONTRADICTABLE_MATCHES} matches,
+ *   and more than half of the readable pages match.
+ * Otherwise it is inconclusive ("results changed, unconfirmed"), and so is a changed result
+ * whose pages a block stopped the check before reading. Unreadable pages are left out.
  */
 export function verdictFor(
   param: FilterParam,
@@ -239,9 +278,6 @@ export function verdictFor(
   if (runs.length < MIN_RUNS) {
     return inconclusive(`needs at least ${MIN_RUNS} runs to measure the noise floor`);
   }
-  if (details === 'stopped') {
-    return inconclusive('the check stopped before its job pages were read');
-  }
 
   const baselines = runs.map((run) => (run.baseline as { ok: true; ids: string[] }).ids);
   if (baselines.every((ids) => ids.length === 0)) {
@@ -252,19 +288,33 @@ export function verdictFor(
     floor = Math.min(floor, compareIds(baselines[0] ?? [], baselines[i] ?? []).jaccard);
   }
 
-  const overlaps = runs.map(
-    (run, i) =>
-      compareIds(baselines[i] ?? [], (run.variants[param] as { ok: true; ids: string[] }).ids)
-        .jaccard,
-  );
-  const worst = Math.max(...overlaps);
-  const shown = matches.filter((m) => m !== 'unknown');
-  const matched = shown.filter((m) => m === 'match').length;
-  const pages = `; ${matched}/${shown.length} job pages that show the value match`;
-  const numbers = `overlap ${overlaps.map((o) => o.toFixed(2)).join(', ')} vs noise floor ${floor.toFixed(2)}${pages}`;
+  const variantIds = runs.map((run) => (run.variants[param] as { ok: true; ids: string[] }).ids);
+  const overlaps = variantIds.map((ids, i) => compareIds(baselines[i] ?? [], ids).jaccard);
+  const empty = variantIds.flatMap((ids, i) => (ids.length === 0 ? [i + 1] : []));
+  const emptyNote =
+    empty.length > 0 ? `; the variant returned no jobs in run ${empty.join(', ')}` : '';
+  const ids = `overlap ${overlaps.map((o) => o.toFixed(2)).join(', ')} vs noise floor ${floor.toFixed(2)}${emptyNote}`;
 
-  if (worst > floor - SIGNIFICANT_DROP) {
-    return { param, verdict: 'ignored', reason: `results barely change: ${numbers}` };
+  if (Math.max(...overlaps) > floor - SIGNIFICANT_DROP) {
+    return { param, verdict: 'ignored', reason: `results barely change: ${ids}` };
+  }
+  if (details === 'stopped') {
+    return inconclusive(`results changed, but the check stopped before its job pages: ${ids}`);
+  }
+
+  const readable = matches.filter((m) => m !== 'unreadable');
+  const shown = readable.filter((m) => m !== 'unknown');
+  const matched = shown.filter((m) => m === 'match').length;
+  const numbers = `${ids}; ${matched} of ${readable.length} readable job pages match, ${shown.length} show the value`;
+
+  if (CANNOT_CONTRADICT.has(param)) {
+    if (matched < MIN_UNCONTRADICTABLE_MATCHES || matched * 2 <= readable.length) {
+      return inconclusive(
+        `results changed, unconfirmed: pages cannot contradict this filter, so it needs ` +
+          `${MIN_UNCONTRADICTABLE_MATCHES}+ matches and a majority of readable pages: ${numbers}`,
+      );
+    }
+    return { param, verdict: 'honoured', reason: `results change: ${numbers}` };
   }
   if (matched === 0) {
     return inconclusive(`results changed, unconfirmed: no job page shows a match: ${numbers}`);

@@ -9,7 +9,7 @@ import {
   FILTER_VARIANTS,
   compareIds,
   isBlockedPage,
-  looksLikeJobPage,
+  classifyJobPage,
   matchFacts,
   parseArgs,
   verdictFor,
@@ -62,8 +62,11 @@ async function search(args: Args, filters: typeof BASELINE_FILTERS): Promise<Sea
   }
 }
 
-/** Reads what a logged-out job page shows about the filters. */
-async function readJobPage(browser: Browser, id: string): Promise<JobPageFacts> {
+/**
+ * Reads what a logged-out job page shows about the filters; null when the page is unreadable
+ * (closed or removed posting). Throws {@link BlockedError} at a wall or challenge.
+ */
+async function readJobPage(browser: Browser, id: string): Promise<JobPageFacts | null> {
   const page = await newPage(browser);
   try {
     await page.goto(`https://www.linkedin.com/jobs/view/${id}/`, { waitUntil: 'networkidle2' });
@@ -73,7 +76,7 @@ async function readJobPage(browser: Browser, id: string): Promise<JobPageFacts> 
         `job ${id}: LinkedIn served "${title}" at ${new URL(page.url()).pathname}`,
       );
     }
-    const facts = await page.evaluate(() => {
+    const facts: JobPageFacts = await page.evaluate(() => {
       const text = (selector: string): string =>
         document.querySelector(selector)?.textContent?.replace(/\s+/g, ' ').trim() ?? '';
       const criteria: Record<string, string> = {};
@@ -91,13 +94,16 @@ async function readJobPage(browser: Browser, id: string): Promise<JobPageFacts> 
         verifiedShown:
           !!topCard?.querySelector('[class*="verif"], [aria-label*="erified"]') ||
           /\bverified\b/i.test(topCard?.textContent ?? ''),
+        bodyTextLength: document.body?.innerText.trim().length ?? 0,
       };
     });
-    if (!looksLikeJobPage(facts)) {
+    const kind = classifyJobPage(page.url(), title, facts);
+    if (kind === 'blocked') {
       throw new BlockedError(
-        `job ${id}: no job title or criteria (a script challenge?), title "${title}"`,
+        `job ${id}: no job title or criteria and it looks like a challenge, title "${title}"`,
       );
     }
+    if (kind === 'unreadable') return null;
     return facts;
   } finally {
     await page.close().catch(() => undefined);
@@ -114,7 +120,7 @@ async function main(): Promise<void> {
 
   const runs: RunResult[] = [];
   const matches: Partial<Record<FilterParam, FactMatch[]>> = {};
-  const pages: Record<string, JobPageFacts> = {};
+  const pages: Record<string, JobPageFacts | null> = {};
   // Every variant's pages count as stopped until they have all been read.
   const details: Partial<Record<FilterParam, DetailsStatus>> = {};
   let stopped: string | null = null;
@@ -151,10 +157,11 @@ async function main(): Promise<void> {
           const ids = outcome?.ok ? outcome.ids.slice(0, args.details) : [];
           const found: FactMatch[] = (matches[variant.param] = []);
           for (const id of ids) {
-            const facts = pages[id] ?? (await readJobPage(browser, id));
+            const cached = id in pages;
+            const facts = cached ? (pages[id] ?? null) : await readJobPage(browser, id);
             pages[id] = facts;
-            found.push(matchFacts(variant.param, facts));
-            await sleep(args.delayMs);
+            found.push(facts ? matchFacts(variant.param, facts) : 'unreadable');
+            if (!cached) await sleep(args.delayMs);
           }
           details[variant.param] = 'complete';
           log(`  ${variant.param} job pages: ${found.join(', ') || 'none read'}`);
@@ -189,6 +196,8 @@ async function main(): Promise<void> {
     );
     log(`\nWrote ${args.out}`);
   }
+  // A stopped check is not a result: exit non-zero so a caller does not take it for one.
+  if (stopped) process.exitCode = 2;
 }
 
 main().catch((error: unknown) => {

@@ -4,11 +4,12 @@ import {
   FILTER_VARIANTS,
   compareIds,
   isBlockedPage,
-  looksLikeJobPage,
+  classifyJobPage,
   matchFacts,
   parseArgs,
   parsePostedAgoSeconds,
   verdictFor,
+  type FactMatch,
   type FilterParam,
   type JobPageFacts,
   type RunResult,
@@ -33,6 +34,7 @@ function facts(overrides: Partial<JobPageFacts> = {}): JobPageFacts {
     title: 'Software Engineer',
     postedAgo: '',
     verifiedShown: false,
+    bodyTextLength: 2000,
     ...overrides,
   };
 }
@@ -153,16 +155,33 @@ describe('isBlockedPage', () => {
   );
 });
 
-describe('looksLikeJobPage', () => {
-  it('needs a top card title or a criteria list', () => {
-    expect(looksLikeJobPage(facts())).toBe(true);
+describe('classifyJobPage', () => {
+  const jobUrl = 'https://www.linkedin.com/jobs/view/123/';
+  const none = { title: '', criteria: {} };
+
+  it('reads a page with a top card title or a criteria list as a job', () => {
+    expect(classifyJobPage(jobUrl, 'Engineer | Acme', facts())).toBe('job');
     expect(
-      looksLikeJobPage(facts({ title: '', criteria: { 'Seniority level': 'Internship' } })),
-    ).toBe(true);
+      classifyJobPage(
+        jobUrl,
+        '',
+        facts({ title: '', criteria: { 'Seniority level': 'Internship' } }),
+      ),
+    ).toBe('job');
   });
 
-  it('treats a page with neither, like the script challenge, as not a job page', () => {
-    expect(looksLikeJobPage(facts({ title: '', location: '', postedAgo: '' }))).toBe(false);
+  it('blocks on a wall, or a page with neither that looks like a challenge', () => {
+    expect(
+      classifyJobPage('https://www.linkedin.com/authwall', 'Sign Up | LinkedIn', facts()),
+    ).toBe('blocked');
+    // The script challenge: no visible text at the job URL.
+    expect(classifyJobPage(jobUrl, '', facts({ ...none, bodyTextLength: 0 }))).toBe('blocked');
+    // Sent away from /jobs/view/.
+    expect(classifyJobPage('https://www.linkedin.com/', 'LinkedIn', facts(none))).toBe('blocked');
+  });
+
+  it('skips a closed or removed posting instead of stopping', () => {
+    expect(classifyJobPage(jobUrl, 'Acme | LinkedIn', facts(none))).toBe('unreadable');
   });
 });
 
@@ -197,7 +216,7 @@ describe('verdictFor', () => {
   it('is honoured when the results change and the job pages agree', () => {
     const result = verdictFor('f_E', changed, ['match', 'match', 'unknown'], 'complete');
     expect(result.verdict).toBe('honoured');
-    expect(result.reason).toContain('2/2 job pages that show the value match');
+    expect(result.reason).toContain('2 of 3 readable job pages match, 2 show the value');
   });
 
   it('is unconfirmed, not honoured, when no job page shows a match', () => {
@@ -218,10 +237,42 @@ describe('verdictFor', () => {
     );
   });
 
-  it('is inconclusive when a block stopped the check before the pages were read', () => {
+  it('still reports ignored when a block stopped the check during its job pages', () => {
     const runs = [run(baseline, 'f_E', ids(2, 50)), run(ids(1, 51), 'f_E', ids(0, 49))];
-    expect(verdictFor('f_E', runs, [], 'stopped').verdict).toBe('inconclusive');
-    expect(verdictFor('f_E', changed, ['match'], 'stopped').verdict).toBe('inconclusive');
+    expect(verdictFor('f_E', runs, [], 'stopped').verdict).toBe('ignored');
+  });
+
+  it('is inconclusive when the results changed but a block stopped the check before its pages', () => {
+    const result = verdictFor('f_E', changed, ['match'], 'stopped');
+    expect(result.verdict).toBe('inconclusive');
+    expect(result.reason).toContain('stopped before its job pages');
+  });
+
+  it('leaves unreadable pages out', () => {
+    const result = verdictFor('f_E', changed, ['match', 'unreadable', 'unreadable'], 'complete');
+    expect(result.verdict).toBe('honoured');
+    expect(result.reason).toContain('1 of 1 readable');
+  });
+
+  it.each(['f_WT', 'f_VJ'] as const)(
+    'needs two matches and a majority of readable pages for %s, whose pages cannot contradict it',
+    (param) => {
+      const changedFor = [run(baseline, param, ids(100, 110)), run(baseline, param, ids(100, 111))];
+      const verdict = (matches: FactMatch[]) =>
+        verdictFor(param, changedFor, matches, 'complete').verdict;
+      expect(verdict(['match', 'unknown', 'unknown', 'unknown', 'unknown'])).toBe('inconclusive');
+      expect(verdict(['match', 'match', 'unknown', 'unknown', 'unknown'])).toBe('inconclusive');
+      expect(verdict(['match', 'match', 'unknown', 'unknown'])).toBe('inconclusive');
+      expect(verdict(['match', 'match', 'match', 'unknown', 'unreadable'])).toBe('honoured');
+      expect(verdict(['match'])).toBe('inconclusive');
+    },
+  );
+
+  it('says when a variant returned no jobs', () => {
+    const runs = [run(baseline, 'f_E', []), run(baseline, 'f_E', ids(100, 101))];
+    expect(verdictFor('f_E', runs, [], 'complete').reason).toContain(
+      'the variant returned no jobs in run 1',
+    );
   });
 
   it('needs two runs to measure the noise floor', () => {

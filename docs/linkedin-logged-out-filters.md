@@ -39,20 +39,30 @@ pure parts in `backend/scripts/linkedin-filter-report.ts`) runs the worker's own
    criteria list, the relative posted time (within two hours for `f_TPR=r3600`), "Remote" in the
    location or title, and a verification badge in the top card. Logged-out pages have no
    workplace field and may not show a verified badge, so for `f_WT` and `f_VJ` a page that does
-   not show the value counts as unknown, never as a mismatch.
-6. **Verdict.** A filter whose results changed is **honoured** only when at least one job page
-   positively shows the filtered value and most pages that show a value match it. With no such
-   page (all unknown, or `--details 0`) it is **inconclusive** ("results changed, unconfirmed");
-   with most pages contradicting it, inconclusive too.
+   not show the value counts as unknown, never as a mismatch. A page with no job title or
+   criteria that is still a real page at the job's URL (a closed or removed posting) is
+   **unreadable**: it is skipped and left out of the verdict.
+6. **Verdict.** **Ignored** comes from the ids alone (step 4) and needs no job pages. A filter
+   whose results changed is **honoured** only with job-page evidence:
+   - `f_E`, `f_JT`, `f_TPR`: at least one page shows a match, and most pages that show a value
+     match it;
+   - `f_WT`, `f_VJ`, whose pages can never contradict them: at least two pages match, and more
+     than half of the readable pages do.
+
+   Otherwise it is **inconclusive** ("results changed, unconfirmed"), including with
+   `--details 0`, with most pages contradicting it, or when a stop came before its pages were
+   read. A reason notes any run in which the variant returned no jobs.
 
 It is polite by design: one page at a time, `--delay-ms` (default 8 s, at least 3 s) between
 loads, a single load per search, and it **stops at the first sign-in wall, challenge or failed
 search** instead of retrying around it. A wall is a redirect to `/authwall`, `/checkpoint`,
 `/login` or `/signup`, or one of LinkedIn's own wall titles ("Sign Up | LinkedIn", "Log In or Sign
 Up | LinkedIn", "LinkedIn: Log In or Sign Up", "Security Verification | LinkedIn"). A job page
-with neither a top card title nor a criteria list, such as the script challenge below, counts as
-blocked too. Every filter whose searches or job pages the stop cut off is reported
-**inconclusive**, whatever its ids say.
+with neither a top card title nor a criteria list counts as blocked too when it also looks like a
+challenge: it left `/jobs/view/`, or it has under 200 characters of visible text, like the script
+challenge below. A filter whose searches the stop cut off is **inconclusive**; one whose job
+pages it cut off is inconclusive unless its ids already show it **ignored**. A stopped check
+still prints its verdicts and writes `--out`, then exits with code 2.
 
 ### Rerunning
 

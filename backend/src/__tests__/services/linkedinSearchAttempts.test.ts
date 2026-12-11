@@ -47,4 +47,22 @@ describe('LinkedIn search attempts', () => {
     expect(newPage).toHaveBeenCalledTimes(1);
     await fetcher.close();
   });
+
+  it.each([
+    [0, 1],
+    [-5, 1],
+    [2.7, 2],
+    [10, 3],
+    [Number.POSITIVE_INFINITY, 2],
+    [Number.NaN, 2],
+  ])(
+    'clamps searchAttempts %p to %p loads',
+    async (searchAttempts, loads) => {
+      const fetcher = new LinkedIn({ searchAttempts });
+      await expect(fetcher.fetchSearchResults(query, 0)).rejects.toThrow(`attempt ${loads}`);
+      expect(newPage).toHaveBeenCalledTimes(loads);
+      await fetcher.close();
+    },
+    20_000,
+  );
 });

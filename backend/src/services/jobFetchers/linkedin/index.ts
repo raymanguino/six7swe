@@ -16,6 +16,8 @@ import {
 } from './searchPage';
 
 const SEARCH_ATTEMPTS = 2;
+/** Most search loads a caller may ask for: more would hammer a page that is walling us. */
+const MAX_SEARCH_ATTEMPTS = 3;
 const SEARCH_RETRY_DELAY_MS = 2500;
 
 const delay = (ms: number): Promise<void> => new Promise((resolve) => setTimeout(resolve, ms));
@@ -23,6 +25,7 @@ const delay = (ms: number): Promise<void> => new Promise((resolve) => setTimeout
 export interface LinkedInOptions {
   /**
    * Search page loads per `fetchSearchResults` call, each on a fresh page after a short wait.
+   * Clamped to 1-3; a non-finite value means the default.
    * The worker keeps the default (2); the filter check (`scripts/linkedin-filter-check.ts`)
    * passes 1 so it never retries around a sign-in wall.
    */
@@ -46,7 +49,11 @@ export class LinkedIn implements JobFetcher {
   private readonly searchAttempts: number;
 
   constructor(options: LinkedInOptions = {}) {
-    this.searchAttempts = Math.max(1, Math.floor(options.searchAttempts ?? SEARCH_ATTEMPTS));
+    const attempts = options.searchAttempts;
+    this.searchAttempts =
+      attempts !== undefined && Number.isFinite(attempts)
+        ? Math.min(MAX_SEARCH_ATTEMPTS, Math.max(1, Math.floor(attempts)))
+        : SEARCH_ATTEMPTS;
   }
 
   private async getBrowser(): Promise<Browser> {
