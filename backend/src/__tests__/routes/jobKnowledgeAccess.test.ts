@@ -44,6 +44,8 @@ const match: ProfileJobWithDetails = {
     position: 'Engineer',
     location: null,
     datePosted: null,
+    seniorityLevel: '4',
+    employmentType: null,
   },
 };
 
@@ -103,6 +105,17 @@ describe('job knowledge access', () => {
     expect(response.body).not.toContain(DOC_ID);
     expect(response.body).not.toContain('resume.pdf');
     expect(source.getVersion).not.toHaveBeenCalled();
+  });
+
+  it('carries the posting seniority level and employment type, null when it lists none', async () => {
+    ({ app } = await buildApp({ userAuthId: 'someone-else', source: makeSource() }));
+
+    const response = await app.inject({ method: 'GET', url: '/job-hunt/profiles/1/jobs' });
+
+    expect(response.json().jobs[0].job).toMatchObject({
+      seniorityLevel: '4',
+      employmentType: null,
+    });
   });
 
   it('gives a non-owner only { configured: false } for the knowledge status', async () => {

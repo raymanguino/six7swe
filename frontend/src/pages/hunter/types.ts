@@ -108,6 +108,10 @@ export interface Job {
   description: string;
   location: string | null;
   datePosted: string | null;
+  /** The seniority level the posting lists, as an `f_E` value; null when it shows none. */
+  seniorityLevel: ExperienceLevel | null;
+  /** The employment type the posting lists, as an `f_JT` value; null when it shows none. */
+  employmentType: JobType | null;
 }
 
 export interface RefreshStatusRow {

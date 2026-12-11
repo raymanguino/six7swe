@@ -1,5 +1,6 @@
 import { and, asc, eq, inArray, isNotNull, notInArray, or, sql } from 'drizzle-orm';
 import { db } from '../index';
+import type { ExperienceLevel, JobType } from '../../domain/jobHunt/searchFilters';
 import {
   profileJobs,
   jobs,
@@ -173,6 +174,10 @@ export interface ProfileJobWithDetails extends ProfileJob {
     position: string;
     location: string | null;
     datePosted: string | null;
+    /** LinkedIn `f_E` value the posting lists; null when it shows none (#350). */
+    seniorityLevel: ExperienceLevel | null;
+    /** LinkedIn `f_JT` value the posting lists; null when it shows none (#350). */
+    employmentType: JobType | null;
   };
 }
 
@@ -212,6 +217,8 @@ export async function getJobsForProfile(
         position: jobs.position,
         location: jobs.location,
         datePosted: jobs.datePosted,
+        seniorityLevel: jobs.seniorityLevel,
+        employmentType: jobs.employmentType,
       },
     })
     .from(profileJobs)
