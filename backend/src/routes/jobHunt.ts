@@ -1,5 +1,6 @@
 import { FastifyInstance } from 'fastify';
 import { PRIVATE_ROUTE } from './access';
+import * as geoLocationHandlers from './handlers/geoLocationHandlers';
 import * as jobHandlers from './handlers/jobHandlers';
 import * as profileHandlers from './handlers/profileHandlers';
 import * as profileJobHandlers from './handlers/profileJobHandlers';
@@ -7,6 +8,10 @@ import * as userHandlers from './handlers/userHandlers';
 
 interface ProfileParams {
   profileId: string;
+}
+
+interface GeoLocationParams {
+  id: string;
 }
 
 interface RefreshParams extends ProfileParams {
@@ -47,6 +52,20 @@ export async function registerJobHuntRoutes(app: FastifyInstance): Promise<void>
     '/job-hunt/profiles/:profileId',
     PRIVATE_ROUTE,
     profileHandlers.deleteProfileHandler,
+  );
+
+  // Names for LinkedIn geoIds, shown in place of a profile's numeric location (#361)
+  app.get('/job-hunt/geo-locations', PRIVATE_ROUTE, geoLocationHandlers.getGeoLocations);
+  app.post('/job-hunt/geo-locations', PRIVATE_ROUTE, geoLocationHandlers.createGeoLocationHandler);
+  app.patch<{ Params: GeoLocationParams }>(
+    '/job-hunt/geo-locations/:id',
+    PRIVATE_ROUTE,
+    geoLocationHandlers.updateGeoLocationHandler,
+  );
+  app.delete<{ Params: GeoLocationParams }>(
+    '/job-hunt/geo-locations/:id',
+    PRIVATE_ROUTE,
+    geoLocationHandlers.deleteGeoLocationHandler,
   );
 
   // Profile job matches

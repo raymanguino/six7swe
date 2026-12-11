@@ -261,6 +261,10 @@ profiles.
 - `GET /job-hunt/profiles/:profileId` - Get a profile by ID
 - `PATCH /job-hunt/profiles/:profileId` - Update a profile
 - `DELETE /job-hunt/profiles/:profileId` - Delete a profile
+- `GET /job-hunt/geo-locations` - The caller's names for LinkedIn geoIds, sorted by name
+- `POST /job-hunt/geo-locations` - Name a geoId: `{ geoId, name }` (409 when the caller already has that geoId or name)
+- `PATCH /job-hunt/geo-locations/:id` - Change a mapping's `geoId`, `name` or both (404 for another user's mapping, 409 on a duplicate)
+- `DELETE /job-hunt/geo-locations/:id` - Delete a mapping (404 for another user's mapping)
 - `GET /job-hunt/profiles/:profileId/jobs` - Scored matches for a profile
 - `POST /job-hunt/profiles/:profileId/jobs/refresh` - Queue a job refresh for the scraper worker (returns `202` with `refreshStatusId`)
 - `GET /job-hunt/profiles/:profileId/jobs/refresh/:refreshId` - Refresh status
@@ -364,6 +368,15 @@ All tables are the job hunter's, in `src/db/schema/jobHunt.ts`. Migration
 - `additional_context` - Additional profile information (the candidate's background comes from the knowledge base, not from the profile)
 - The old `resume` column was dropped by migration `0001_deep_ultimatum`. **The drop is irreversible**: resume text pasted into a profile is deleted when the migration runs and cannot be restored from the database afterwards. Copy any you want to keep before migrating.
 - `created_at` / `updated_at` - Timestamps
+
+### `geo_locations`
+- `id` - Primary key
+- `user_id` - Foreign key to `users` (cascade delete)
+- `geo_id` - LinkedIn numeric region id (geoId)
+- `name` - The name shown in place of the geoId
+- `created_at` / `updated_at` - Timestamps
+- Unique on `(user_id, geo_id)` and on `(user_id, name)`
+- Display only: `profiles.location` stays the geoId and has no foreign key here, so renaming or deleting a name never changes a profile or its search. A geoId with no name is shown as the raw id.
 
 ### `jobs`
 - `id` - Primary key

@@ -5,3 +5,4 @@ export * from './jobs';
 export * from './identity';
 export * from './searchFilters';
 export * from './jobCriteria';
+export * from './geoLocations';
