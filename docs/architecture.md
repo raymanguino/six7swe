@@ -235,9 +235,9 @@ per UTC day (`FITCHECK_CLIENT_DAILY_CAP` and `FITCHECK_DAILY_CAP`; a bad or
 zero value falls back to the default), counted in the process's memory (one replica; a restart resets them). The
 daily caps count only requests that can reach the model: a body the handler
 would reject with 400 is not counted, and the unit is given back (on the UTC day
-it was spent) only for a 503 with retrieval down on a posting short enough to
-skip the requirements extraction, since no model call was made. Any other 5xx
-(a model error, or retrieval down after the extraction) stays counted, because
+it was spent) only when retrieval is down on a posting short enough to
+skip the requirements extraction, since no model call was made. Any other
+failure (a model error, or retrieval down after the extraction) stays counted, because
 a paid call may have happened. Past either limit, 429 with an `error` the
 fitcheck form shows and a `retry-after` (the daily one: seconds until 00:00 UTC;
 `backend/src/routes/fitcheckRateLimit.ts`). The 50,000-character input limit is
@@ -305,8 +305,18 @@ are no portfolio tables and no published profile. Full details are in
   service's 2000-character limit is searched by its requirements, extracted by
   one small MiniMax call (`backend/src/services/ai/roleRequirements.ts`, #294)
   and cached in process by a hash of the posting; on failure, or after 8 s (30 s for the job hunter), it
-  falls back to the plain cut. When the service is unavailable it answers 503
-  rather than guess.
+  falls back to the plain cut. When the service is unavailable it reports an
+  error rather than guess.
+- **Fitcheck stages** (#343). `POST /fitcheck` answers as newline-delimited JSON
+  (`application/x-ndjson`): a `{"type":"stage","stage":...}` line before each
+  step (`extracting` only when the posting is too long for the retrieval query,
+  then `retrieving`, then `assessing`), then one `{"type":"result","result":...}`
+  or `{"type":"error","error":...}`. The Check Fit button shows the current
+  stage, so the label is the server's, not a timer. Retrieval is one stage: the
+  backend cannot see the service's embed, search and rerank steps. Errors found
+  before any work (400, 429) keep their status codes and a JSON body; once the
+  stream has started the status is 200 and a failure is an `error` event
+  (retrieval unavailable, AI service down, generic).
 - **Chat eval.** `pnpm --filter @six7swe/backend chat:eval` compares the stuffed
   context (the extracted text of every ready knowledge document, read with
   `KNOWLEDGE_OWNER_KEY`) with the retrieved one on the seed eval questions

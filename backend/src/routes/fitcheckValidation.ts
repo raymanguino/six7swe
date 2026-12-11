@@ -23,6 +23,12 @@ export function validateFitcheckBody(
 }
 
 const refundable = new WeakSet<object>();
+const refundListeners = new WeakMap<object, () => void>();
+
+/** Runs `listener` when the request is marked refundable after this call (see the daily cap). */
+export function onFitcheckRefundable(request: object, listener: () => void): void {
+  refundListeners.set(request, listener);
+}
 
 /**
  * Marks a request that failed before any model call, so its daily-cap unit is
@@ -30,6 +36,7 @@ const refundable = new WeakSet<object>();
  */
 export function markFitcheckRefundable(request: object): void {
   refundable.add(request);
+  refundListeners.get(request)?.();
 }
 
 export function isFitcheckRefundable(request: object): boolean {

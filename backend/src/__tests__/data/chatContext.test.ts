@@ -203,6 +203,27 @@ describe('getFitcheckContext', () => {
     expect(retriever.retrieve).toHaveBeenCalledWith('Go, Kafka');
   });
 
+  it('reports the stages: extracting only for a long posting, always retrieving', async () => {
+    const retriever = retrieverReturning(async () => [chunk]);
+    const requirements = { extract: jest.fn(async () => 'Go, Kafka') };
+    const short: string[] = [];
+    await getFitcheckContext({
+      jobDescription: 'Engineer',
+      retriever,
+      requirements,
+      onStage: (stage) => short.push(stage),
+    });
+    expect(short).toEqual(['retrieving']);
+    const long: string[] = [];
+    await getFitcheckContext({
+      jobDescription: longPosting,
+      retriever,
+      requirements,
+      onStage: (stage) => long.push(stage),
+    });
+    expect(long).toEqual(['extracting', 'retrieving']);
+  });
+
   it('serves a rerun of the same posting from the extraction cache', async () => {
     const retriever = retrieverReturning(async () => [chunk]);
     const complete = jest.fn(async () => 'Go, Kafka');

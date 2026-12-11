@@ -27,12 +27,19 @@ assert {
 }
 
 tests {
-  test("returns a verdict", function () {
-    expect(res.body).to.have.property("verdict");
-    expect(res.body).to.have.property("recommendation");
+  test("streams stages, then a result", function () {
+    const events = String(res.body).split("\n").filter(Boolean).map(function (line) {
+      return JSON.parse(line);
+    });
+    const stages = events.filter(function (e) { return e.type === "stage"; });
+    expect(stages.length).to.be.at.least(2);
+    const last = events[events.length - 1];
+    expect(last.type).to.equal("result");
+    expect(last.result).to.have.property("verdict");
+    expect(last.result).to.have.property("recommendation");
   });
 }
 
 docs {
-  Public. Model call: skipped unless allowSideEffects is "true". jobDescription is at most 50000 characters. Answers from knowledge retrieval with the job description as the query; 503 when the knowledge service is unreachable.
+  Public. Model call: skipped unless allowSideEffects is "true". jobDescription is at most 50000 characters. Answers from knowledge retrieval with the job description as the query. The body is newline-delimited JSON (application/x-ndjson): {"type":"stage","stage":"extracting"|"retrieving"|"assessing"} lines (extracting only for a long posting), then one {"type":"result","result":{...}} or {"type":"error","error":"..."} (for example when the knowledge service is unreachable). 400 and 429 are plain JSON before the stream starts.
 }

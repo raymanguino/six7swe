@@ -48,7 +48,8 @@ export const setAccessTokenProvider = (provider: AccessTokenProvider | null): vo
 export const apiUrl = (endpoint: string): string =>
   API_URL ? `${API_URL}${endpoint}` : `/api${endpoint}`;
 
-export const apiRequest = async (endpoint: string, options: RequestInit = {}) => {
+/** The `fetch` of an API call: the URL, the JSON content type and the access token. */
+const apiFetch = async (endpoint: string, options: RequestInit): Promise<Response> => {
   const url = apiUrl(endpoint);
 
   const headers: Record<string, string> = {
@@ -74,10 +75,14 @@ export const apiRequest = async (endpoint: string, options: RequestInit = {}) =>
     }
   }
 
-  const response = await fetch(url, {
+  return fetch(url, {
     ...options,
     headers,
   });
+};
+
+export const apiRequest = async (endpoint: string, options: RequestInit = {}) => {
+  const response = await apiFetch(endpoint, options);
 
   if (!response.ok) {
     throw await toApiError(response);
@@ -88,4 +93,51 @@ export const apiRequest = async (endpoint: string, options: RequestInit = {}) =>
   }
 
   return response.json();
+};
+
+/**
+ * The JSON values of a newline-delimited JSON body, one per line, as each line arrives. Blank
+ * lines are skipped; a line that is not JSON throws.
+ */
+export async function* readNdjson(body: ReadableStream<Uint8Array>): AsyncGenerator<unknown> {
+  const reader = body.getReader();
+  const decoder = new TextDecoder();
+  let pending = '';
+  try {
+    for (;;) {
+      const { done, value } = await reader.read();
+      pending += decoder.decode(value, { stream: !done });
+      const lines = pending.split('\n');
+      // The last piece is a partial line until the body ends.
+      pending = done ? '' : (lines.pop() ?? '');
+      for (const line of lines) {
+        if (line.trim()) yield JSON.parse(line);
+      }
+      if (done) return;
+    }
+  } finally {
+    reader.releaseLock();
+  }
+}
+
+/**
+ * A request whose response is newline-delimited JSON (`POST /fitcheck`): `onEvent` is called
+ * with each line as it arrives. Failures before the stream starts (validation, rate limits) are
+ * thrown as an `ApiError`, like `apiRequest`.
+ */
+export const apiRequestStream = async (
+  endpoint: string,
+  options: RequestInit,
+  onEvent: (event: unknown) => void,
+): Promise<void> => {
+  const response = await apiFetch(endpoint, options);
+  if (!response.ok) {
+    throw await toApiError(response);
+  }
+  if (!response.body) {
+    throw new ApiError('The response had no body', response.status);
+  }
+  for await (const event of readNdjson(response.body)) {
+    onEvent(event);
+  }
 };
