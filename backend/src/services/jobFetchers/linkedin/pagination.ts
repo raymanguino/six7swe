@@ -27,6 +27,9 @@ export interface CollectedSearchResults {
  * next request begins where the last one ended, whatever the batch size is.
  * A batch that adds no job id not seen before ends the loop, so a page that
  * ignores `start` cannot repeat forever.
+ *
+ * A first page with no cards (a no-results page) has nothing to continue from,
+ * so it ends as `empty` at once, without a pause or a "See more" request.
  */
 export async function collectSearchBatches(options: {
   firstBatch: Array<SearchJob>;
@@ -62,6 +65,7 @@ export async function collectSearchBatches(options: {
   };
 
   add(firstBatch);
+  if (firstBatchCards === 0) return { jobs, extraBatches: 0, endedBecause: 'empty' };
   let start = firstBatchCards;
   let extraBatches = 0;
 

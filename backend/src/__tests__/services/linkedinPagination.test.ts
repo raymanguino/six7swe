@@ -32,6 +32,22 @@ function run(batches: Array<MoreBatch>, maxExtraBatches: number, first = jobs('1
 }
 
 describe('collectSearchBatches', () => {
+  it('ends at once, without a pause or request, when the first page had no cards', async () => {
+    const fetchMore = jest.fn();
+    const sleep = jest.fn();
+    const collected = await collectSearchBatches({
+      firstBatch: [],
+      firstBatchCards: 0,
+      fetchMore,
+      maxExtraBatches: 3,
+      pauseMs: 7,
+      sleep,
+    });
+    expect(fetchMore).not.toHaveBeenCalled();
+    expect(sleep).not.toHaveBeenCalled();
+    expect(collected).toEqual({ jobs: [], extraBatches: 0, endedBecause: 'empty' });
+  });
+
   it('steps start by the cards each request returned and pauses before each one', async () => {
     const { result, starts, sleeps } = run(
       [
