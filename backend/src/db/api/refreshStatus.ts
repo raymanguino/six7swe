@@ -6,7 +6,7 @@ import {
   type RefreshStatus as RefreshStatusType,
 } from '../schema/jobHunt';
 import { isUniqueViolation } from '../uniqueViolation';
-import { ActiveRefreshExistsError } from '../../domain/jobHunt';
+import { ActiveRefreshExistsError, type DatePosted } from '../../domain/jobHunt';
 
 export interface RefreshStatusService {
   newProfileRefreshStatus(
@@ -14,7 +14,7 @@ export interface RefreshStatusService {
     claimedBy: string,
     kind?: RefreshKind,
   ): Promise<RefreshStatusType>;
-  enqueueRefresh(profileId: number): Promise<RefreshStatusType>;
+  enqueueRefresh(profileId: number, datePosted: DatePosted): Promise<RefreshStatusType>;
   claimNextRefresh(claimedBy: string): Promise<RefreshStatusType | null>;
   heartbeatRefresh(id: number, claimedBy: string): Promise<boolean>;
   getRefreshStatus(id: number): Promise<RefreshStatusType | null>;
@@ -34,7 +34,12 @@ export type RefreshStatusWrite = Partial<
 
 /** A refresh that searched LinkedIn and completed. */
 export interface CompletedSearch {
-  /** When the run started (its row's `created_at`). */
+  /**
+   * When the run started: its row's `claimed_at` (when a worker or the API
+   * took it up), or `created_at` for a row from before claims were recorded.
+   * A queued row's `created_at` is when it was queued, which can be well
+   * before the run started.
+   */
   startedAt: Date;
   /** The `f_TPR` window it searched, in seconds. */
   windowSeconds: number;
@@ -62,6 +67,7 @@ async function insertActiveRefresh(
   claim: Pick<RefreshStatusType, 'claimedBy' | 'claimedAt' | 'heartbeatAt'>,
   description = '',
   kind: RefreshKind = 'REFRESH',
+  datePosted?: DatePosted,
 ): Promise<RefreshStatusType> {
   // Every refresh_status time is written from here, never by the database's
   // now(), so they all compare in UTC whatever the session time zone.
@@ -77,6 +83,7 @@ async function insertActiveRefresh(
         step: 'PENDING',
         description,
         kind,
+        ...(datePosted === undefined ? {} : { requestedDatePosted: datePosted }),
         ...claim,
       })
       .returning();
@@ -109,14 +116,22 @@ export async function newProfileRefreshStatus(
 
 /**
  * Queues a refresh: a PENDING row with no claim, for a worker to claim with
- * {@link claimNextRefresh}. Throws {@link ActiveRefreshExistsError} when the
- * profile already has an active (queued or running) refresh.
+ * {@link claimNextRefresh}. The row records the date range the run was asked
+ * for (`datePosted`); the worker resolves it to seconds when it starts the
+ * run, so `auto` is measured from the run's start. Throws
+ * {@link ActiveRefreshExistsError} when the profile already has an active
+ * (queued or running) refresh.
  */
-export async function enqueueRefresh(profileId: number): Promise<RefreshStatusType> {
+export async function enqueueRefresh(
+  profileId: number,
+  datePosted: DatePosted,
+): Promise<RefreshStatusType> {
   return insertActiveRefresh(
     profileId,
     { claimedBy: null, claimedAt: null, heartbeatAt: null },
     QUEUED_DESCRIPTION,
+    'REFRESH',
+    datePosted,
   );
 }
 
@@ -211,12 +226,15 @@ export async function getLatestRefreshForProfile(
 /**
  * The profile's latest refresh that searched LinkedIn and COMPLETED; null when
  * it has none. Failed and in-progress runs are ignored, and so are rescores
- * (they search nothing, so record no window), so neither moves a "since last
- * search" window.
+ * (they search nothing, so record no window), so neither moves an `auto`
+ * window. A completed preset run does count. Its start is when it was
+ * claimed, not queued (see {@link CompletedSearch.startedAt}).
  */
 export async function getLastCompletedSearch(profileId: number): Promise<CompletedSearch | null> {
+  const startedAt = sql<Date | null>`coalesce(${refreshStatus.claimedAt}, ${refreshStatus.createdAt})`;
   const [row] = await db
     .select({
+      claimedAt: refreshStatus.claimedAt,
       createdAt: refreshStatus.createdAt,
       searchWindowSeconds: refreshStatus.searchWindowSeconds,
     })
@@ -226,13 +244,14 @@ export async function getLastCompletedSearch(profileId: number): Promise<Complet
         eq(refreshStatus.profileId, profileId),
         eq(refreshStatus.status, 'COMPLETED'),
         isNotNull(refreshStatus.searchWindowSeconds),
-        isNotNull(refreshStatus.createdAt),
+        isNotNull(startedAt),
       ),
     )
     .orderBy(desc(refreshStatus.id))
     .limit(1);
-  if (!row?.createdAt || row.searchWindowSeconds === null) return null;
-  return { startedAt: row.createdAt, windowSeconds: row.searchWindowSeconds };
+  const started = row?.claimedAt ?? row?.createdAt;
+  if (!row || !started || row.searchWindowSeconds === null) return null;
+  return { startedAt: started, windowSeconds: row.searchWindowSeconds };
 }
 
 /**

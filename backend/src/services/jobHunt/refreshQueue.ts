@@ -2,7 +2,7 @@ import { randomBytes } from 'node:crypto';
 import { hostname } from 'node:os';
 import type { RefreshStatusService } from '../../db/api/refreshStatus';
 import type { RefreshStatus } from '../../db/schema/jobHunt';
-import { ActiveRefreshExistsError } from '../../domain/jobHunt';
+import { ActiveRefreshExistsError, type DatePosted } from '../../domain/jobHunt';
 
 /**
  * The refresh queue (#253) on `refresh_status`: enqueue, atomic claim and the
@@ -77,8 +77,11 @@ export async function recordActiveRefresh(
 }
 
 export interface RefreshQueue {
-  /** Queues a refresh for a worker to claim; throws {@link RefreshInProgressError}. */
-  enqueue(profileId: number): Promise<RefreshStatus>;
+  /**
+   * Queues a refresh that searches `datePosted` for a worker to claim; throws
+   * {@link RefreshInProgressError}.
+   */
+  enqueue(profileId: number, datePosted: DatePosted): Promise<RefreshStatus>;
   /** Claims the oldest queued refresh for this process, or null when none is queued. */
   claimNext(): Promise<RefreshStatus | null>;
 }
@@ -91,8 +94,8 @@ export function createRefreshQueue(
   claimedBy: string = processClaimant(),
 ): RefreshQueue {
   return {
-    enqueue: (profileId) =>
-      recordActiveRefresh(service, profileId, () => service.enqueueRefresh(profileId)),
+    enqueue: (profileId, datePosted) =>
+      recordActiveRefresh(service, profileId, () => service.enqueueRefresh(profileId, datePosted)),
     claimNext: () => service.claimNextRefresh(claimedBy),
   };
 }

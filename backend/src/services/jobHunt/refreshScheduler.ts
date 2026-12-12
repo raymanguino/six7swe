@@ -62,7 +62,8 @@ export function createRefreshScheduler(
     for (const profileId of config.profileIds) {
       if (!(await isDue(profileId))) continue;
       try {
-        const { refreshStatusId } = await deps.service.enqueue({ profileId });
+        // Scheduled refreshes always search since the last run.
+        const { refreshStatusId } = await deps.service.enqueue({ profileId, datePosted: 'auto' });
         running = refreshStatusId;
         deps.logger.info({ profileId, refreshStatusId }, 'Queued scheduled refresh');
         return refreshStatusId;

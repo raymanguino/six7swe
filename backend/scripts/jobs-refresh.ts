@@ -75,7 +75,8 @@ async function main(): Promise<void> {
 
   for (const profileId of args.profileIds) {
     try {
-      const { refreshStatusId } = await service.enqueue({ profileId });
+      // The CLI always searches since the last run (`auto`), like the schedule.
+      const { refreshStatusId } = await service.enqueue({ profileId, datePosted: 'auto' });
       refreshIds.push(refreshStatusId);
       process.stdout.write(`Queued refresh ${refreshStatusId} for profile ${profileId}.\n`);
     } catch (error) {

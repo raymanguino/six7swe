@@ -67,6 +67,8 @@ const CLAIMED: RefreshStatus = {
   claimedBy: 'worker-1',
   claimedAt: new Date(),
   heartbeatAt: new Date(),
+  // A preset, so the run never reads the last completed search.
+  requestedDatePosted: '24h',
   searchWindowSeconds: null,
   kind: 'REFRESH',
 };

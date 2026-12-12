@@ -26,8 +26,12 @@ function setup(options: {
         return { refreshStatusId: id };
       }),
   );
+  const enqueue = jest.fn<
+    Promise<{ refreshStatusId: number }>,
+    Parameters<RefreshSchedulerDeps['service']['enqueue']>
+  >(({ profileId }) => start(profileId));
   const deps: RefreshSchedulerDeps = {
-    service: { enqueue: ({ profileId }) => start(profileId) },
+    service: { enqueue },
     getLatestRefreshStartedAt: async (id) => options.lastStarted?.[id] ?? null,
     getRefreshStatus: async (id) => {
       const status = statuses.get(id);
@@ -40,7 +44,7 @@ function setup(options: {
     { profileIds: options.profileIds, intervalMs: 24 * HOUR },
     deps,
   );
-  return { scheduler, start, statuses, deps };
+  return { scheduler, start, enqueue, statuses, deps };
 }
 
 describe('createRefreshScheduler', () => {
@@ -58,6 +62,12 @@ describe('createRefreshScheduler', () => {
     await expect(scheduler.tick()).resolves.toBe(101);
     expect(start).toHaveBeenCalledTimes(1);
     expect(start).toHaveBeenCalledWith(2);
+  });
+
+  it('always queues an auto refresh: since the last run', async () => {
+    const { scheduler, enqueue } = setup({ profileIds: [3] });
+    await scheduler.tick();
+    expect(enqueue).toHaveBeenCalledWith({ profileId: 3, datePosted: 'auto' });
   });
 
   it('queues one refresh at a time and the next once it ends', async () => {

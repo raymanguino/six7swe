@@ -25,15 +25,17 @@ function makeService(overrides: Record<string, jest.Mock> = {}) {
 describe('refresh queue', () => {
   it('enqueues when the profile has no active refresh', async () => {
     const service = makeService();
-    await expect(createRefreshQueue(service, 'me').enqueue(3)).resolves.toMatchObject({ id: 9 });
-    expect(service.enqueueRefresh).toHaveBeenCalledWith(3);
+    await expect(createRefreshQueue(service, 'me').enqueue(3, 'auto')).resolves.toMatchObject({
+      id: 9,
+    });
+    expect(service.enqueueRefresh).toHaveBeenCalledWith(3, 'auto');
   });
 
   it('refuses a second active refresh, on the fast path and on a lost insert race', async () => {
     const active = makeService({
       getActiveRefreshForProfile: jest.fn().mockResolvedValue({ id: 1, status: 'IN_PROGRESS' }),
     });
-    await expect(createRefreshQueue(active, 'me').enqueue(3)).rejects.toBeInstanceOf(
+    await expect(createRefreshQueue(active, 'me').enqueue(3, 'auto')).rejects.toBeInstanceOf(
       RefreshInProgressError,
     );
     expect(active.enqueueRefresh).not.toHaveBeenCalled();
@@ -41,7 +43,7 @@ describe('refresh queue', () => {
     const raced = makeService({
       enqueueRefresh: jest.fn().mockRejectedValue(new ActiveRefreshExistsError(3)),
     });
-    await expect(createRefreshQueue(raced, 'me').enqueue(3)).rejects.toBeInstanceOf(
+    await expect(createRefreshQueue(raced, 'me').enqueue(3, 'auto')).rejects.toBeInstanceOf(
       RefreshInProgressError,
     );
   });
@@ -50,7 +52,9 @@ describe('refresh queue', () => {
     const service = makeService({
       enqueueRefresh: jest.fn().mockRejectedValue(new Error('connection lost')),
     });
-    await expect(createRefreshQueue(service, 'me').enqueue(3)).rejects.toThrow('connection lost');
+    await expect(createRefreshQueue(service, 'me').enqueue(3, 'auto')).rejects.toThrow(
+      'connection lost',
+    );
   });
 
   it('claims as this process', async () => {
