@@ -671,8 +671,6 @@ describe('the worker: searching with the profile filters and the requested windo
   it('searches the stored filters over the requested preset, and records the window on the STARTED write', async () => {
     const { service, writes, queries, getLastCompletedSearch } = buildSearchRunner(
       makeProfile({
-        // Stored but never read: the queued row's choice wins.
-        datePosted: 'month',
         experienceLevels: ['2', '3'],
         jobTypes: ['F'],
         workplaceTypes: ['2'],

@@ -46,7 +46,6 @@ const profile: Profile = {
   keywords: ['TypeScript'],
   location: '105149290',
   additionalContext: 'Remote only',
-  datePosted: '24h',
   experienceLevels: ['4'],
   jobTypes: [],
   workplaceTypes: ['1', '2', '3'],

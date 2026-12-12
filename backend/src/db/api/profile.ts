@@ -54,7 +54,6 @@ function searchFilterValues(
   input: ProfileSearchFilterInput,
 ): Partial<Pick<typeof profiles.$inferInsert, keyof ProfileSearchFilterInput>> {
   const values: Partial<Pick<typeof profiles.$inferInsert, keyof ProfileSearchFilterInput>> = {};
-  if (input.datePosted !== undefined) values.datePosted = input.datePosted;
   if (input.experienceLevels !== undefined) values.experienceLevels = input.experienceLevels;
   if (input.jobTypes !== undefined) values.jobTypes = input.jobTypes;
   if (input.workplaceTypes !== undefined) values.workplaceTypes = input.workplaceTypes;
