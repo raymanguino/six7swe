@@ -258,7 +258,7 @@ profiles.
 - `GET /job-hunt/jobs/:source_id/:source_job_id` - Get a job by source
 - `GET /job-hunt/profiles` - List the caller's search profiles
 - `POST /job-hunt/profiles` - Create a search profile
-- `GET /job-hunt/profiles/:profileId` - Get a profile by ID
+- `GET /job-hunt/profiles/:profileId` - Get a profile by ID, with `searchWindow: { seconds, lastSearch }`: what an Auto refresh started now would search (`lastSearch` is null when the profile never completed a search)
 - `PATCH /job-hunt/profiles/:profileId` - Update a profile
 - `DELETE /job-hunt/profiles/:profileId` - Delete a profile
 - `GET /job-hunt/geo-locations` - The caller's names for LinkedIn geoIds, sorted by name
@@ -266,7 +266,7 @@ profiles.
 - `PATCH /job-hunt/geo-locations/:id` - Change a mapping's `geoId`, `name` or both (404 for another user's mapping, 409 on a duplicate)
 - `DELETE /job-hunt/geo-locations/:id` - Delete a mapping (404 for another user's mapping)
 - `GET /job-hunt/profiles/:profileId/jobs` - Scored matches for a profile
-- `POST /job-hunt/profiles/:profileId/jobs/refresh` - Queue a job refresh for the scraper worker (returns `202` with `refreshStatusId`)
+- `POST /job-hunt/profiles/:profileId/jobs/refresh` - Queue a job refresh for the scraper worker (returns `202` with `refreshStatusId`). Optional JSON body `{ datePosted }`: `auto` (the default), `24h`, `2d`, `3d`, `4d`, `week` or `month`; any other value is a `400`
 - `GET /job-hunt/profiles/:profileId/jobs/refresh/:refreshId` - Refresh status
 - `GET /job-hunt/users` - The caller's own user record
 - `GET /job-hunt/users/:id` - A user by ID (only the caller's own)
@@ -287,6 +287,12 @@ pnpm run jobs:refresh -- --profile 1 --wait
 # Fire and forget.
 pnpm run jobs:refresh -- --profile 1
 ```
+
+The CLI and scheduled refreshes always search Auto: since the start (claim) of
+the profile's last completed search plus an hour, at most a week, and the past week
+when it has none. The worker works the window out when it starts the run, so a
+row that waited in the queue still reaches back from the actual start. Rescores
+and failed runs do not count as the last search; a completed preset run does.
 
 The CLI and the HTTP trigger only queue a refresh: the scraper worker
 (`pnpm worker:dev`; DEPLOYMENT.md, section 6) runs it, along with the scheduled
@@ -366,6 +372,7 @@ All tables are the job hunter's, in `src/db/schema/jobHunt.ts`. Migration
 - `keywords` - Text array
 - `location` - LinkedIn numeric region id (geoId), not a city name
 - `additional_context` - Additional profile information (the candidate's background comes from the knowledge base, not from the profile)
+- `experience_levels`, `job_types`, `workplace_types`, `verified_only` - Search filters; the date range is not stored here but chosen per refresh (`refresh_status.requested_date_posted`). The old `date_posted` column and its `profile_date_posted` enum were dropped by migration `0011_drop_profile_date_posted`.
 - The old `resume` column was dropped by migration `0001_deep_ultimatum`. **The drop is irreversible**: resume text pasted into a profile is deleted when the migration runs and cannot be restored from the database afterwards. Copy any you want to keep before migrating.
 - `created_at` / `updated_at` - Timestamps
 
@@ -407,6 +414,8 @@ All tables are the job hunter's, in `src/db/schema/jobHunt.ts`. Migration
 - `status` - Enum: `PENDING`, `IN_PROGRESS`, `COMPLETED`, `FAILED`
 - `step` - Enum: `PENDING`, `FETCHING_JOBS`, `FILTERING_JOBS`
 - `description` - Progress detail
+- `requested_date_posted` - Enum `refresh_date_posted`: the date range the refresh was asked for (`auto`, `24h`, `2d`, `3d`, `4d`, `week`, `month`; default `auto`). The worker resolves it when the run starts.
+- `search_window_seconds` - The `f_TPR` window the run searched, resolved from `requested_date_posted`; null on rescores and runs that failed before searching
 - `created_at` / `updated_at` - Timestamps
 
 ## Example Usage
