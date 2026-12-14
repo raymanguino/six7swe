@@ -62,7 +62,7 @@ export default function ProfileDetail() {
         )}
         {data && (
           <ul className="mt-2 flex flex-wrap gap-2" aria-label="Search filters">
-            {summarizeFilters(data.profile, data.searchWindow).map((chip) => (
+            {summarizeFilters(data.profile).map((chip) => (
               <li key={chip}>
                 <Chip>{chip}</Chip>
               </li>
@@ -71,7 +71,12 @@ export default function ProfileDetail() {
         )}
       </div>
 
-      <RefreshPanel key={numericId} profileId={numericId} onFinished={handleRunFinished} />
+      <RefreshPanel
+        key={numericId}
+        profileId={numericId}
+        searchWindow={data?.searchWindow ?? null}
+        onFinished={handleRunFinished}
+      />
 
       <section>
         <h3 className="mb-4 text-lg font-semibold text-gray-900 dark:text-white">Scored matches</h3>
