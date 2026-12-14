@@ -9,6 +9,24 @@ import {
 import type { Profile } from '../../db/schema/jobHunt';
 import { makeProfile } from '../fixtures/profile';
 
+/** Every timer API: faking only `Date` leaves Fastify's own scheduling real. */
+type FakeTimersConfig = Extract<
+  NonNullable<Parameters<typeof jest.useFakeTimers>[0]>,
+  { doNotFake?: unknown }
+>;
+const REAL_TIMERS: NonNullable<FakeTimersConfig['doNotFake']> = [
+  'hrtime',
+  'nextTick',
+  'performance',
+  'queueMicrotask',
+  'setImmediate',
+  'clearImmediate',
+  'setInterval',
+  'clearInterval',
+  'setTimeout',
+  'clearTimeout',
+];
+
 /**
  * Verifies the profile write boundary.
  *
@@ -307,12 +325,20 @@ describe('profile search filters', () => {
     expect(updateProfile).not.toHaveBeenCalled();
   });
 
-  it('returns the filters and the window a refresh would search', async () => {
+  it('returns the filters and the window an auto refresh would search', async () => {
     stored = { ...stored, datePosted: 'since_last', jobTypes: ['F'], verifiedOnly: true };
-    const startedAt = new Date(Date.now() - 2 * 24 * 3600 * 1000);
+    const now = new Date('2026-12-07T12:00:00Z');
+    const startedAt = new Date(now.getTime() - 2 * 24 * 3600 * 1000);
     getLastCompletedSearch.mockResolvedValue({ startedAt, windowSeconds: 604_800 });
 
-    const response = await app.inject({ method: 'GET', url: '/job-hunt/profiles/7' });
+    // Only the clock is faked; Fastify still needs real timers.
+    jest.useFakeTimers({ now, doNotFake: REAL_TIMERS });
+    let response: Awaited<ReturnType<typeof app.inject>>;
+    try {
+      response = await app.inject({ method: 'GET', url: '/job-hunt/profiles/7' });
+    } finally {
+      jest.useRealTimers();
+    }
 
     expect(response.statusCode).toBe(200);
     const body = response.json();
@@ -325,24 +351,32 @@ describe('profile search filters', () => {
       verifiedOnly: true,
     });
     expect(getLastCompletedSearch).toHaveBeenCalledWith(7);
-    expect(body.searchWindow.datePosted).toBe('since_last');
-    expect(body.searchWindow.seconds).toBeGreaterThanOrEqual(2 * 24 * 3600 + 3600);
-    expect(body.searchWindow.seconds).toBeLessThan(2 * 24 * 3600 + 3600 + 5);
+    expect(Object.keys(body.searchWindow).sort()).toEqual(['lastSearch', 'seconds']);
+    expect(body.searchWindow.seconds).toBe(2 * 24 * 3600 + 3600);
     expect(body.searchWindow.lastSearch).toEqual({
       startedAt: startedAt.toISOString(),
       windowSeconds: 604_800,
     });
   });
 
-  it('returns a preset window without reading the last search', async () => {
+  it('describes auto, not the stored date range, as the past week with no completed search', async () => {
+    // The profile's stored `datePosted` ('24h' by default) is no longer read.
+    const response = await app.inject({ method: 'GET', url: '/job-hunt/profiles/7' });
+
+    expect(response.json().searchWindow).toEqual({ seconds: 604_800, lastSearch: null });
+    expect(getLastCompletedSearch).toHaveBeenCalledWith(7);
+  });
+
+  it('caps the auto window at a week when the last search is older', async () => {
+    const startedAt = new Date(Date.now() - 10 * 24 * 3600 * 1000);
+    getLastCompletedSearch.mockResolvedValue({ startedAt, windowSeconds: 86_400 });
+
     const response = await app.inject({ method: 'GET', url: '/job-hunt/profiles/7' });
 
     expect(response.json().searchWindow).toEqual({
-      datePosted: '24h',
-      seconds: 86_400,
-      lastSearch: null,
+      seconds: 604_800,
+      lastSearch: { startedAt: startedAt.toISOString(), windowSeconds: 86_400 },
     });
-    expect(getLastCompletedSearch).not.toHaveBeenCalled();
   });
 
   it('still returns the profile, with no window, when the last-search lookup fails', async () => {

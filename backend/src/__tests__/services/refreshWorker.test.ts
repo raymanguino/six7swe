@@ -23,6 +23,7 @@ function row(id: number): RefreshStatus {
     claimedBy: 'worker',
     claimedAt: new Date(),
     heartbeatAt: new Date(),
+    requestedDatePosted: 'auto',
     searchWindowSeconds: null,
     kind: 'REFRESH',
   };

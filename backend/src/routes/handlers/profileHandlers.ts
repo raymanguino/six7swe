@@ -3,13 +3,13 @@ import { requestContext } from '@fastify/request-context';
 import { z } from 'zod';
 import { UnauthenticatedUser } from '../../constants';
 import {
-  DATE_POSTED_VALUES,
   EXPERIENCE_LEVEL_VALUES,
   JOB_TYPE_VALUES,
   LINKEDIN_GEO_ID_PATTERN,
+  PROFILE_DATE_POSTED_VALUES,
   WORKPLACE_TYPE_VALUES,
 } from '../../domain/jobHunt';
-import { profileSearchWindow } from '../../services/jobHunt/searchWindow';
+import { resolveSearchWindow } from '../../services/jobHunt/searchWindow';
 
 /**
  * The LinkedIn region id used to search for postings.
@@ -41,13 +41,15 @@ function filterValuesSchema<const T extends readonly [string, ...string[]]>(valu
  * optional: one left out on create keeps its column default (today's search),
  * and one left out on update is unchanged.
  *
- * Only `datePosted` reaches LinkedIn: its logged-out search ignores the other
- * four (#340). `experienceLevels` and `jobTypes` filter the scraped jobs before
- * scoring (#350); `workplaceTypes` and `verifiedOnly` are accepted and stored
- * but not applied, and the UI no longer sends them.
+ * None of them reaches LinkedIn: its logged-out search ignores them (#340).
+ * `experienceLevels` and `jobTypes` filter the scraped jobs before scoring
+ * (#350); `workplaceTypes` and `verifiedOnly` are accepted and stored but not
+ * applied, and the UI no longer sends them. The date range is not a profile
+ * field: each refresh request chooses it (#368). `datePosted` is still
+ * accepted and stored until the column is dropped (#369), but nothing reads it.
  */
 const searchFiltersSchema = z.object({
-  datePosted: z.enum(DATE_POSTED_VALUES).optional(),
+  datePosted: z.enum(PROFILE_DATE_POSTED_VALUES).optional(),
   experienceLevels: filterValuesSchema(EXPERIENCE_LEVEL_VALUES).optional(),
   jobTypes: filterValuesSchema(JOB_TYPE_VALUES).optional(),
   workplaceTypes: filterValuesSchema(WORKPLACE_TYPE_VALUES).optional(),
@@ -117,9 +119,11 @@ export async function getProfileById(request: FastifyRequest, reply: FastifyRepl
       return reply.code(404).send({ error: 'Profile not found' });
     }
 
-    // The window is a hint for the page; a failed lookup must not hide the profile.
-    const searchWindow = await profileSearchWindow(
-      profile,
+    // What an `auto` refresh started now would search, for the page's date
+    // picker. It is a hint; a failed lookup must not hide the profile.
+    const searchWindow = await resolveSearchWindow(
+      'auto',
+      profile.id,
       request.server.refreshStatusService,
     ).catch((error: unknown) => {
       request.log.error({ err: error, profileId: profile.id }, 'Error reading the search window');

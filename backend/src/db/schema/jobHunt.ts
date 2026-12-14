@@ -15,7 +15,9 @@ import {
 import { sql } from 'drizzle-orm';
 import {
   DATE_POSTED_VALUES,
+  DEFAULT_DATE_POSTED,
   DEFAULT_PROFILE_SEARCH_FILTERS,
+  PROFILE_DATE_POSTED_VALUES,
   type ExperienceLevel,
   type JobType,
   type WorkplaceType,
@@ -54,8 +56,11 @@ export const refreshUpdateStatusStepEnum = pgEnum('refresh_update_status_step', 
   'FILTERING_JOBS',
 ]);
 
-/** How far back a profile's search reaches (`domain/jobHunt/searchFilters.ts`). */
-export const profileDatePostedEnum = pgEnum('profile_date_posted', DATE_POSTED_VALUES);
+/** The date range a profile used to store; unused, dropped next (#369). */
+export const profileDatePostedEnum = pgEnum('profile_date_posted', PROFILE_DATE_POSTED_VALUES);
+
+/** How far back one refresh searches, chosen per run (`domain/jobHunt/searchFilters.ts`, #368). */
+export const refreshDatePostedEnum = pgEnum('refresh_date_posted', DATE_POSTED_VALUES);
 
 export const matchBandEnum = pgEnum('match_band', [
   'LOW',
@@ -94,9 +99,11 @@ export const profiles = pgTable('profiles', {
   // LinkedIn search filters (#316). The defaults are the filters every search
   // used before they were configurable, so an existing profile searches as it
   // did. The allowed values are in domain/jobHunt/searchFilters.ts; an empty
-  // array leaves that filter out. Only date_posted reaches LinkedIn;
+  // array leaves that filter out. None of them reaches LinkedIn:
   // experience_levels and job_types filter the scraped jobs (#350), and
-  // workplace_types and verified_only are stored and not applied (#340).
+  // workplace_types and verified_only are stored and not applied (#340). The
+  // date range is chosen per run, on refresh_status (#368); date_posted is
+  // no longer read and is dropped next (#369).
   datePosted: profileDatePostedEnum('date_posted')
     .notNull()
     .default(DEFAULT_PROFILE_SEARCH_FILTERS.datePosted),
@@ -195,11 +202,16 @@ export const refreshStatus = pgTable('refresh_status', {
   claimedBy: varchar('claimed_by', { length: 128 }),
   claimedAt: timestamp('claimed_at'),
   heartbeatAt: timestamp('heartbeat_at'),
-  // The `f_TPR` window, in seconds, a search run asked LinkedIn for (#316).
-  // Set when a refresh starts its search; null on rescores, which search
-  // nothing, and on runs from before it was recorded. A profile searching
-  // "since last search" reaches back to the start of its latest COMPLETED row
-  // that has one.
+  // The date range the refresh was asked for (#368): a preset, or `auto`,
+  // which the worker resolves when it starts the run. Rescores ignore it.
+  requestedDatePosted: refreshDatePostedEnum('requested_date_posted')
+    .notNull()
+    .default(DEFAULT_DATE_POSTED),
+  // The `f_TPR` window, in seconds, a search run asked LinkedIn for (#316),
+  // resolved from `requested_date_posted`. Set when a refresh starts its
+  // search; null on rescores, which search nothing, and on runs from before it
+  // was recorded. An `auto` run reaches back to the start of the profile's
+  // latest COMPLETED row that has one.
   searchWindowSeconds: integer('search_window_seconds'),
   // Whether the row is a refresh or a rescore (#331). `search_window_seconds`
   // cannot tell them apart: it is also null on a refresh that is still queued

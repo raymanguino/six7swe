@@ -5,7 +5,13 @@ import {
   ProfileNotFoundError,
   InvalidProfileLocationError,
 } from '../../services/jobHunt/jobRefreshService';
-import { ActiveRefreshExistsError } from '../../domain/jobHunt';
+import {
+  ActiveRefreshExistsError,
+  DAY_SECONDS,
+  HOUR_SECONDS,
+  WEEK_SECONDS,
+  type DatePosted,
+} from '../../domain/jobHunt';
 import type { JobSearchQuery } from '../../domain/jobHunt/jobs';
 import type { Job, Profile, RefreshStatus } from '../../db/schema/jobHunt';
 import type { JobInput } from '../../db/api/job';
@@ -35,8 +41,14 @@ const logger = {
   debug: () => undefined,
 } as unknown as FastifyBaseLogger;
 
-/** A row the queue handed to `claimedBy`. */
-function claimedRow(claimedBy = 'worker-1'): RefreshStatus {
+/**
+ * A row the queue handed to `claimedBy`, asking for `requestedDatePosted`: a
+ * preset by default, so the run never reads the last completed search.
+ */
+function claimedRow(
+  claimedBy = 'worker-1',
+  requestedDatePosted: DatePosted = '24h',
+): RefreshStatus {
   return {
     id: 42,
     profileId: 1,
@@ -48,6 +60,7 @@ function claimedRow(claimedBy = 'worker-1'): RefreshStatus {
     claimedBy,
     claimedAt: new Date(),
     heartbeatAt: new Date(),
+    requestedDatePosted,
     searchWindowSeconds: null,
     kind: 'REFRESH',
   };
@@ -88,10 +101,12 @@ describe('job refresh single-flight', () => {
     const stubs = makeStubs();
     const service = buildService(stubs);
 
-    const result = await service.enqueue({ profileId: 1 });
+    const result = await service.enqueue({ profileId: 1, datePosted: 'auto' });
 
     expect(result).toEqual({ refreshStatusId: 42 });
-    expect(stubs.enqueueRefresh).toHaveBeenCalledWith(1);
+    expect(stubs.enqueueRefresh).toHaveBeenCalledWith(1, 'auto');
+    // The API's service only queues: it cannot run a refresh.
+    expect(service).not.toHaveProperty('runQueued');
   });
 
   it('rejects a second refresh while one is already active', async () => {
@@ -100,7 +115,9 @@ describe('job refresh single-flight', () => {
     });
     const service = buildService(stubs);
 
-    await expect(service.enqueue({ profileId: 1 })).rejects.toBeInstanceOf(RefreshInProgressError);
+    await expect(service.enqueue({ profileId: 1, datePosted: 'auto' })).rejects.toBeInstanceOf(
+      RefreshInProgressError,
+    );
     expect(stubs.enqueueRefresh).not.toHaveBeenCalled();
   });
 
@@ -113,7 +130,9 @@ describe('job refresh single-flight', () => {
     });
     const service = buildService(stubs);
 
-    await expect(service.enqueue({ profileId: 1 })).rejects.toBeInstanceOf(RefreshInProgressError);
+    await expect(service.enqueue({ profileId: 1, datePosted: 'auto' })).rejects.toBeInstanceOf(
+      RefreshInProgressError,
+    );
   });
 
   it('does not swallow unrelated insert failures', async () => {
@@ -122,14 +141,18 @@ describe('job refresh single-flight', () => {
     });
     const service = buildService(stubs);
 
-    await expect(service.enqueue({ profileId: 1 })).rejects.toThrow('connection lost');
+    await expect(service.enqueue({ profileId: 1, datePosted: 'auto' })).rejects.toThrow(
+      'connection lost',
+    );
   });
 
   it('rejects a refresh for a profile that does not exist', async () => {
     const stubs = makeStubs({ getProfileById: jest.fn().mockResolvedValue(null) });
     const service = buildService(stubs);
 
-    await expect(service.enqueue({ profileId: 99 })).rejects.toBeInstanceOf(ProfileNotFoundError);
+    await expect(service.enqueue({ profileId: 99, datePosted: 'auto' })).rejects.toBeInstanceOf(
+      ProfileNotFoundError,
+    );
     expect(stubs.enqueueRefresh).not.toHaveBeenCalled();
   });
 });
@@ -141,7 +164,7 @@ describe('job refresh geo id validation', () => {
     });
     const service = buildService(stubs);
 
-    await expect(service.enqueue({ profileId: 1 })).rejects.toBeInstanceOf(
+    await expect(service.enqueue({ profileId: 1, datePosted: 'auto' })).rejects.toBeInstanceOf(
       InvalidProfileLocationError,
     );
     expect(stubs.enqueueRefresh).not.toHaveBeenCalled();
@@ -153,7 +176,7 @@ describe('job refresh geo id validation', () => {
     });
     const service = buildService(stubs);
 
-    await expect(service.enqueue({ profileId: 1 })).rejects.toBeInstanceOf(
+    await expect(service.enqueue({ profileId: 1, datePosted: 'auto' })).rejects.toBeInstanceOf(
       InvalidProfileLocationError,
     );
     expect(stubs.enqueueRefresh).not.toHaveBeenCalled();
@@ -163,7 +186,9 @@ describe('job refresh geo id validation', () => {
     const stubs = makeStubs();
     const service = buildService(stubs);
 
-    await expect(service.enqueue({ profileId: 1 })).resolves.toEqual({ refreshStatusId: 42 });
+    await expect(service.enqueue({ profileId: 1, datePosted: 'auto' })).resolves.toEqual({
+      refreshStatusId: 42,
+    });
   });
 });
 
@@ -513,45 +538,6 @@ describe('a filter narrowed while a rescore is scoring (#355)', () => {
   });
 });
 
-describe('the API: enqueue only', () => {
-  function buildApiService(overrides: Record<string, jest.Mock> = {}) {
-    const stubs = {
-      getActiveRefreshForProfile: jest.fn().mockResolvedValue(null),
-      enqueueRefresh: jest.fn().mockResolvedValue({ id: 51, claimedBy: null }),
-      newProfileRefreshStatus: jest.fn(),
-      heartbeatRefresh: jest.fn(),
-      updateRefreshStatus: jest.fn(),
-      getProfileById: jest.fn().mockResolvedValue(makeProfile()),
-      ...overrides,
-    };
-    // No jobFetchService, as the API plugin builds it.
-    const service = createJobRefreshService({
-      jobService: {} as never,
-      profileJobService: {} as never,
-      profileService: { getProfileById: stubs.getProfileById } as never,
-      refreshStatusService: stubs as never,
-      knowledge: { source: null, ownerAuthId: null },
-      logger,
-      heartbeatMs: 5,
-    });
-    return { service, stubs };
-  }
-
-  it('queues an unclaimed refresh and runs nothing', async () => {
-    const { service, stubs } = buildApiService();
-
-    await expect(service.enqueue({ profileId: 1 })).resolves.toEqual({ refreshStatusId: 51 });
-    await new Promise((resolve) => setTimeout(resolve, 20));
-
-    expect(stubs.enqueueRefresh).toHaveBeenCalledWith(1);
-    expect(stubs.newProfileRefreshStatus).not.toHaveBeenCalled();
-    expect(stubs.heartbeatRefresh).not.toHaveBeenCalled();
-    expect(stubs.updateRefreshStatus).not.toHaveBeenCalled();
-    expect(service).not.toHaveProperty('start');
-    expect(service).not.toHaveProperty('runQueued');
-  });
-});
-
 describe('the worker: running a claimed refresh', () => {
   const claimed = claimedRow('worker-1');
 
@@ -646,8 +632,8 @@ describe('the worker: running a claimed refresh', () => {
   });
 });
 
-describe('the worker: searching with the profile filters', () => {
-  const HOUR = 3600;
+describe('the worker: searching with the profile filters and the requested window', () => {
+  const NOW = new Date('2026-12-07T12:00:00Z');
 
   function buildSearchRunner(
     profile: Profile,
@@ -677,14 +663,16 @@ describe('the worker: searching with the profile filters', () => {
       logger,
       claimant: 'worker-1',
       heartbeatMs: 1000,
+      now: () => NOW,
     });
     return { service, writes, queries, getLastCompletedSearch };
   }
 
-  it('searches the stored filters, and records the window on the STARTED write', async () => {
+  it('searches the stored filters over the requested preset, and records the window on the STARTED write', async () => {
     const { service, writes, queries, getLastCompletedSearch } = buildSearchRunner(
       makeProfile({
-        datePosted: 'week',
+        // Stored but never read: the queued row's choice wins.
+        datePosted: 'month',
         experienceLevels: ['2', '3'],
         jobTypes: ['F'],
         workplaceTypes: ['2'],
@@ -692,43 +680,43 @@ describe('the worker: searching with the profile filters', () => {
       }),
     );
 
-    await service.runQueued(claimedRow('worker-1'));
+    await service.runQueued(claimedRow('worker-1', '3d'));
 
     // A preset never reads the last search.
     expect(getLastCompletedSearch).not.toHaveBeenCalled();
     expect(queries).toHaveLength(1);
     expect(queries[0]?.filters).toEqual({
-      postedWithinSeconds: 7 * 24 * HOUR,
+      postedWithinSeconds: 3 * DAY_SECONDS,
       experienceLevels: ['2', '3'],
       jobTypes: ['F'],
       workplaceTypes: ['2'],
       verifiedOnly: true,
     });
-    expect(writes[0]).toMatchObject({ status: 'IN_PROGRESS', searchWindowSeconds: 7 * 24 * HOUR });
+    expect(writes[0]).toMatchObject({
+      status: 'IN_PROGRESS',
+      searchWindowSeconds: 3 * DAY_SECONDS,
+    });
   });
 
-  it('searches since the last completed search, plus an hour', async () => {
-    const startedAt = new Date(Date.now() - 3 * 24 * HOUR * 1000);
-    const { service, writes, queries, getLastCompletedSearch } = buildSearchRunner(
-      makeProfile({ datePosted: 'since_last' }),
-      { startedAt, windowSeconds: 86_400 },
-    );
+  it('resolves auto at the run start to since the last completed search, plus an hour', async () => {
+    const startedAt = new Date(NOW.getTime() - 3 * DAY_SECONDS * 1000);
+    const { service, writes, queries, getLastCompletedSearch } = buildSearchRunner(makeProfile(), {
+      startedAt,
+      windowSeconds: DAY_SECONDS,
+    });
 
-    await service.runQueued(claimedRow('worker-1'));
+    await service.runQueued(claimedRow('worker-1', 'auto'));
 
     expect(getLastCompletedSearch).toHaveBeenCalledWith(1);
-    const seconds = queries[0]?.filters.postedWithinSeconds ?? 0;
-    // A few seconds of slack for the test's own run time.
-    expect(seconds).toBeGreaterThanOrEqual(3 * 24 * HOUR + HOUR);
-    expect(seconds).toBeLessThan(3 * 24 * HOUR + HOUR + 5);
-    expect(writes[0]).toMatchObject({ searchWindowSeconds: seconds });
+    expect(queries[0]?.filters.postedWithinSeconds).toBe(3 * DAY_SECONDS + HOUR_SECONDS);
+    expect(writes[0]).toMatchObject({ searchWindowSeconds: 3 * DAY_SECONDS + HOUR_SECONDS });
   });
 
-  it('searches the past week when the profile has no completed search', async () => {
-    const { service, queries } = buildSearchRunner(makeProfile({ datePosted: 'since_last' }));
+  it('resolves auto to the past week when the profile has no completed search', async () => {
+    const { service, queries } = buildSearchRunner(makeProfile());
 
-    await service.runQueued(claimedRow('worker-1'));
+    await service.runQueued(claimedRow('worker-1', 'auto'));
 
-    expect(queries[0]?.filters.postedWithinSeconds).toBe(7 * 24 * HOUR);
+    expect(queries[0]?.filters.postedWithinSeconds).toBe(WEEK_SECONDS);
   });
 });

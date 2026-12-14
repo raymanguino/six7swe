@@ -63,22 +63,40 @@ describeWithDatabase('the refresh queue against a real database', () => {
 
   it('queues a refresh unclaimed and keeps one active refresh per profile', async () => {
     const profileId = await newProfile();
-    const queued = await api.enqueueRefresh(profileId);
+    const queued = await api.enqueueRefresh(profileId, 'auto');
     expect(queued).toMatchObject({
       status: 'PENDING',
       claimedBy: null,
       heartbeatAt: null,
       description: api.QUEUED_DESCRIPTION,
+      requestedDatePosted: 'auto',
     });
 
-    await expect(api.enqueueRefresh(profileId)).rejects.toBeInstanceOf(ActiveRefreshExistsError);
+    await expect(api.enqueueRefresh(profileId, 'auto')).rejects.toBeInstanceOf(
+      ActiveRefreshExistsError,
+    );
     await expect(api.newProfileRefreshStatus(profileId, 'api')).rejects.toBeInstanceOf(
       ActiveRefreshExistsError,
     );
     expect(await api.getActiveRefreshForProfile(profileId)).toMatchObject({ id: queued.id });
 
     await finish(queued.id);
-    await expect(api.enqueueRefresh(profileId)).resolves.toMatchObject({ status: 'PENDING' });
+    await expect(api.enqueueRefresh(profileId, 'auto')).resolves.toMatchObject({
+      status: 'PENDING',
+    });
+  }, 30_000);
+
+  it('records the date range a queued refresh asked for, and claims it with the row', async () => {
+    const profileId = await newProfile();
+    const queued = await api.enqueueRefresh(profileId, '3d');
+    expect(queued.requestedDatePosted).toBe('3d');
+    expect(await api.getRefreshStatus(queued.id)).toMatchObject({ requestedDatePosted: '3d' });
+    await finish(queued.id);
+
+    // A rescore records no choice of its own, so it keeps the column default.
+    const rescore = await api.newProfileRefreshStatus(profileId, 'api-1', 'RESCORE');
+    expect(rescore.requestedDatePosted).toBe('auto');
+    await finish(rescore.id);
   }, 30_000);
 
   it('inserts an in-process refresh already claimed, so no worker claims it', async () => {
@@ -100,7 +118,7 @@ describeWithDatabase('the refresh queue against a real database', () => {
     }
     const queued: number[] = [];
     for (let i = 0; i < 3; i += 1) {
-      queued.push((await api.enqueueRefresh(await newProfile())).id);
+      queued.push((await api.enqueueRefresh(await newProfile(), 'auto')).id);
     }
 
     const first = await api.claimNextRefresh('w-0');
@@ -137,7 +155,7 @@ describeWithDatabase('the refresh queue against a real database', () => {
     }
     const queued: number[] = [];
     for (let i = 0; i < 4; i += 1) {
-      queued.push((await api.enqueueRefresh(await newProfile())).id);
+      queued.push((await api.enqueueRefresh(await newProfile(), 'auto')).id);
     }
 
     const runs: Array<{ worker: string; id: number; claimedBy: string | null }> = [];
@@ -212,13 +230,13 @@ describeWithDatabase('the refresh queue against a real database', () => {
       claimed_at = ${minutesAgo(60).toISOString()}::timestamp where id = ${unbeaten.id}`;
 
     // Queued for an hour: left for a worker. Queued for 8 hours: no worker came.
-    const queued = await api.enqueueRefresh(await newProfile());
+    const queued = await api.enqueueRefresh(await newProfile(), 'auto');
     await age(queued.id, 60);
-    const abandoned = await api.enqueueRefresh(await newProfile());
+    const abandoned = await api.enqueueRefresh(await newProfile(), 'auto');
     await age(abandoned.id, 480);
 
     // From before the queue (no claim): its last write stands in for the heartbeat.
-    const legacy = await api.enqueueRefresh(await newProfile());
+    const legacy = await api.enqueueRefresh(await newProfile(), 'auto');
     await db.owner`update refresh_status set status = 'IN_PROGRESS' where id = ${legacy.id}`;
     await age(legacy.id, 60);
 
@@ -244,7 +262,9 @@ describeWithDatabase('the refresh queue against a real database', () => {
     await expect(api.updateRefreshStatus(dead.id, 'dead', inProgress)).resolves.toBe(false);
     await expect(api.endSuccess(dead.id, 'dead')).resolves.toBe(false);
     expect(await status(dead.id)).toBe('FAILED');
-    await expect(api.enqueueRefresh(dead.profileId)).resolves.toMatchObject({ status: 'PENDING' });
+    await expect(api.enqueueRefresh(dead.profileId, 'auto')).resolves.toMatchObject({
+      status: 'PENDING',
+    });
   }, 30_000);
 
   it('gives a new profile the search filters every profile used before #316', async () => {
@@ -288,6 +308,7 @@ describeWithDatabase('the refresh queue against a real database', () => {
       if (end === 'COMPLETED') await api.endSuccess(row.id, 'w');
       if (end === 'FAILED') await api.endFailure(row.id, 'w');
       await age(row.id, minutesAgo);
+      await db.owner`update refresh_status set claimed_at = created_at where id = ${row.id}`;
       return row;
     }
 
@@ -326,12 +347,34 @@ describeWithDatabase('the refresh queue against a real database', () => {
     expect(await api.getLastCompletedSearch(profileId)).toEqual(newer);
   }, 30_000);
 
+  it('dates the last search from when it was claimed, not queued', async () => {
+    const profileId = await newProfile();
+    const queued = await api.enqueueRefresh(profileId, 'auto');
+    await age(queued.id, 3 * 60);
+    // Waited three hours in the queue, then a worker started it an hour ago.
+    const claimedAt = new Date(Date.now() - 60 * 60_000);
+    await db.owner`
+      update refresh_status
+      set claimed_by = 'w', claimed_at = ${claimedAt.toISOString()}::timestamp,
+          status = 'COMPLETED', search_window_seconds = 86400
+      where id = ${queued.id}`;
+    const last = await api.getLastCompletedSearch(profileId);
+    expect(Math.abs((last?.startedAt.getTime() ?? 0) - claimedAt.getTime())).toBeLessThan(1000);
+
+    // A row with no claim recorded falls back to when it was created.
+    await db.owner`update refresh_status set claimed_at = null where id = ${queued.id}`;
+    const legacy = await api.getLastCompletedSearch(profileId);
+    expect(
+      Math.abs((legacy?.startedAt.getTime() ?? 0) - (Date.now() - 3 * 60 * 60_000)),
+    ).toBeLessThan(60_000);
+  }, 30_000);
+
   it('reads the latest run per profile, newest first, with its kind', async () => {
     const profileId = await newProfile();
     const otherProfileId = await newProfile();
     expect(await api.getLatestRefreshForProfile(profileId)).toBeNull();
 
-    const refresh = await api.enqueueRefresh(profileId);
+    const refresh = await api.enqueueRefresh(profileId, 'auto');
     expect(await api.getLatestRefreshForProfile(profileId)).toMatchObject({
       id: refresh.id,
       kind: 'REFRESH',
@@ -340,7 +383,7 @@ describeWithDatabase('the refresh queue against a real database', () => {
     await finish(refresh.id);
 
     const rescore = await api.newProfileRefreshStatus(profileId, 'api-1', 'RESCORE');
-    const other = await api.enqueueRefresh(otherProfileId);
+    const other = await api.enqueueRefresh(otherProfileId, 'auto');
     expect(await api.getLatestRefreshForProfile(profileId)).toMatchObject({
       id: rescore.id,
       kind: 'RESCORE',

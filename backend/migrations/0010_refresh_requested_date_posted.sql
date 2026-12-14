@@ -1,0 +1,2 @@
+CREATE TYPE "public"."refresh_date_posted" AS ENUM('auto', '24h', '2d', '3d', '4d', 'week', 'month');--> statement-breakpoint
+ALTER TABLE "refresh_status" ADD COLUMN "requested_date_posted" "refresh_date_posted" DEFAULT 'auto' NOT NULL;

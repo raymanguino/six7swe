@@ -3,7 +3,7 @@ import { requestContext } from '@fastify/request-context';
 import { z } from 'zod';
 import type { RefreshStatus } from '../../types';
 import { UnauthenticatedUser } from '../../constants';
-import { isScoreStale } from '../../domain/jobHunt';
+import { DATE_POSTED_VALUES, DEFAULT_DATE_POSTED, isScoreStale } from '../../domain/jobHunt';
 import {
   ProfileNotFoundError,
   RefreshInProgressError,
@@ -80,11 +80,20 @@ async function assertOwnsProfile(request: FastifyRequest, profileId: number): Pr
 }
 
 /**
+ * A refresh request's optional body: the date range this run searches (#368).
+ * Left out (or no body at all), it is `auto`: since the profile's last
+ * completed search, or the past week when it has none.
+ */
+const refreshBodySchema = z
+  .object({ datePosted: z.enum(DATE_POSTED_VALUES).default(DEFAULT_DATE_POSTED) })
+  .prefault({});
+
+/**
  * Queues a refresh for a profile.
  *
  * The pipeline itself lives in `services/jobHunt/jobRefreshService`; this
- * handler only queues it for the scraper worker and hands back the id of the
- * refresh row to poll.
+ * handler only queues it for the scraper worker, with the date range the
+ * request chose, and hands back the id of the refresh row to poll.
  */
 export async function runRefreshJobsForProfile(
   request: FastifyRequest,
@@ -96,9 +105,20 @@ export async function runRefreshJobsForProfile(
       return reply.code(400).send({ error: 'Invalid profile ID' });
     }
 
+    const body = refreshBodySchema.safeParse(request.body ?? undefined);
+    if (!body.success) {
+      return reply.code(400).send({
+        error: 'Invalid refresh payload',
+        details: body.error.flatten().fieldErrors,
+      });
+    }
+
     await assertOwnsProfile(request, profileId);
 
-    const { refreshStatusId } = await request.server.jobRefreshService.enqueue({ profileId });
+    const { refreshStatusId } = await request.server.jobRefreshService.enqueue({
+      profileId,
+      datePosted: body.data.datePosted,
+    });
 
     return reply.code(202).send({ refreshStatusId });
   } catch (error) {

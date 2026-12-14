@@ -27,6 +27,7 @@ import {
   resolveSearchFilters,
   selectJobsToScore,
   INITIAL_REFRESH_STATE,
+  type DatePosted,
   type RefreshEvent,
   type RefreshState,
 } from '../../domain/jobHunt';
@@ -38,7 +39,7 @@ import {
   evidenceFromChunks,
   type JobForMatching,
 } from './profileContext';
-import { profileSearchWindow } from './searchWindow';
+import { resolveSearchWindow } from './searchWindow';
 import {
   knowledgeForProfile,
   type JobKnowledgeAccess,
@@ -62,9 +63,14 @@ const DEFAULT_MATCH_CONCURRENCY = 3;
 export interface JobRefreshService {
   /**
    * Queues a refresh for a worker to claim and returns the id of the refresh
-   * row the caller can poll. Nothing runs here.
+   * row the caller can poll. Nothing runs here. The row records `datePosted`,
+   * the date range the run searches; the worker resolves it when the run
+   * starts. Scheduled refreshes and `pnpm jobs:refresh` pass `auto`.
    */
-  enqueue(input: { profileId: number }): Promise<{ refreshStatusId: number }>;
+  enqueue(input: {
+    profileId: number;
+    datePosted: DatePosted;
+  }): Promise<{ refreshStatusId: number }>;
   /**
    * Rescores the profile's stale matches (scored against another knowledge
    * version) without fetching new postings. Runs in the background and is
@@ -151,6 +157,8 @@ export interface JobRefreshServiceOptions {
    * MiniMax extractor by default. The result is stored on the job row.
    */
   requirementsExtractor?: RoleRequirementsExtractor;
+  /** The clock a run resolves its search window against; the system clock by default. */
+  now?: () => Date;
 }
 
 export interface JobRefreshRunnerOptions extends JobRefreshServiceOptions {
@@ -251,6 +259,7 @@ function buildJobRefresh(options: JobRefreshServiceOptions) {
     requirementsExtractor = createRoleRequirementsExtractor({
       timeoutMs: JOB_REQUIREMENTS_TIMEOUT_MS,
     }),
+    now = () => new Date(),
   } = options;
   const queue = createRefreshQueue(refreshStatusService, claimant);
 
@@ -278,10 +287,13 @@ function buildJobRefresh(options: JobRefreshServiceOptions) {
     return profile;
   }
 
-  async function enqueue(input: { profileId: number }): Promise<{ refreshStatusId: number }> {
-    const { profileId } = input;
+  async function enqueue(input: {
+    profileId: number;
+    datePosted: DatePosted;
+  }): Promise<{ refreshStatusId: number }> {
+    const { profileId, datePosted } = input;
     await loadRefreshableProfile(profileId);
-    const refresh = await queue.enqueue(profileId);
+    const refresh = await queue.enqueue(profileId, datePosted);
     return { refreshStatusId: refresh.id };
   }
 
@@ -290,19 +302,9 @@ function buildJobRefresh(options: JobRefreshServiceOptions) {
     if (refresh.claimedBy !== claimant) {
       throw new Error(`Refresh ${refreshId} is not claimed by this process: claim it first`);
     }
-    await runClaimed(refreshId, async (claim) => {
-      let profile: Profile;
-      try {
-        // The run uses the profile as it is now (its latest keywords and location),
-        // and fails only if it was deleted or its location is no longer valid.
-        profile = await loadRefreshableProfile(profileId);
-      } catch (error) {
-        logger.error({ err: error, refreshId, profileId }, 'Job refresh failed');
-        await markFailed(makeTransition(claim), { refreshId, profileId }, error);
-        return;
-      }
-      await runPipeline(claim, profile, fetcher);
-    });
+    await runClaimed(refreshId, (claim) =>
+      runPipeline(claim, profileId, refresh.requestedDatePosted, fetcher),
+    );
   }
 
   async function rescore(input: {
@@ -459,7 +461,8 @@ function buildJobRefresh(options: JobRefreshServiceOptions) {
 
   async function runPipeline(
     claim: RunClaim,
-    profile: Profile,
+    profileId: number,
+    datePosted: DatePosted,
     fetcher: JobFetchService,
   ): Promise<void> {
     const { refreshId } = claim;
@@ -470,8 +473,19 @@ function buildJobRefresh(options: JobRefreshServiceOptions) {
     let skipped = 0;
 
     try {
-      // The run's own row is still active, so it is never the last completed search.
-      const { seconds: windowSeconds } = await profileSearchWindow(profile, refreshStatusService);
+      // The run uses the profile as it is now (its latest keywords and location),
+      // and fails only if it was deleted or its location is no longer valid.
+      const profile = await loadRefreshableProfile(profileId);
+
+      // Resolved now, not when the row was queued, so `auto` reaches back from
+      // the run's actual start. The run's own row is still active, so it is
+      // never the last completed search.
+      const { seconds: windowSeconds } = await resolveSearchWindow(
+        datePosted,
+        profileId,
+        refreshStatusService,
+        now(),
+      );
       const query = buildJobSearchQuery({
         keywords: profile.keywords,
         geoId: profile.location,
@@ -479,7 +493,7 @@ function buildJobRefresh(options: JobRefreshServiceOptions) {
       });
 
       // The row records the window it searched, which is what marks it as a
-      // search (a rescore records none) for the next "since last search".
+      // search (a rescore records none) for the next `auto` run.
       await transition({ type: 'STARTED' }, 'Started job fetch.', {
         searchWindowSeconds: windowSeconds,
       });
@@ -517,8 +531,8 @@ function buildJobRefresh(options: JobRefreshServiceOptions) {
             : ''),
       );
     } catch (error) {
-      logger.error({ err: error, refreshId, profileId: profile.id }, 'Job refresh failed');
-      await markFailed(transition, { refreshId, profileId: profile.id }, error);
+      logger.error({ err: error, refreshId, profileId }, 'Job refresh failed');
+      await markFailed(transition, { refreshId, profileId }, error);
     }
   }
 
