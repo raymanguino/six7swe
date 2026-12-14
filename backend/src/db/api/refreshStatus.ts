@@ -16,6 +16,7 @@ export interface RefreshStatusService {
   ): Promise<RefreshStatusType>;
   enqueueRefresh(profileId: number, datePosted: DatePosted): Promise<RefreshStatusType>;
   claimNextRefresh(claimedBy: string): Promise<RefreshStatusType | null>;
+  releaseRefresh(id: number, claimedBy: string): Promise<boolean>;
   heartbeatRefresh(id: number, claimedBy: string): Promise<boolean>;
   getRefreshStatus(id: number): Promise<RefreshStatusType | null>;
   getActiveRefreshForProfile(profileId: number): Promise<RefreshStatusType | null>;
@@ -161,6 +162,20 @@ export async function claimNextRefresh(claimedBy: string): Promise<RefreshStatus
     )
     .returning();
   return row ?? null;
+}
+
+/**
+ * Gives back a claim `claimedBy` has not started, so the row is queued again
+ * for the next worker to claim. Only a row still PENDING under this claim is
+ * released; false when it is not (it was reaped, or its run already began).
+ */
+export async function releaseRefresh(id: number, claimedBy: string): Promise<boolean> {
+  const rows = await db
+    .update(refreshStatus)
+    .set({ claimedBy: null, claimedAt: null, heartbeatAt: null, updatedAt: new Date() })
+    .where(and(heldBy(id, claimedBy), eq(refreshStatus.status, 'PENDING')))
+    .returning({ id: refreshStatus.id });
+  return rows.length > 0;
 }
 
 /** A heartbeat's own query limit: well under the 60 s beat interval. */

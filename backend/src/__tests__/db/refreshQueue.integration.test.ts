@@ -149,6 +149,31 @@ describeWithDatabase('the refresh queue against a real database', () => {
     await expect(api.claimNextRefresh('none-left')).resolves.toBeNull();
   }, 30_000);
 
+  it('releases an unstarted claim back to the queue, and only its own (#390)', async () => {
+    while (await api.claimNextRefresh('drain')) {
+      /* claimed */
+    }
+    const queued = await api.enqueueRefresh(await newProfile(), 'auto');
+    const claimed = await api.claimNextRefresh('stopping');
+    expect(claimed?.id).toBe(queued.id);
+
+    await expect(api.releaseRefresh(queued.id, 'someone-else')).resolves.toBe(false);
+    await expect(api.releaseRefresh(queued.id, 'stopping')).resolves.toBe(true);
+    const released = await api.getRefreshStatus(queued.id);
+    expect(released).toMatchObject({
+      status: 'PENDING',
+      claimedBy: null,
+      claimedAt: null,
+      heartbeatAt: null,
+    });
+
+    const next = await api.claimNextRefresh('next');
+    expect(next).toMatchObject({ id: queued.id, claimedBy: 'next' });
+    await api.updateRefreshStatus(queued.id, 'next', { status: 'IN_PROGRESS' });
+    await expect(api.releaseRefresh(queued.id, 'next')).resolves.toBe(false);
+    await finish(queued.id);
+  }, 30_000);
+
   it('runs each queued refresh on exactly one of two concurrent workers', async () => {
     while (await api.claimNextRefresh('drain')) {
       /* claimed */

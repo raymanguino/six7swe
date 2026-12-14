@@ -33,12 +33,16 @@ function setup(queued: RefreshStatus[], overrides: Partial<RefreshWorkerDeps> = 
   let clock = 0;
   const pending = [...queued];
   const claimNext = jest.fn(async () => pending.shift() ?? null);
+  const release = jest.fn(async (refresh: RefreshStatus) => {
+    pending.unshift(refresh);
+    return true;
+  });
   const runQueued = jest.fn(async (_refresh: RefreshStatus) => undefined);
   const schedulerTick = jest.fn(async () => null);
   const logger = { info: jest.fn(), error: jest.fn() };
   const failRun = jest.fn(async (_refresh: RefreshStatus, _reason: string) => true);
   const worker = createRefreshWorker({
-    queue: { claimNext },
+    queue: { claimNext, release },
     runner: { runQueued },
     scheduler: { tick: schedulerTick },
     failRun,
@@ -50,7 +54,17 @@ function setup(queued: RefreshStatus[], overrides: Partial<RefreshWorkerDeps> = 
   const advance = (ms: number): void => {
     clock += ms;
   };
-  return { worker, claimNext, runQueued, schedulerTick, logger, advance, failRun };
+  return {
+    worker,
+    claimNext,
+    release,
+    pending,
+    runQueued,
+    schedulerTick,
+    logger,
+    advance,
+    failRun,
+  };
 }
 
 /** A run that lasts until `finish` is called. */
@@ -90,6 +104,7 @@ describe('createRefreshWorker error logs', () => {
         claimNext: jest.fn(async () => {
           throw failure();
         }),
+        release: jest.fn(async () => true),
       },
     });
     await worker.tick();
@@ -161,6 +176,49 @@ describe('createRefreshWorker', () => {
     expect(failRun).toHaveBeenCalledWith(expect.objectContaining({ id: 1 }), 'stopping');
     run.finish();
     await tick;
+  });
+
+  it('releases, not runs, a refresh claimed after stopping began (#390)', async () => {
+    const { worker, claimNext, release, pending, runQueued, logger } = setup([row(4)]);
+    let claimed = (): void => undefined;
+    claimNext.mockImplementationOnce(
+      () =>
+        new Promise<RefreshStatus | null>((resolve) => {
+          claimed = () => resolve(pending.shift() ?? null);
+        }),
+    );
+    const stopping = new AbortController();
+    const tick = worker.tick(stopping.signal);
+    await tickSoon();
+    expect(claimNext).toHaveBeenCalledTimes(1);
+
+    stopping.abort();
+    claimed();
+    await expect(tick).resolves.toBeNull();
+    expect(runQueued).not.toHaveBeenCalled();
+    expect(release).toHaveBeenCalledWith(expect.objectContaining({ id: 4 }));
+    expect(pending.map((queued) => queued.id)).toEqual([4]);
+
+    // The next worker picks it up.
+    await expect(worker.tick()).resolves.toBe(4);
+    expect(runQueued).toHaveBeenCalledWith(expect.objectContaining({ id: 4 }));
+    expect(logger.error).not.toHaveBeenCalled();
+  });
+
+  it('logs a failed release and still does not run the refresh', async () => {
+    const { worker, claimNext, release, runQueued, logger } = setup([row(5)]);
+    const stopping = new AbortController();
+    claimNext.mockImplementationOnce(async () => {
+      stopping.abort();
+      return row(5);
+    });
+    release.mockRejectedValueOnce(new Error('db blip'));
+
+    await expect(worker.tick(stopping.signal)).resolves.toBeNull();
+    expect(runQueued).not.toHaveBeenCalled();
+    expect(logger.error.mock.calls.map(([, msg]) => msg)).toEqual([
+      'Could not release a claimed refresh',
+    ]);
   });
 
   it('asks the scheduler first, then at most every scheduleEveryMs', async () => {

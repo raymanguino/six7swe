@@ -19,7 +19,7 @@ interface Logger {
 }
 
 export interface RefreshWorkerDeps {
-  queue: Pick<RefreshQueue, 'claimNext'>;
+  queue: Pick<RefreshQueue, 'claimNext' | 'release'>;
   runner: Pick<JobRefreshRunner, 'runQueued'>;
   scheduler: Pick<RefreshScheduler, 'tick'>;
   /** Fails a run this worker claimed, fenced by its claim; false when the row is no longer ours. */
@@ -34,7 +34,8 @@ export interface RefreshWorker {
   /**
    * Queues a due scheduled refresh (at most every `scheduleEveryMs`), then,
    * unless `signal` is aborted, claims the oldest queued refresh and runs it
-   * to the end. Returns the id it ran, or null. Never throws: a failure is
+   * to the end. A refresh claimed after `signal` was aborted is released back
+   * to the queue, not run. Returns the id it ran, or null. Never throws: a failure is
    * logged and the next tick tries again.
    */
   tick(signal?: AbortSignal): Promise<number | null>;
@@ -71,6 +72,19 @@ export function createRefreshWorker(deps: RefreshWorkerDeps): RefreshWorker {
     if (!refresh) return null;
 
     const context = { refreshId: refresh.id, profileId: refresh.profileId };
+    if (signal?.aborted) {
+      // Shutdown began while the claim was in flight: hand the row back so the
+      // next worker runs it, rather than start a run this process will cut off.
+      try {
+        await deps.queue.release(refresh);
+        deps.logger.info(context, 'Released a refresh claimed during shutdown');
+      } catch (error) {
+        // Stale-claim recovery fails it once its heartbeat goes stale.
+        deps.logger.error({ err: error, ...context }, 'Could not release a claimed refresh');
+      }
+      return null;
+    }
+
     deps.logger.info(context, 'Running queued refresh');
     running = refresh;
     try {
