@@ -29,20 +29,11 @@ export type JobType = (typeof JOB_TYPE_VALUES)[number];
 export const WORKPLACE_TYPE_VALUES = ['1', '2', '3'] as const;
 export type WorkplaceType = (typeof WORKPLACE_TYPE_VALUES)[number];
 
-/**
- * The date range a profile used to store (`profiles.date_posted`). Nothing
- * reads it any more; the column and these values are dropped next (#369).
- */
-export const PROFILE_DATE_POSTED_VALUES = ['24h', 'week', 'month', 'since_last'] as const;
-export type ProfileDatePosted = (typeof PROFILE_DATE_POSTED_VALUES)[number];
-
 /** What a refresh searches when the request does not choose. */
 export const DEFAULT_DATE_POSTED: DatePosted = 'auto';
 
 /** The filters a profile stores. */
 export interface ProfileSearchFilters {
-  /** Stored but unused: each refresh chooses its own date range (#368). */
-  datePosted: ProfileDatePosted;
   experienceLevels: ExperienceLevel[];
   jobTypes: JobType[];
   workplaceTypes: WorkplaceType[];
@@ -56,7 +47,6 @@ export interface ProfileSearchFilters {
  * (#350); the rest are stored and not applied (#340).
  */
 export const DEFAULT_PROFILE_SEARCH_FILTERS: ProfileSearchFilters = {
-  datePosted: '24h',
   experienceLevels: ['4'],
   jobTypes: [],
   workplaceTypes: ['1', '2', '3'],
@@ -68,7 +58,7 @@ export const DEFAULT_PROFILE_SEARCH_FILTERS: ProfileSearchFilters = {
  * of seconds, the only one sent (#340), plus the profile's, which ride along
  * unused.
  */
-export type LinkedInSearchFilters = Omit<ProfileSearchFilters, 'datePosted'> & {
+export type LinkedInSearchFilters = ProfileSearchFilters & {
   postedWithinSeconds: number;
 };
 

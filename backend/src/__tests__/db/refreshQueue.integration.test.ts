@@ -271,16 +271,14 @@ describeWithDatabase('the refresh queue against a real database', () => {
     const profileId = await newProfile();
     const [row] = await db.owner<
       {
-        date_posted: string;
         experience_levels: string[];
         job_types: string[];
         workplace_types: string[];
         verified_only: boolean;
       }[]
-    >`select date_posted, experience_levels, job_types, workplace_types, verified_only
+    >`select experience_levels, job_types, workplace_types, verified_only
       from profiles where id = ${profileId}`;
     expect(row).toEqual({
-      date_posted: '24h',
       experience_levels: ['4'],
       job_types: [],
       workplace_types: ['1', '2', '3'],

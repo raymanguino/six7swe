@@ -6,7 +6,6 @@ import {
   EXPERIENCE_LEVEL_VALUES,
   JOB_TYPE_VALUES,
   LINKEDIN_GEO_ID_PATTERN,
-  PROFILE_DATE_POSTED_VALUES,
   WORKPLACE_TYPE_VALUES,
 } from '../../domain/jobHunt';
 import { resolveSearchWindow } from '../../services/jobHunt/searchWindow';
@@ -45,11 +44,9 @@ function filterValuesSchema<const T extends readonly [string, ...string[]]>(valu
  * `experienceLevels` and `jobTypes` filter the scraped jobs before scoring
  * (#350); `workplaceTypes` and `verifiedOnly` are accepted and stored but not
  * applied, and the UI no longer sends them. The date range is not a profile
- * field: each refresh request chooses it (#368). `datePosted` is still
- * accepted and stored until the column is dropped (#369), but nothing reads it.
+ * field: each refresh request chooses it (#368).
  */
 const searchFiltersSchema = z.object({
-  datePosted: z.enum(PROFILE_DATE_POSTED_VALUES).optional(),
   experienceLevels: filterValuesSchema(EXPERIENCE_LEVEL_VALUES).optional(),
   jobTypes: filterValuesSchema(JOB_TYPE_VALUES).optional(),
   workplaceTypes: filterValuesSchema(WORKPLACE_TYPE_VALUES).optional(),

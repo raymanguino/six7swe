@@ -17,7 +17,6 @@ import {
   DATE_POSTED_VALUES,
   DEFAULT_DATE_POSTED,
   DEFAULT_PROFILE_SEARCH_FILTERS,
-  PROFILE_DATE_POSTED_VALUES,
   type ExperienceLevel,
   type JobType,
   type WorkplaceType,
@@ -55,9 +54,6 @@ export const refreshUpdateStatusStepEnum = pgEnum('refresh_update_status_step', 
   'FETCHING_JOBS',
   'FILTERING_JOBS',
 ]);
-
-/** The date range a profile used to store; unused, dropped next (#369). */
-export const profileDatePostedEnum = pgEnum('profile_date_posted', PROFILE_DATE_POSTED_VALUES);
 
 /** How far back one refresh searches, chosen per run (`domain/jobHunt/searchFilters.ts`, #368). */
 export const refreshDatePostedEnum = pgEnum('refresh_date_posted', DATE_POSTED_VALUES);
@@ -102,11 +98,7 @@ export const profiles = pgTable('profiles', {
   // array leaves that filter out. None of them reaches LinkedIn:
   // experience_levels and job_types filter the scraped jobs (#350), and
   // workplace_types and verified_only are stored and not applied (#340). The
-  // date range is chosen per run, on refresh_status (#368); date_posted is
-  // no longer read and is dropped next (#369).
-  datePosted: profileDatePostedEnum('date_posted')
-    .notNull()
-    .default(DEFAULT_PROFILE_SEARCH_FILTERS.datePosted),
+  // date range is chosen per run, on refresh_status (#368).
   experienceLevels: varchar('experience_levels', { length: 8 })
     .array()
     .$type<ExperienceLevel[]>()

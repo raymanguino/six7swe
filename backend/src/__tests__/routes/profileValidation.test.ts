@@ -259,20 +259,13 @@ describe('profile search filters', () => {
 
     expect(response.statusCode).toBe(201);
     const input = createProfile.mock.calls[0]?.[0] as Record<string, unknown>;
-    for (const key of [
-      'datePosted',
-      'experienceLevels',
-      'jobTypes',
-      'workplaceTypes',
-      'verifiedOnly',
-    ]) {
+    for (const key of ['experienceLevels', 'jobTypes', 'workplaceTypes', 'verifiedOnly']) {
       expect(input[key]).toBeUndefined();
     }
   });
 
   it('stores every allowed filter value, each once', async () => {
     const response = await create({
-      datePosted: 'since_last',
       experienceLevels: ['1', '2', '3', '4', '5', '6'],
       jobTypes: ['F', 'P', 'C', 'T', 'I', 'V', 'O'],
       workplaceTypes: ['2', '2'],
@@ -282,7 +275,6 @@ describe('profile search filters', () => {
     expect(response.statusCode).toBe(201);
     expect(createProfile).toHaveBeenCalledWith(
       expect.objectContaining({
-        datePosted: 'since_last',
         experienceLevels: ['1', '2', '3', '4', '5', '6'],
         jobTypes: ['F', 'P', 'C', 'T', 'I', 'V', 'O'],
         workplaceTypes: ['2'],
@@ -302,9 +294,17 @@ describe('profile search filters', () => {
     );
   });
 
+  it('does not store a date range: each refresh chooses its own', async () => {
+    const created = await create({ datePosted: 'week' });
+    expect(created.statusCode).toBe(201);
+    expect(createProfile.mock.calls[0]?.[0]).not.toHaveProperty('datePosted');
+
+    const updated = await update({ name: 'Renamed', datePosted: 'week' });
+    expect(updated.statusCode).toBe(200);
+    expect(updateProfile).toHaveBeenCalledWith(7, 1, { name: 'Renamed' });
+  });
+
   it.each([
-    ['an unknown date range', { datePosted: 'year' }, 'datePosted'],
-    ['a numeric date range', { datePosted: 86400 }, 'datePosted'],
     ['an unknown experience level', { experienceLevels: ['7'] }, 'experienceLevels'],
     ['a numeric experience level', { experienceLevels: [4] }, 'experienceLevels'],
     ['an unknown employment type', { jobTypes: ['X'] }, 'jobTypes'],
@@ -326,7 +326,7 @@ describe('profile search filters', () => {
   });
 
   it('returns the filters and the window an auto refresh would search', async () => {
-    stored = { ...stored, datePosted: 'since_last', jobTypes: ['F'], verifiedOnly: true };
+    stored = { ...stored, jobTypes: ['F'], verifiedOnly: true };
     const now = new Date('2026-12-07T12:00:00Z');
     const startedAt = new Date(now.getTime() - 2 * 24 * 3600 * 1000);
     getLastCompletedSearch.mockResolvedValue({ startedAt, windowSeconds: 604_800 });
@@ -344,12 +344,12 @@ describe('profile search filters', () => {
     const body = response.json();
     expect(body.profile).toMatchObject({
       name: 'Remote TS',
-      datePosted: 'since_last',
       experienceLevels: ['4'],
       jobTypes: ['F'],
       workplaceTypes: ['1', '2', '3'],
       verifiedOnly: true,
     });
+    expect(body.profile).not.toHaveProperty('datePosted');
     expect(getLastCompletedSearch).toHaveBeenCalledWith(7);
     expect(Object.keys(body.searchWindow).sort()).toEqual(['lastSearch', 'seconds']);
     expect(body.searchWindow.seconds).toBe(2 * 24 * 3600 + 3600);
@@ -359,8 +359,7 @@ describe('profile search filters', () => {
     });
   });
 
-  it('describes auto, not the stored date range, as the past week with no completed search', async () => {
-    // The profile's stored `datePosted` ('24h' by default) is no longer read.
+  it('describes auto as the past week when the profile never completed a search', async () => {
     const response = await app.inject({ method: 'GET', url: '/job-hunt/profiles/7' });
 
     expect(response.json().searchWindow).toEqual({ seconds: 604_800, lastSearch: null });
@@ -380,7 +379,6 @@ describe('profile search filters', () => {
   });
 
   it('still returns the profile, with no window, when the last-search lookup fails', async () => {
-    stored = { ...stored, datePosted: 'since_last' };
     getLastCompletedSearch.mockRejectedValue(new Error('database unavailable'));
 
     const response = await app.inject({ method: 'GET', url: '/job-hunt/profiles/7' });
@@ -390,9 +388,9 @@ describe('profile search filters', () => {
   });
 
   it('changes only the fields a PATCH sends', async () => {
-    const response = await update({ datePosted: 'week' });
+    const response = await update({ jobTypes: ['C'] });
 
     expect(response.statusCode).toBe(200);
-    expect(updateProfile).toHaveBeenCalledWith(7, 1, { datePosted: 'week' });
+    expect(updateProfile).toHaveBeenCalledWith(7, 1, { jobTypes: ['C'] });
   });
 });
