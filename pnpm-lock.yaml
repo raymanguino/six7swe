@@ -62,7 +62,7 @@ importers:
         version: 18.0.10
       drizzle-orm:
         specifier: ^0.45.4
-        version: 0.45.4(@types/pg@8.23.1)(pg@8.23.1)(postgres@4.2.0)
+        version: 0.45.4(@types/pg@8.23.1)(pg@8.23.1)(postgres@4.3.0)
       fastify:
         specifier: ^5.12.8
         version: 5.12.8
@@ -80,7 +80,7 @@ importers:
         version: 10.4.0
       postgres:
         specifier: ^4.1.1
-        version: 4.2.0
+        version: 4.3.0
       puppeteer:
         specifier: ^26.0.0
         version: 26.0.0(yauzl@3.4.0)
@@ -214,7 +214,7 @@ importers:
         version: 2.120.0
       drizzle-orm:
         specifier: ^0.45.4
-        version: 0.45.4(@types/pg@8.23.1)(pg@8.23.1)(postgres@4.2.0)
+        version: 0.45.4(@types/pg@8.23.1)(pg@8.23.1)(postgres@4.3.0)
       fastify:
         specifier: ^5.12.8
         version: 5.12.8
@@ -223,7 +223,7 @@ importers:
         version: 5.1.0
       postgres:
         specifier: ^4.1.1
-        version: 4.2.0
+        version: 4.3.0
       unpdf:
         specifier: ^2.1.0
         version: 2.2.3
@@ -2680,6 +2680,7 @@ packages:
   glob@13.0.7:
     resolution: {integrity: sha512-wfsFgXQ8A3SEI9XGf7Nl3Y9l7ffSrGh7SUCT7vU/2CzYPep9kjxAn1S40F9OPKxAMGCVl7HtNlJhrCJUeUq83g==}
     engines: {node: 18 || 20 || >=22}
+    deprecated: Old versions of glob are not supported, and contain widely publicized security vulnerabilities, which have been fixed in the current version. Please update. Support for old versions may be purchased (at exorbitant rates) by contacting i@izs.me
 
   glob@14.0.4:
     resolution: {integrity: sha512-mMiwNKoJZ4HAIRVJxotO6LsNRReA30gQwP9E2/p94tfLv+jygCNpKDjhhSL6OLY6LE371EZm5EAf7RpYuUqlsw==}
@@ -3506,8 +3507,8 @@ packages:
     resolution: {integrity: sha512-9ZhXKM/rw350N1ovuWHbGxnGh/SNJ4cnxHiM0rxE4VN41wsg8P8zWn9hv/buK00RP4WvlOyr/RBDiptyxVbkZQ==}
     engines: {node: '>=0.10.0'}
 
-  postgres@4.2.0:
-    resolution: {integrity: sha512-9/HKJPaDuY7bhg97y8aYcTaF9hNAXGu85Fo/TNGnPkVoTGZWLsJNcLmhjv291K4mxC4glRdsfsbV42986JbntQ==}
+  postgres@4.3.0:
+    resolution: {integrity: sha512-szNqTXEd4J7oYteLv420B2uDz1dVciUuS15aLjiJUdLma3vRpgxXJgX6cbYiAK8BfLmSwhhdnqe8xgC5Dsuy2w==}
     engines: {node: '>=18'}
 
   prelude-ls@1.2.1:
@@ -6004,11 +6005,11 @@ snapshots:
       esbuild: 0.25.12
       tsx: 4.23.15
 
-  drizzle-orm@0.45.4(@types/pg@8.23.1)(pg@8.23.1)(postgres@4.2.0):
+  drizzle-orm@0.45.4(@types/pg@8.23.1)(pg@8.23.1)(postgres@4.3.0):
     optionalDependencies:
       '@types/pg': 8.23.1
       pg: 8.23.1
-      postgres: 4.2.0
+      postgres: 4.3.0
 
   dunder-proto@1.0.1:
     dependencies:
@@ -7472,7 +7473,7 @@ snapshots:
     dependencies:
       xtend: 4.0.2
 
-  postgres@4.2.0: {}
+  postgres@4.3.0: {}
 
   prelude-ls@1.2.1: {}
 
