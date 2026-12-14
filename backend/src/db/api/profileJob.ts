@@ -1,4 +1,4 @@
-import { and, asc, eq, inArray, isNotNull, notInArray, or, sql } from 'drizzle-orm';
+import { and, asc, desc, eq, inArray, isNotNull, notInArray, or, sql } from 'drizzle-orm';
 import { db } from '../index';
 import type { ExperienceLevel, JobType } from '../../domain/jobHunt/searchFilters';
 import {
@@ -224,5 +224,6 @@ export async function getJobsForProfile(
     .from(profileJobs)
     .innerJoin(jobs, eq(profileJobs.jobId, jobs.id))
     .where(eq(profileJobs.profileId, profileId))
-    .orderBy(asc(profileJobs.id));
+    // Best match first; unscored matches last; among equal scores, the newest match first.
+    .orderBy(sql`${profileJobs.score} desc nulls last`, desc(profileJobs.id));
 }
