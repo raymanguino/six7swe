@@ -69,7 +69,12 @@ export async function fitcheckHandler(request: FastifyRequest, reply: FastifyRep
         return;
       }
 
-      if (gone()) return;
+      if (gone()) {
+        // Gone after retrieval, before the assessment: no model call has been paid for unless the
+        // posting was long enough to need the extraction, so the same rule as above applies.
+        if (fitsRetrieveQuery(trimmed)) markFitcheckRefundable(request);
+        return;
+      }
       emit({ type: 'stage', stage: 'assessing' });
       const output = await fitCheckWithContext(trimmed, background.context);
       if (gone()) return;
