@@ -523,6 +523,14 @@ function buildJobRefresh(options: JobRefreshServiceOptions) {
         },
       );
 
+      // A match the profile's filters now exclude stays otherwise: a job's
+      // seniority or employment type filled in after it was matched, or a
+      // filter narrowed while the run fetched (#355, #389). Pruned against the
+      // profile as it is now; a profile deleted meanwhile has no matches left.
+      claim.assertHeld();
+      const current = await profileService.getProfileById(profileId);
+      if (current) await profileJobService.pruneExcludedMatches(current);
+
       await transition(
         { type: 'COMPLETED' },
         `Refresh completed. Scored ${scored} job(s), ${failed} failed to evaluate.` +
@@ -538,14 +546,21 @@ function buildJobRefresh(options: JobRefreshServiceOptions) {
 
   async function runRescore(
     claim: RunClaim,
-    profile: Profile,
+    queuedProfile: Profile,
     source: JobKnowledgeSource,
   ): Promise<void> {
     const { refreshId } = claim;
+    const profileId = queuedProfile.id;
     const transition = makeTransition(claim);
     try {
       await transition({ type: 'STARTED' }, 'Checking for stale matches.');
       const background = await loadBackground(source);
+      claim.assertHeld();
+
+      // Reading the background takes knowledge-service round trips, so the
+      // profile is read again: the prune and the scoring use the filters as
+      // they are now, not as they were when the rescore was asked for (#389).
+      const profile = await loadProfile(profileId);
       claim.assertHeld();
 
       await profileJobService.pruneExcludedMatches(profile);
@@ -575,8 +590,8 @@ function buildJobRefresh(options: JobRefreshServiceOptions) {
         `Rescore completed. Rescored ${result.scored} match(es), ${result.failed} failed to evaluate.`,
       );
     } catch (error) {
-      logger.error({ err: error, refreshId, profileId: profile.id }, 'Job rescore failed');
-      await markFailed(transition, { refreshId, profileId: profile.id }, error);
+      logger.error({ err: error, refreshId, profileId }, 'Job rescore failed');
+      await markFailed(transition, { refreshId, profileId }, error);
     }
   }
 
