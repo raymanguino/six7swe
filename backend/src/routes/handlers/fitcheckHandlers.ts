@@ -51,6 +51,13 @@ export async function fitcheckHandler(request: FastifyRequest, reply: FastifyRep
     if (!stream.destroyed && stream.writable) stream.write(`${JSON.stringify(event)}\n`);
   };
 
+  // A posting that fits the retrieval query skips the requirements extraction, so a request that
+  // ends before the assessment has made no model call and its daily-cap unit is given back. A
+  // longer one may already have paid for the extraction.
+  const refundIfNoModelCall = (): void => {
+    if (fitsRetrieveQuery(trimmed)) markFitcheckRefundable(request);
+  };
+
   void (async () => {
     try {
       // Retrieval with the job description as the query, as job matching does.
@@ -60,19 +67,16 @@ export async function fitcheckHandler(request: FastifyRequest, reply: FastifyRep
         onStage: (stage) => emit({ type: 'stage', stage }),
       });
       if (background.mode === 'no-background' && background.reason === 'unavailable') {
-        // A posting that fits the retrieval query skips the requirements extraction, so this
-        // failure came before any model call and its daily-cap unit is given back. A longer
-        // one may already have paid for the extraction.
-        if (fitsRetrieveQuery(trimmed)) markFitcheckRefundable(request);
+        // This failure came before any model call (see `refundIfNoModelCall`).
+        refundIfNoModelCall();
         // A verdict with no background would only be a guess.
         emit({ type: 'error', error: UNAVAILABLE });
         return;
       }
 
       if (gone()) {
-        // Gone after retrieval, before the assessment: no model call has been paid for unless the
-        // posting was long enough to need the extraction, so the same rule as above applies.
-        if (fitsRetrieveQuery(trimmed)) markFitcheckRefundable(request);
+        // Gone after retrieval, before the assessment: the same rule applies.
+        refundIfNoModelCall();
         return;
       }
       emit({ type: 'stage', stage: 'assessing' });

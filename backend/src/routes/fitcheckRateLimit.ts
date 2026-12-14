@@ -18,8 +18,9 @@ import { isFitcheckRefundable, onFitcheckRefundable, validateFitcheckBody } from
  *   so they are global; with more replicas they apply per replica, and a
  *   restart resets them. They count only requests that can reach the model:
  *   an invalid body (400) is not counted, and a request the handler marks as
- *   failing before any model call (retrieval unavailable on a posting short
- *   enough to skip the extraction) is given back, on the day it was spent.
+ *   ending before any model call (retrieval unavailable, or the client
+ *   leaving before the assessment, on a posting short enough to skip the
+ *   extraction) is given back, on the day it was spent.
  *   Other failures may follow a paid model call and stay counted.
  */
 export const FITCHECK_RATE_LIMIT = { perMinute: 5 } as const;
