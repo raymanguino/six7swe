@@ -3,7 +3,9 @@
 The job hunter scrapes LinkedIn's public (logged-out) job search
 (`backend/src/services/jobFetchers/linkedin/url.ts`). Which URL filters that page
 honours was checked by hand on 2026-12-11 (#340). Only the date posted filter
-(`f_TPR`) is sent; the others are not.
+(`f_TPR`) is sent; the others are not. The date range is chosen per refresh (Auto, or a
+preset from 24 hours to a month), not stored on the profile (#368); LinkedIn accepts any
+length in seconds, so each choice is sent as `f_TPR=r<seconds>`.
 
 | Parameter | Meaning | Logged-out result |
 | --- | --- | --- |

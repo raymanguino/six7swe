@@ -427,7 +427,24 @@ every score hitting its timeouts), so an hour covers waiting behind one worst-ca
 
 LinkedIn's logged-out search honours only the date posted filter (`f_TPR`); it ignores
 experience level, employment type, workplace type and verified, so the URL sends only
-`f_TPR` (#340). Experience level and employment type are applied after scraping
+`f_TPR` (#340).
+
+The date range is chosen per refresh, not stored on the profile (#368). The refresh
+request's optional body `{ datePosted }` is `auto` (the default), `24h`, `2d`, `3d`,
+`4d`, `week` or `month`, and the queue row records it in
+`refresh_status.requested_date_posted`. The worker turns it into seconds when it starts
+the run (`searchWindowSeconds` in `domain/jobHunt/searchFilters.ts`, via
+`services/jobHunt/searchWindow.ts`) and writes the result to `search_window_seconds`.
+Auto reaches back to the start of the profile's last completed search (when that run was
+claimed, `claimed_at`, else `created_at`; not when it was queued) plus an hour of
+overlap (`SINCE_LAST_OVERLAP_SECONDS`), never more than a week (`WEEK_SECONDS`), and
+searches the past week when there is none. It is measured from the run's actual start,
+even if the row waited in the queue. Rescores and failed runs record no completed
+search, so they never move it; a completed preset run does, so Auto never backfills
+the gap a short manual run leaves. Scheduled refreshes and `pnpm jobs:refresh` always
+use Auto. `GET /job-hunt/profiles/:id` returns `searchWindow: { seconds, lastSearch }`,
+always describing Auto, so the page can say what an Auto run started now would
+search. Experience level and employment type are applied after scraping
 instead (#350): the worker reads the seniority level and employment type from each job
 page's criteria list (the page it already loads for the description), stores them on
 `jobs.seniority_level` / `jobs.employment_type` as the `f_E` / `f_JT` values, and a
