@@ -1,11 +1,11 @@
-import { Browser, TimeoutError, type Page } from 'puppeteer';
+import { Browser, type Page } from 'puppeteer';
 import type { FastifyBaseLogger } from 'fastify';
 import type { JobInput } from '../../../db/api/job';
 import type { JobSearchQuery } from '../../../domain/jobHunt/jobs';
 import { retry } from '../../../util';
 import { JobFetcher, JobFetcherSearchResults, newBrowser, newPage } from '..';
 import { loadLinkedInSearchConfig } from '../../../config/linkedinSearch';
-import { buildLinkedInJobListUrl, buildLinkedInSeeMoreUrl, sanitizeJobLink } from './url';
+import { buildLinkedInSeeMoreUrl, sanitizeJobLink } from './url';
 import {
   classifyMoreBatch,
   collectSearchBatches,
@@ -15,11 +15,9 @@ import {
 } from './pagination';
 import * as scraper from './scraper';
 import {
-  SEARCH_SETTLED_SELECTOR,
-  classifySearchPage,
   combineAttemptFailures,
   navigationFailureMessage,
-  searchFailureMessage,
+  searchStoppedMessage,
   unreadableCardsMessage,
   type SearchPageSnapshot,
 } from './searchPage';
@@ -116,7 +114,9 @@ export class LinkedIn implements JobFetcher {
   private async fetchFirstPage(
     query: JobSearchQuery,
   ): Promise<{ jobs: Array<Partial<JobInput>>; cards: number }> {
-    const listUrl = buildLinkedInJobListUrl(query.keywords, query.geoId, query.filters);
+    // The guest endpoint behind "See more jobs", from the first result (#398): LinkedIn answers
+    // /jobs/search/ from the worker's IP with a 429 and its sign-in page, and this one with cards.
+    const listUrl = buildLinkedInSeeMoreUrl(query.keywords, query.geoId, query.filters, 0);
     const browser = await this.getBrowser();
 
     // One retry on a fresh page: a block or a half-loaded page is often short-lived.
@@ -125,21 +125,15 @@ export class LinkedIn implements JobFetcher {
       if (attempt > 0) await delay(SEARCH_RETRY_DELAY_MS);
       const page = await newPage(browser);
       try {
-        await page.goto(listUrl, { waitUntil: 'networkidle2' });
-        // Cards or the no-results banner end the wait; a timeout is classified below.
-        await page
-          .waitForSelector(SEARCH_SETTLED_SELECTOR, { timeout: 10000 })
-          .catch((error: unknown) => {
-            if (!(error instanceof TimeoutError)) throw error;
-          });
+        const response = await page.goto(listUrl, { waitUntil: 'networkidle2' });
         const snapshot: SearchPageSnapshot = {
           url: page.url(),
           title: await page.title(),
           html: await page.content(),
         };
-        const outcome = classifySearchPage(snapshot);
+        const outcome = classifyMoreBatch(snapshot, response?.status());
 
-        if (outcome.kind === 'no-results') {
+        if (outcome.kind === 'empty') {
           return { jobs: [], cards: 0 };
         }
         if (outcome.kind === 'cards') {
@@ -154,7 +148,7 @@ export class LinkedIn implements JobFetcher {
           }
           causes.push(unreadableCardsMessage(snapshot));
         } else {
-          causes.push(searchFailureMessage(outcome, snapshot));
+          causes.push(searchStoppedMessage(outcome.reason, snapshot));
         }
       } catch (error) {
         causes.push(navigationFailureMessage(error));

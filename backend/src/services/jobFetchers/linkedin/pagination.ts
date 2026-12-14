@@ -97,15 +97,17 @@ export function countBaseCards(html: string): number {
 }
 
 /**
- * Sorts the page a "See more jobs" request served. The response is a bare
- * fragment, so an empty body is the end of the results, not a failure; a
- * 4xx/5xx status (a throttled request often has an empty body), sign-in wall,
- * challenge or unrecognised page stops loading.
+ * Sorts the page a guest-endpoint request served: the first page and every
+ * "See more jobs" batch. The response is a bare fragment, so an empty body is
+ * the end of the results (on the first page, no results), not a failure; a
+ * 4xx/5xx status (a throttled request often has an empty body; a 429 is named
+ * as a rate limit), sign-in wall, challenge or unrecognised page stops loading.
  */
 export function classifyMoreBatch(
   snapshot: SearchPageSnapshot,
   status?: number,
 ): { kind: 'cards' } | { kind: 'empty' } | { kind: 'stopped'; reason: string } {
+  if (status === 429) return { kind: 'stopped', reason: 'rate limited (HTTP 429)' };
   if (status !== undefined && status >= 400) return { kind: 'stopped', reason: `HTTP ${status}` };
   const outcome = classifySearchPage(snapshot);
   if (outcome.kind === 'cards') return { kind: 'cards' };
