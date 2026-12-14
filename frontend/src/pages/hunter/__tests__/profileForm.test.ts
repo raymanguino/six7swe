@@ -14,7 +14,6 @@ const SAVED: SearchProfile = {
   keywords: ['Go', 'Kubernetes'],
   location: '105149290',
   additionalContext: null,
-  datePosted: 'week',
   experienceLevels: ['4', '5'],
   jobTypes: ['F'],
 };
@@ -35,10 +34,8 @@ describe('changedProfileFields', () => {
 
   it('returns only the changed field', () => {
     const values = formFromProfile(SAVED);
-    values.filters = { ...values.filters, datePosted: 'month' };
     expect(changedProfileFields(SAVED, { ...values, name: 'Staff Backend' })).toEqual({
       name: 'Staff Backend',
-      datePosted: 'month',
     });
   });
 
@@ -82,19 +79,10 @@ describe('changedProfileFields', () => {
 
   it('compares a filter an older response lacks as its default', () => {
     const older = { ...SAVED } as Partial<SearchProfile>;
-    delete older.datePosted;
     delete older.jobTypes;
     const values = formFromProfile(older as SearchProfile);
-    expect(values.filters.datePosted).toBe('24h');
     expect(values.filters.jobTypes).toEqual([]);
     expect(changedProfileFields(older as SearchProfile, values)).toEqual({});
-  });
-
-  it('patches only datePosted when it alone changes on a profile with stored filters', () => {
-    const saved = { ...SAVED, workplaceTypes: ['2'], verifiedOnly: true } as SearchProfile;
-    const values = formFromProfile(saved);
-    values.filters = { ...values.filters, datePosted: 'month' };
-    expect(changedProfileFields(saved, values)).toEqual({ datePosted: 'month' });
   });
 
   it('never sends workplace type or verified, which nothing applies (#340)', () => {
@@ -103,7 +91,6 @@ describe('changedProfileFields', () => {
     expect(changedProfileFields(saved, values)).toEqual({ name: 'Renamed' });
     expect(Object.keys(toProfilePayload(values)).sort()).toEqual([
       'additionalContext',
-      'datePosted',
       'experienceLevels',
       'jobTypes',
       'keywords',
@@ -120,7 +107,6 @@ describe('toProfilePayload', () => {
       keywords: [],
       location: null,
       additionalContext: null,
-      datePosted: '24h',
       experienceLevels: ['4'],
       jobTypes: [],
     });

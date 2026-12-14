@@ -1,27 +1,7 @@
-import type {
-  DatePosted,
-  ExperienceLevel,
-  JobType,
-  ProfileSearchFilters,
-  SearchWindow,
-} from './types';
-
-/** Every date setting has a label; a new one fails to compile until it gets one. */
-const DATE_POSTED_LABELS = {
-  '24h': 'Past 24 hours',
-  week: 'Past week',
-  month: 'Past month',
-  since_last: 'Since last search',
-} satisfies Record<DatePosted, string>;
-
-/** Options in the order the editor lists them. */
-export const DATE_POSTED_OPTIONS: ReadonlyArray<{ value: DatePosted; label: string }> = (
-  Object.keys(DATE_POSTED_LABELS) as DatePosted[]
-).map((value) => ({ value, label: DATE_POSTED_LABELS[value] }));
+import type { ExperienceLevel, JobType, ProfileSearchFilters } from './types';
 
 /** What a new profile starts with, and what stands in for a field an older API response lacks. */
 export const DEFAULT_PROFILE_FILTERS: ProfileSearchFilters = {
-  datePosted: '24h',
   experienceLevels: ['4'],
   jobTypes: [],
 };
@@ -33,7 +13,6 @@ export const DEFAULT_PROFILE_FILTERS: ProfileSearchFilters = {
 export function withFilterDefaults(partial: Partial<ProfileSearchFilters>): ProfileSearchFilters {
   const d = DEFAULT_PROFILE_FILTERS;
   return {
-    datePosted: partial.datePosted ?? d.datePosted,
     experienceLevels: [...(partial.experienceLevels ?? d.experienceLevels)],
     jobTypes: [...(partial.jobTypes ?? d.jobTypes)],
   };
@@ -95,36 +74,18 @@ export function formatWindow(seconds: number): string {
   return `${hours} ${hours === 1 ? 'hour' : 'hours'}`;
 }
 
-function datePostedChip(datePosted: DatePosted, searchWindow: SearchWindow | null): string {
-  const base = DATE_POSTED_LABELS[datePosted];
-  if (datePosted !== 'since_last' || !searchWindow || searchWindow.datePosted !== datePosted) {
-    return base;
-  }
-  // With no completed search the backend falls back to a week.
-  return searchWindow.lastSearch
-    ? `${base} (${formatWindow(searchWindow.seconds)})`
-    : `${base} (no prior run, ${formatWindow(searchWindow.seconds)})`;
-}
-
 /**
  * The chips that describe a profile's search filters, in display order. An
  * empty experience level reads "Any level"; an empty employment type is left
  * out. Workplace type and verified are not applied (#340), so they have no chip.
- *
- * `searchWindow` is the backend's window for the profile page; the list has
- * none, and null (lookup failed) reads the same.
  */
-export function summarizeFilters(
-  input: Partial<ProfileSearchFilters>,
-  searchWindow: SearchWindow | null = null,
-): string[] {
+export function summarizeFilters(input: Partial<ProfileSearchFilters>): string[] {
   const filters = withFilterDefaults(input);
   const chips: string[] = [];
   const levels = labelsFor(EXPERIENCE_LEVEL_OPTIONS, filters.experienceLevels);
   chips.push(levels.length > 0 ? levels.join(', ') : 'Any level');
   const jobTypes = labelsFor(JOB_TYPE_OPTIONS, filters.jobTypes);
   if (jobTypes.length > 0) chips.push(jobTypes.join(', '));
-  chips.push(datePostedChip(filters.datePosted, searchWindow));
   return chips;
 }
 

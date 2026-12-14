@@ -1,7 +1,14 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { apiRequest } from '../../utils/api';
 import { chooseRefreshCard, isRunning, relativeTime } from './refreshCard';
-import type { RefreshStatusRow } from './types';
+import {
+  DEFAULT_REFRESH_DATE_POSTED,
+  REFRESH_DATE_POSTED_OPTIONS,
+  describeAutoWindow,
+  refreshRequestBody,
+  type RefreshDatePosted,
+} from './refreshDatePosted';
+import type { RefreshStatusRow, SearchWindow } from './types';
 
 const POLL_INTERVAL_MS = 3000;
 /** Consecutive failed status polls before the panel stops watching the run. */
@@ -21,13 +28,18 @@ const MAX_POLL_FAILURES = 3;
  */
 export default function RefreshPanel({
   profileId,
+  searchWindow,
   onFinished,
 }: {
   profileId: number;
+  /** What an Auto run started now would search; the parent refetches it when a run finishes. */
+  searchWindow: SearchWindow | null;
   onFinished: () => void;
 }) {
   const [status, setStatus] = useState<RefreshStatusRow | null>(null);
   const [starting, setStarting] = useState(false);
+  // Starts at Auto on every visit and is never saved.
+  const [datePosted, setDatePosted] = useState<RefreshDatePosted>(DEFAULT_REFRESH_DATE_POSTED);
   const [error, setError] = useState<string | null>(null);
   const [loadError, setLoadError] = useState<string | null>(null);
   const timerRef = useRef<number | null>(null);
@@ -138,6 +150,7 @@ export default function RefreshPanel({
         `/job-hunt/profiles/${profileId}/jobs/refresh`,
         {
           method: 'POST',
+          body: JSON.stringify(refreshRequestBody(datePosted)),
         },
       );
       if (!live()) return;
@@ -165,6 +178,7 @@ export default function RefreshPanel({
 
   const card = chooseRefreshCard(status);
   const running = card.state === 'running';
+  const autoDescription = datePosted === 'auto' ? describeAutoWindow(searchWindow) : null;
 
   return (
     <section className="rounded-xl border border-gray-200 bg-white p-6 dark:border-gray-700 dark:bg-gray-800">
@@ -175,14 +189,38 @@ export default function RefreshPanel({
             Scrapes new postings and scores them against this profile.
           </p>
         </div>
-        <button
-          type="button"
-          onClick={handleStart}
-          disabled={starting || running || loadingLatest}
-          className="rounded-lg bg-primary-600 px-4 py-2 text-sm font-semibold text-white transition hover:bg-primary-700 disabled:cursor-not-allowed disabled:opacity-50"
-        >
-          {starting ? 'Starting...' : running ? 'Running...' : 'Start refresh'}
-        </button>
+        <div className="flex flex-wrap items-center justify-end gap-3">
+          <label htmlFor="refresh-date-posted" className="sr-only">
+            Date posted
+          </label>
+          <select
+            id="refresh-date-posted"
+            value={datePosted}
+            onChange={(e) => {
+              const option = REFRESH_DATE_POSTED_OPTIONS.find((o) => o.value === e.target.value);
+              if (option) setDatePosted(option.value);
+            }}
+            disabled={starting || running}
+            className="rounded-lg border border-gray-300 bg-white px-3 py-2 text-sm text-gray-900 disabled:cursor-not-allowed disabled:opacity-50 dark:border-gray-600 dark:bg-gray-700 dark:text-white"
+          >
+            {REFRESH_DATE_POSTED_OPTIONS.map((option) => (
+              <option key={option.value} value={option.value}>
+                {option.label}
+              </option>
+            ))}
+          </select>
+          {autoDescription && (
+            <span className="text-sm text-gray-500 dark:text-gray-400">{autoDescription}</span>
+          )}
+          <button
+            type="button"
+            onClick={handleStart}
+            disabled={starting || running || loadingLatest}
+            className="rounded-lg bg-primary-600 px-4 py-2 text-sm font-semibold text-white transition hover:bg-primary-700 disabled:cursor-not-allowed disabled:opacity-50"
+          >
+            {starting ? 'Starting...' : running ? 'Running...' : 'Start refresh'}
+          </button>
+        </div>
       </div>
 
       {error && (

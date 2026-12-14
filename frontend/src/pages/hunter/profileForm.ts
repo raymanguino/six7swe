@@ -75,7 +75,6 @@ const FIELD_EQUALS: {
   keywords: sameList,
   location: same,
   additionalContext: same,
-  datePosted: same,
   experienceLevels: sameSet,
   jobTypes: sameSet,
 };

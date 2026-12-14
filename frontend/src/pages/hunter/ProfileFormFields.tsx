@@ -1,5 +1,5 @@
 import type { ProfileSearchFilters } from './types';
-import { DATE_POSTED_OPTIONS, EXPERIENCE_LEVEL_OPTIONS, JOB_TYPE_OPTIONS } from './filterSummary';
+import { EXPERIENCE_LEVEL_OPTIONS, JOB_TYPE_OPTIONS } from './filterSummary';
 import type { ProfileFormValues } from './profileForm';
 import GeoIdField from './GeoIdField';
 import type { GeoLocations } from './useGeoLocations';
@@ -131,32 +131,6 @@ export default function ProfileFormFields({
         <legend className="px-1 text-base font-semibold text-gray-900 dark:text-white">
           Search filters
         </legend>
-
-        <div>
-          <label htmlFor="profile-date-posted" className={LABEL}>
-            Date posted
-          </label>
-          <select
-            id="profile-date-posted"
-            value={filters.datePosted}
-            onChange={(e) => {
-              const option = DATE_POSTED_OPTIONS.find((o) => o.value === e.target.value);
-              if (option) setFilter({ datePosted: option.value });
-            }}
-            className={INPUT}
-          >
-            {DATE_POSTED_OPTIONS.map((option) => (
-              <option key={option.value} value={option.value}>
-                {option.label}
-              </option>
-            ))}
-          </select>
-          {filters.datePosted === 'since_last' && (
-            <p className="mt-1 text-xs text-gray-500 dark:text-gray-400">
-              Searches back to your last completed search, or a week when there is none.
-            </p>
-          )}
-        </div>
 
         <p className="text-xs text-gray-500 dark:text-gray-400">
           Experience level and employment type are applied after scraping: a job is skipped when its
