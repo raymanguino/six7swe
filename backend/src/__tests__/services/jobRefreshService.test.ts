@@ -549,9 +549,10 @@ describe('pruning excluded matches against the current profile (#389)', () => {
   }
 
   /** Deletes the matches `profile` excludes, by the rule the database query applies. */
-  function fakeProfileJobs(matches: StoredMatch[]) {
+  function fakeProfileJobs(matches: StoredMatch[], events: string[] = []) {
     const pruneExcludedMatches = jest.fn(
       async (profile: Pick<Profile, 'id' | 'experienceLevels' | 'jobTypes'>) => {
+        events.push('prune');
         const kept = matches.filter((match) =>
           matchesJobCriteria(
             { seniorityLevel: match.seniorityLevel, employmentType: null },
@@ -570,34 +571,43 @@ describe('pruning excluded matches against the current profile (#389)', () => {
     };
   }
 
+  /** Records the run's statuses, and in `events` the order of statuses and prunes. */
   function statusRecorder() {
     const statuses: string[] = [];
+    const events: string[] = [];
     let ended: () => void = () => undefined;
     const done = new Promise<void>((resolve) => {
       ended = resolve;
     });
     return {
       statuses,
+      events,
       done,
       updateRefreshStatus: async (_id: number, _by: string, options: { status?: string }) => {
-        if (options.status) statuses.push(options.status);
+        if (options.status) {
+          statuses.push(options.status);
+          events.push(options.status);
+        }
         if (options.status === 'COMPLETED' || options.status === 'FAILED') ended();
         return true;
       },
     };
   }
 
-  it('removes, at the end of a refresh, a match the profile now excludes', async () => {
-    // Job 1 is a Director role. The profile wanted mid-senior and director
-    // roles when the run started, and was narrowed to mid-senior while it
-    // fetched, so the prune must read the profile again.
+  /**
+   * A refresh of a profile with a Director match (job 1) and a mid-senior one
+   * (job 2). The profile wanted both levels when the run started, and was
+   * narrowed to mid-senior while it fetched, so the prune must read the
+   * profile again.
+   */
+  async function runNarrowedRefresh() {
     const matches: StoredMatch[] = [
       { jobId: 1, seniorityLevel: '5' },
       { jobId: 2, seniorityLevel: '4' },
     ];
-    const profileJobs = fakeProfileJobs(matches);
-    let fetched = false;
     const recorder = statusRecorder();
+    const profileJobs = fakeProfileJobs(matches, recorder.events);
+    let fetched = false;
     const service = createJobRefreshRunner({
       jobFetchService: {
         runJobFetch: async () => {
@@ -620,8 +630,68 @@ describe('pruning excluded matches against the current profile (#389)', () => {
     });
 
     await service.runQueued(claimedRow());
+    return { matches, profileJobs, recorder };
+  }
+
+  it('removes, at the end of a refresh, a match the profile now excludes', async () => {
+    const { matches, profileJobs, recorder } = await runNarrowedRefresh();
 
     expect(recorder.statuses).toEqual(['IN_PROGRESS', 'COMPLETED']);
+    expect(profileJobs.pruneExcludedMatches).toHaveBeenCalledTimes(1);
+    expect(profileJobs.pruneExcludedMatches).toHaveBeenCalledWith(
+      expect.objectContaining({ id: 1, experienceLevels: ['4'] }),
+    );
+    expect(matches.map((match) => match.jobId)).toEqual([2]);
+  });
+
+  it('prunes a refresh before it marks the run COMPLETED', async () => {
+    const { recorder } = await runNarrowedRefresh();
+
+    expect(recorder.events).toEqual(['IN_PROGRESS', 'prune', 'COMPLETED']);
+  });
+
+  it('prunes a rescore with nothing stale with the profile as edited during the knowledge calls', async () => {
+    const matches: StoredMatch[] = [
+      { jobId: 1, seniorityLevel: '5' },
+      { jobId: 2, seniorityLevel: '4' },
+    ];
+    // Every match is current, so the rescore returns without claiming a row.
+    const profileJobs = fakeProfileJobs(matches);
+    const newProfileRefreshStatus = jest.fn(async () => ({ id: 42 }));
+    let edited = false;
+    const service = createJobRefreshRunner({
+      jobFetchService: { runJobFetch: async () => undefined },
+      jobService: {} as never,
+      profileJobService: profileJobs as never,
+      profileService: {
+        getProfileById: async () => makeProfile({ experienceLevels: edited ? ['4'] : ['4', '5'] }),
+        getProfileOwnerAuthId: async () => OWNER_SUB,
+      } as never,
+      refreshStatusService: {
+        getActiveRefreshForProfile: async () => null,
+        newProfileRefreshStatus,
+      } as never,
+      knowledge: {
+        source: {
+          // The user narrows the filter while the version is read.
+          getVersion: jest.fn(async () => {
+            edited = true;
+            return 2;
+          }),
+          retrieve: jest.fn().mockResolvedValue({ version: 2, chunks: [] }),
+          getBackgroundSummary: jest.fn().mockResolvedValue([]),
+          getSummary: jest.fn().mockResolvedValue({ documentCount: 1, updatedAt: null }),
+        },
+        ownerAuthId: OWNER_SUB,
+      },
+      logger,
+      claimant: 'worker-1',
+      heartbeatMs: 1000,
+    });
+
+    await expect(service.rescore({ profileId: 1 })).resolves.toEqual({ refreshStatusId: null });
+
+    expect(newProfileRefreshStatus).not.toHaveBeenCalled();
     expect(profileJobs.pruneExcludedMatches).toHaveBeenCalledTimes(1);
     expect(profileJobs.pruneExcludedMatches).toHaveBeenCalledWith(
       expect.objectContaining({ id: 1, experienceLevels: ['4'] }),

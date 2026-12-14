@@ -330,7 +330,10 @@ function buildJobRefresh(options: JobRefreshServiceOptions) {
     // A job's seniority or employment type can be filled in after it was
     // matched, which excludes the match without any profile edit. Delete
     // those first, so they are neither counted as stale nor rescored (#355).
-    await profileJobService.pruneExcludedMatches(profile);
+    // The knowledge calls above take round trips, so the profile is read
+    // again: the prune uses the filters as they are now (#389).
+    const current = await loadProfile(profileId);
+    await profileJobService.pruneExcludedMatches(current);
     const keys = await profileJobService.getMatchKeysForProfile(profileId);
     if (!keys.some((key) => isScoreStale(key.knowledgeVersion, version))) {
       return { refreshStatusId: null };
@@ -339,7 +342,7 @@ function buildJobRefresh(options: JobRefreshServiceOptions) {
     const refreshId = await claimRefresh(profileId);
 
     // Runs in the background. Failures land on the row; the catch is a last resort.
-    runClaimed(refreshId, (claim) => runRescore(claim, profile, source)).catch((error: unknown) => {
+    runClaimed(refreshId, (claim) => runRescore(claim, current, source)).catch((error: unknown) => {
       logger.error({ err: error, refreshId, profileId }, 'Job rescore crashed');
     });
 
@@ -529,7 +532,14 @@ function buildJobRefresh(options: JobRefreshServiceOptions) {
       // profile as it is now; a profile deleted meanwhile has no matches left.
       claim.assertHeld();
       const current = await profileService.getProfileById(profileId);
-      if (current) await profileJobService.pruneExcludedMatches(current);
+      if (current) {
+        await profileJobService.pruneExcludedMatches(current);
+      } else {
+        logger.info(
+          { refreshId, profileId },
+          'Profile deleted during the refresh; skipping the excluded-match prune',
+        );
+      }
 
       await transition(
         { type: 'COMPLETED' },
