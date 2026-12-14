@@ -11,7 +11,7 @@
 
 # Exact tag plus multi-arch index digest: reproducible, and Dependabot bumps both together.
 # It must satisfy `engines.node` in the root package.json.
-FROM node:26.14.0-bookworm-slim@sha256:c54438ba7af5c051f986abcbd084d07111a0c442343f3c27941806a4dddcb57c AS base
+FROM node:26.15.0-bookworm-slim@sha256:4a5807762790d6e489c993634938788d597859e636be4c5219f4f3690119ba2f AS base
 ENV COREPACK_ENABLE_DOWNLOAD_PROMPT=0
 # Pin corepack instead of relying on the version the base image bundles. Node 22.12 shipped
 # corepack 0.29.4, whose npm signing keys have since been rotated, so it refused to download
