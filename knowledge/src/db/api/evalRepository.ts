@@ -137,7 +137,12 @@ export interface EvalRepository {
    * (any status), that row becomes the example (origin `example`, active,
    * pinned, not off-topic, its counts kept) instead of a second row being
    * inserted. An active one is preferred, then a candidate, then the oldest;
-   * one already active needs no room.
+   * one already active needs no room. A retired canned or visitor row is
+   * revived this way too (skipping it would insert a duplicate). An adopted
+   * row is an example from then on: `retireStaleExamples` governs it, and
+   * `purgeStale` no longer purges it as a visitor question.
+   *
+   * An example text given more than once counts once (the first is kept).
    */
   addExamples(
     ownerId: string,

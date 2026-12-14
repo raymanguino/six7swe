@@ -96,7 +96,11 @@ export function createMemoryEvalRepository(): EvalRepository & {
       return true;
     },
 
-    async addExamples(ownerId, examples, maxActive, now) {
+    async addExamples(ownerId, given, maxActive, now) {
+      // Each text once, the first occurrence kept.
+      const examples = given.filter(
+        (e, i) => given.findIndex((x) => x.question === e.question) === i,
+      );
       const have = new Set(
         ownerQuestions(ownerId)
           .filter((q) => q.origin === 'example')

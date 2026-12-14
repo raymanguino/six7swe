@@ -74,6 +74,16 @@ interface ExistingByText {
   createdAt: Date;
 }
 
+/** The examples with each text once, the first occurrence kept. */
+function firstPerText<T extends { question: string }>(examples: readonly T[]): T[] {
+  const seen = new Set<string>();
+  return examples.filter((e) => {
+    if (seen.has(e.question)) return false;
+    seen.add(e.question);
+    return true;
+  });
+}
+
 const STATUS_RANK = { active: 0, candidate: 1, retired: 2 } as const;
 
 /**
@@ -160,7 +170,8 @@ export function createDrizzleEvalRepository(db: KnowledgeDb): EvalRepository {
       });
     },
 
-    async addExamples(ownerId, examples, maxActive, now): Promise<AddExamplesOutcome> {
+    async addExamples(ownerId, given, maxActive, now): Promise<AddExamplesOutcome> {
+      const examples = firstPerText(given);
       if (examples.length === 0) return { added: [], evicted: [], skipped: [] };
       return db.transaction(async (tx) => {
         await lockEvalSet(tx, ownerId);
@@ -261,7 +272,7 @@ export function createDrizzleEvalRepository(db: KnowledgeDb): EvalRepository {
                   offTopic: false,
                   retiredAt: null,
                 })
-                .where(inArray(evalQuestions.id, toAdopt))
+                .where(and(eq(evalQuestions.ownerId, ownerId), inArray(evalQuestions.id, toAdopt)))
                 .returning(questionColumns);
 
         const byText = new Map([...inserted, ...adopted].map((q) => [q.question, q]));
