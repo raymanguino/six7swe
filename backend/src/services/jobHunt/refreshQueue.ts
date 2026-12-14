@@ -88,7 +88,7 @@ export interface RefreshQueue {
    * Gives back a claim this process has not started, so the row is queued for
    * the next worker. False when the row is no longer this process's unstarted claim.
    */
-  release(refresh: RefreshStatus): Promise<boolean>;
+  release(refresh: Pick<RefreshStatus, 'id'>): Promise<boolean>;
 }
 
 export function createRefreshQueue(

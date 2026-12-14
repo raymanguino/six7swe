@@ -70,9 +70,7 @@ describe('refresh queue', () => {
   it('releases a claim as this process', async () => {
     const service = makeService();
     const queue = createRefreshQueue(service, 'worker-a');
-    await expect(queue.release({ id: 12 } as Parameters<typeof queue.release>[0])).resolves.toBe(
-      true,
-    );
+    await expect(queue.release({ id: 12 })).resolves.toBe(true);
     expect(service.releaseRefresh).toHaveBeenCalledWith(12, 'worker-a');
   });
 
