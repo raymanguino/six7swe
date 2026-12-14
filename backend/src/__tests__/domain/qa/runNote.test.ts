@@ -11,6 +11,7 @@ const INPUT: ReviewBodyInput = {
   findings: [],
   reportedCount: 0,
   gate: 'pass',
+  mode: 'comment-only',
   commitSha: 'abc123',
   coverage: { totalFiles: 1, omittedFiles: 0, shortenedPatches: 0, hiddenLines: 0, patchChars: 10 },
   manualReviewReasons: [],

@@ -28,12 +28,15 @@ function finding(overrides: Partial<ReviewFinding> = {}): ReviewFinding {
   };
 }
 
+// `enforce` by default: most of these tests are about the gate outcome line,
+// which only that mode renders. The comment-only body has its own block.
 function body(overrides: Partial<ReviewBodyInput> = {}): string {
   return renderReviewBody({
     summary: 'Looks fine.',
     findings: [],
     reportedCount: 0,
     gate: 'pass',
+    mode: 'enforce',
     commitSha: 'abc123',
     coverage: FULL_COVERAGE,
     manualReviewReasons: [],
@@ -164,6 +167,45 @@ describe('renderReviewBody', () => {
 
     expect(rendered).toContain('Reviewed 25 of 58 files. 1 patch shortened, 140 lines hidden.');
     expect(rendered).not.toContain('cannot be trusted');
+  });
+
+  describe('in comment-only mode', () => {
+    it('renders no gate outcome, with or without findings', () => {
+      expect(body({ mode: 'comment-only' })).not.toContain('Gate outcome');
+      expect(
+        body({
+          mode: 'comment-only',
+          findings: [finding({ severity: 'blocker' })],
+          reportedCount: 1,
+        }),
+      ).not.toContain('Gate outcome');
+    });
+
+    it('still states the commit before the summary', () => {
+      const rendered = body({ mode: 'comment-only', summary: 'The summary.' });
+
+      expect(rendered).toContain('Reviewed commit: `abc123`');
+      expect(rendered.indexOf('Reviewed commit:')).toBeLessThan(rendered.indexOf('The summary.'));
+    });
+
+    it('gives the manual-review reasons as advice whatever the gate', () => {
+      const rendered = body({
+        mode: 'comment-only',
+        gate: 'pass',
+        coverage: PARTIAL_COVERAGE,
+        manualReviewReasons: ['protected-path', 'partial-coverage'],
+      });
+
+      expect(rendered).toContain('A clean result cannot be trusted.');
+      expect(rendered).toContain('changes a path that judges or runs the review');
+    });
+
+    it('gives no reason when there is none', () => {
+      const rendered = body({ mode: 'comment-only' });
+
+      expect(rendered).not.toContain('cannot be trusted');
+      expect(rendered).not.toContain('judges or runs the review');
+    });
   });
 
   it('states full coverage on a complete review', () => {
@@ -392,26 +434,38 @@ describe('the review body fits the length GitHub accepts', () => {
 
 describe('fitBodyToBudget', () => {
   it('leaves a body that already fits alone', () => {
-    const short = '**Gate outcome: `pass`**\n\nshort';
+    const short = 'Reviewed commit: `abc123`\n\nshort';
 
     expect(fitBodyToBudget(short)).toBe(short);
   });
 
-  it('keeps the gate outcome when it has to shorten the body', () => {
+  it('keeps the header, gate outcome included, when it has to shorten the body', () => {
     const long = [
+      REVIEW_MARKER,
       '**Gate outcome: `fail`**',
+      'Reviewed commit: `abc123`',
       ...Array.from({ length: 5_000 }, () => 'x'.repeat(100)),
     ].join('\n');
 
     const fitted = fitBodyToBudget(long);
 
     expect(fitted).toContain('**Gate outcome: `fail`**');
+    expect(fitted).toContain('Reviewed commit: `abc123`');
     expect(fitted.length).toBeLessThanOrEqual(MAX_BODY_CHARS);
+  });
+
+  it('keeps the header of a comment-only body, which has no gate outcome', () => {
+    const rendered = body({ mode: 'comment-only' });
+    const fitted = fitBodyToBudget(`${rendered}\n${'z\n'.repeat(70_000)}`);
+
+    expect(fitted).toContain('shortened to fit the length limit');
+    expect(fitted).toContain(REVIEW_MARKER);
+    expect(fitted).toContain('Reviewed commit: `abc123`');
   });
 
   it('says when it shortened the body', () => {
     const long = [
-      '**Gate outcome: `fail`**',
+      'Reviewed commit: `abc123`',
       ...Array.from({ length: 5_000 }, () => 'x'.repeat(100)),
     ].join('\n');
 
@@ -420,8 +474,8 @@ describe('fitBodyToBudget', () => {
 });
 
 describe('renderFailureBody', () => {
-  it('reports the failure as a fail-closed outcome, not as a finding', () => {
-    const rendered = renderFailureBody('the model timed out', 'abc123');
+  it('reports the failure as a fail-closed outcome in enforce mode, not as a finding', () => {
+    const rendered = renderFailureBody('the model timed out', 'abc123', 'enforce');
 
     expect(rendered).toContain(REVIEW_MARKER);
     expect(rendered).toContain('**Gate outcome: `fail-closed`**');
@@ -433,16 +487,14 @@ describe('renderFailureBody', () => {
     expect(renderFailureBody('the model timed out', 'abc123')).not.toContain('| Severity |');
   });
 
-  it('says that it does not block the merge in comment-only mode', () => {
-    expect(renderFailureBody('the model timed out', 'abc123', 'comment-only')).toContain(
-      'does not block the merge',
-    );
-  });
+  it('renders no gate outcome in comment-only mode, and still says what failed', () => {
+    const rendered = renderFailureBody('the model timed out', 'abc123', 'comment-only');
 
-  it('does not say that in enforce mode', () => {
-    expect(renderFailureBody('the model timed out', 'abc123', 'enforce')).not.toContain(
-      'does not block the merge',
-    );
+    expect(rendered).not.toContain('Gate outcome');
+    expect(rendered).not.toContain('merge gate');
+    expect(rendered).toContain('Reviewed commit: `abc123`');
+    expect(rendered).toContain('the model timed out');
+    expect(rendered).toContain('not a finding about this pull request');
   });
 
   it('escapes the reason', () => {
