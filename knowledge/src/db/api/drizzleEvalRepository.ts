@@ -66,6 +66,41 @@ async function lockEvalSet(tx: KnowledgeTx, ownerId: string): Promise<void> {
   await tx.execute(sql`select pg_advisory_xact_lock(hashtext(${`eval:${ownerId}`}))`);
 }
 
+interface ExistingByText {
+  id: string;
+  question: string;
+  origin: EvalQuestionRecord['origin'];
+  status: EvalQuestionRecord['status'];
+  createdAt: Date;
+}
+
+const STATUS_RANK = { active: 0, candidate: 1, retired: 2 } as const;
+
+/**
+ * Splits the examples by the owner's questions with the same text. `missing`
+ * are those with no `example` question yet; `adopt` maps each missing text
+ * that some other-origin question already has to the row that becomes the
+ * example (an active one first, then a candidate, then the oldest).
+ */
+function planExamples<T extends { question: string }>(
+  examples: readonly T[],
+  existing: readonly ExistingByText[],
+): { missing: T[]; adopt: Map<string, ExistingByText> } {
+  const isExample = new Set(existing.filter((q) => q.origin === 'example').map((q) => q.question));
+  const missing = examples.filter((e) => !isExample.has(e.question));
+  const adopt = new Map<string, ExistingByText>();
+  const ranked = [...existing].sort(
+    (a, b) =>
+      STATUS_RANK[a.status] - STATUS_RANK[b.status] ||
+      a.createdAt.getTime() - b.createdAt.getTime() ||
+      a.id.localeCompare(b.id),
+  );
+  for (const q of ranked) {
+    if (!isExample.has(q.question) && !adopt.has(q.question)) adopt.set(q.question, q);
+  }
+  return { missing, adopt };
+}
+
 async function findQuestion(
   executor: KnowledgeExecutor,
   ownerId: string,
@@ -129,28 +164,38 @@ export function createDrizzleEvalRepository(db: KnowledgeDb): EvalRepository {
       if (examples.length === 0) return { added: [], evicted: [], skipped: [] };
       return db.transaction(async (tx) => {
         await lockEvalSet(tx, ownerId);
+        // Matched across every origin: one question text is one eval question,
+        // whoever recorded it first, so an example never duplicates a canned or
+        // visitor question (#391).
         const existing = await tx
-          .select({ question: evalQuestions.question })
+          .select({
+            id: evalQuestions.id,
+            question: evalQuestions.question,
+            origin: evalQuestions.origin,
+            status: evalQuestions.status,
+            createdAt: evalQuestions.createdAt,
+          })
           .from(evalQuestions)
           .where(
             and(
               eq(evalQuestions.ownerId, ownerId),
-              eq(evalQuestions.origin, 'example'),
               inArray(
                 evalQuestions.question,
                 examples.map((e) => e.question),
               ),
             ),
           );
-        const have = new Set(existing.map((e) => e.question));
-        const missing = examples.filter((e) => !have.has(e.question));
+        const { missing, adopt } = planExamples(examples, existing);
         if (missing.length === 0) return { added: [], evicted: [], skipped: [] };
 
+        // An adopted question already active keeps its slot; any other example needs one.
+        const needsSlot = missing.filter((e) => adopt.get(e.question)?.status !== 'active');
+        const adoptedIds = [...adopt.values()].map((q) => q.id);
         const [count] = await tx
           .select({ n: sql<number>`count(*)::int` })
           .from(evalQuestions)
           .where(and(eq(evalQuestions.ownerId, ownerId), eq(evalQuestions.status, 'active')));
-        const needed = Math.max(0, (count?.n ?? 0) + missing.length - maxActive);
+        const needed = Math.max(0, (count?.n ?? 0) + needsSlot.length - maxActive);
         let evicted: EvalQuestionRecord[] = [];
         if (needed > 0) {
           const victims = await tx
@@ -161,6 +206,7 @@ export function createDrizzleEvalRepository(db: KnowledgeDb): EvalRepository {
                 eq(evalQuestions.ownerId, ownerId),
                 eq(evalQuestions.status, 'active'),
                 eq(evalQuestions.pinned, false),
+                adoptedIds.length === 0 ? undefined : notInArray(evalQuestions.id, adoptedIds),
               ),
             )
             .orderBy(...leastRecentlyAsked)
@@ -180,15 +226,18 @@ export function createDrizzleEvalRepository(db: KnowledgeDb): EvalRepository {
         }
         // What still does not fit is skipped, never forced past the active size
         // (none fits when the pinned questions alone already fill it).
-        const fits = Math.max(0, missing.length - Math.max(0, needed - evicted.length));
-        const toAdd = missing.slice(0, fits);
-        const added =
-          toAdd.length === 0
+        const fits = Math.max(0, needsSlot.length - Math.max(0, needed - evicted.length));
+        const skipped = new Set(needsSlot.slice(fits).map((e) => e.question));
+        const toApply = missing.filter((e) => !skipped.has(e.question));
+
+        const toInsert = toApply.filter((e) => !adopt.has(e.question));
+        const inserted =
+          toInsert.length === 0
             ? []
             : await tx
                 .insert(evalQuestions)
                 .values(
-                  toAdd.map((e) => ({
+                  toInsert.map((e) => ({
                     ownerId,
                     question: e.question,
                     embedding: e.embedding,
@@ -199,10 +248,27 @@ export function createDrizzleEvalRepository(db: KnowledgeDb): EvalRepository {
                   })),
                 )
                 .returning(questionColumns);
+        const toAdopt = toApply.flatMap((e) => adopt.get(e.question)?.id ?? []);
+        const adopted =
+          toAdopt.length === 0
+            ? []
+            : await tx
+                .update(evalQuestions)
+                .set({
+                  status: 'active',
+                  origin: 'example',
+                  pinned: true,
+                  offTopic: false,
+                  retiredAt: null,
+                })
+                .where(inArray(evalQuestions.id, toAdopt))
+                .returning(questionColumns);
+
+        const byText = new Map([...inserted, ...adopted].map((q) => [q.question, q]));
         return {
-          added,
+          added: toApply.flatMap((e) => byText.get(e.question) ?? []),
           evicted,
-          skipped: missing.slice(fits).map((e) => e.question),
+          skipped: needsSlot.slice(fits).map((e) => e.question),
         };
       });
     },

@@ -58,7 +58,7 @@ export interface NewVisitorQuestion {
 }
 
 export interface AddExamplesOutcome {
-  /** The examples inserted, active and pinned. */
+  /** The examples inserted, or adopted from another origin, active and pinned. */
   added: EvalQuestionRecord[];
   /** The active, unpinned questions retired to make room for them. */
   evicted: EvalQuestionRecord[];
@@ -131,6 +131,13 @@ export interface EvalRepository {
    * questions asked least recently (as `promote` does) until the active set
    * has room under `maxActive`. Examples that still do not fit are skipped,
    * not forced in. An example the owner unpinned or retired is left alone.
+   *
+   * A question text is one eval question whatever its origin: when the owner
+   * already has a canned or visitor question with an example's exact text
+   * (any status), that row becomes the example (origin `example`, active,
+   * pinned, not off-topic, its counts kept) instead of a second row being
+   * inserted. An active one is preferred, then a candidate, then the oldest;
+   * one already active needs no room.
    */
   addExamples(
     ownerId: string,
