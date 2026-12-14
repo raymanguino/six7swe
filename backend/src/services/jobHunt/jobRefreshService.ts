@@ -330,7 +330,10 @@ function buildJobRefresh(options: JobRefreshServiceOptions) {
     // A job's seniority or employment type can be filled in after it was
     // matched, which excludes the match without any profile edit. Delete
     // those first, so they are neither counted as stale nor rescored (#355).
-    await profileJobService.pruneExcludedMatches(profile);
+    // The knowledge calls above take round trips, so the profile is read
+    // again: the prune uses the filters as they are now (#389).
+    const current = await loadProfile(profileId);
+    await profileJobService.pruneExcludedMatches(current);
     const keys = await profileJobService.getMatchKeysForProfile(profileId);
     if (!keys.some((key) => isScoreStale(key.knowledgeVersion, version))) {
       return { refreshStatusId: null };
@@ -339,7 +342,7 @@ function buildJobRefresh(options: JobRefreshServiceOptions) {
     const refreshId = await claimRefresh(profileId);
 
     // Runs in the background. Failures land on the row; the catch is a last resort.
-    runClaimed(refreshId, (claim) => runRescore(claim, profile, source)).catch((error: unknown) => {
+    runClaimed(refreshId, (claim) => runRescore(claim, current, source)).catch((error: unknown) => {
       logger.error({ err: error, refreshId, profileId }, 'Job rescore crashed');
     });
 
@@ -523,6 +526,21 @@ function buildJobRefresh(options: JobRefreshServiceOptions) {
         },
       );
 
+      // A match the profile's filters now exclude stays otherwise: a job's
+      // seniority or employment type filled in after it was matched, or a
+      // filter narrowed while the run fetched (#355, #389). Pruned against the
+      // profile as it is now; a profile deleted meanwhile has no matches left.
+      claim.assertHeld();
+      const current = await profileService.getProfileById(profileId);
+      if (current) {
+        await profileJobService.pruneExcludedMatches(current);
+      } else {
+        logger.info(
+          { refreshId, profileId },
+          'Profile deleted during the refresh; skipping the excluded-match prune',
+        );
+      }
+
       await transition(
         { type: 'COMPLETED' },
         `Refresh completed. Scored ${scored} job(s), ${failed} failed to evaluate.` +
@@ -538,14 +556,21 @@ function buildJobRefresh(options: JobRefreshServiceOptions) {
 
   async function runRescore(
     claim: RunClaim,
-    profile: Profile,
+    queuedProfile: Profile,
     source: JobKnowledgeSource,
   ): Promise<void> {
     const { refreshId } = claim;
+    const profileId = queuedProfile.id;
     const transition = makeTransition(claim);
     try {
       await transition({ type: 'STARTED' }, 'Checking for stale matches.');
       const background = await loadBackground(source);
+      claim.assertHeld();
+
+      // Reading the background takes knowledge-service round trips, so the
+      // profile is read again: the prune and the scoring use the filters as
+      // they are now, not as they were when the rescore was asked for (#389).
+      const profile = await loadProfile(profileId);
       claim.assertHeld();
 
       await profileJobService.pruneExcludedMatches(profile);
@@ -575,8 +600,8 @@ function buildJobRefresh(options: JobRefreshServiceOptions) {
         `Rescore completed. Rescored ${result.scored} match(es), ${result.failed} failed to evaluate.`,
       );
     } catch (error) {
-      logger.error({ err: error, refreshId, profileId: profile.id }, 'Job rescore failed');
-      await markFailed(transition, { refreshId, profileId: profile.id }, error);
+      logger.error({ err: error, refreshId, profileId }, 'Job rescore failed');
+      await markFailed(transition, { refreshId, profileId }, error);
     }
   }
 
