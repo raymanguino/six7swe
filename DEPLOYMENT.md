@@ -376,7 +376,8 @@ and updated `refresh_status` rows, and the worker role's read and write on `refr
 covers the claim (`select ... for update skip locked`, then an update).
 
 Its `DATABASE_URL` is the worker role (`six7swe_worker`): read and write on `jobs`,
-`profile_jobs` and `refresh_status`, read on `profiles` and `users.id`/`users.auth_id`, nothing
+`profile_jobs` and `refresh_status` (delete on `profile_jobs` only, for the end-of-run prune of
+excluded matches), read on `profiles` and `users.id`/`users.auth_id`, nothing
 else (`backend/src/db/workerRole.ts`; a table added to the refresh goes there too). Scoring needs
 `MINIMAX_API_KEY*`, `KNOWLEDGE_URL` and `KNOWLEDGE_SERVICE_KEY` (background retrieval), and
 `OWNER_AUTH_ID` (a user id, not a credential) picks the profiles scored against it. In production

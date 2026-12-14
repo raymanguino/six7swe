@@ -545,7 +545,7 @@ imports:
 - **Refreshes** — the scraper worker (`@six7swe/job-worker`, `backend/src/worker.ts`) runs
   every refresh: a long-lived process built from the backend image, with only
   `DATABASE_URL` (the worker role: read and write on `jobs`, `profile_jobs` and
-  `refresh_status`, read on `profiles` and on `users.id`/`users.auth_id`, nothing else),
+  `refresh_status`, delete on `profile_jobs` for the excluded-match prune, read on `profiles` and on `users.id`/`users.auth_id`, nothing else),
   `MINIMAX_API_KEY*`, the knowledge retrieval variables and `OWNER_AUTH_ID`. It runs one
   refresh at a time from the queue: the ones users trigger through the API, and a scheduled one
   for a profile in `JOB_REFRESH_PROFILE_IDS` whose last refresh is older than the interval. With
