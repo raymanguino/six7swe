@@ -205,20 +205,49 @@ describe('createRefreshWorker', () => {
     expect(logger.error).not.toHaveBeenCalled();
   });
 
-  it('logs a failed release and still does not run the refresh', async () => {
-    const { worker, claimNext, release, runQueued, logger } = setup([row(5)]);
-    const stopping = new AbortController();
-    claimNext.mockImplementationOnce(async () => {
+  it('fails a claim it could not release, and logs a failure of either', async () => {
+    const { worker, claimNext, release, runQueued, failRun, logger } = setup([]);
+    let stopping = new AbortController();
+    claimNext.mockImplementation(async () => {
       stopping.abort();
       return row(5);
     });
-    release.mockRejectedValueOnce(new Error('db blip'));
+    release.mockRejectedValue(new Error('db blip'));
 
+    await expect(worker.tick(stopping.signal)).resolves.toBeNull();
+    expect(runQueued).not.toHaveBeenCalled();
+    expect(failRun).toHaveBeenCalledWith(expect.objectContaining({ id: 5 }), ABANDONED_ON_SHUTDOWN);
+    expect(logger.error.mock.calls.map(([, msg]) => msg)).toEqual([
+      'Could not release a claimed refresh',
+    ]);
+
+    failRun.mockRejectedValueOnce(new Error('db still down'));
+    stopping = new AbortController();
     await expect(worker.tick(stopping.signal)).resolves.toBeNull();
     expect(runQueued).not.toHaveBeenCalled();
     expect(logger.error.mock.calls.map(([, msg]) => msg)).toEqual([
       'Could not release a claimed refresh',
+      'Could not release a claimed refresh',
+      'Could not fail a refresh claimed during shutdown',
     ]);
+  });
+
+  it('does not run a claim it no longer holds, and says nothing was released', async () => {
+    const { worker, claimNext, release, runQueued, failRun, logger } = setup([]);
+    const stopping = new AbortController();
+    claimNext.mockImplementationOnce(async () => {
+      stopping.abort();
+      return row(6);
+    });
+    release.mockResolvedValueOnce(false);
+
+    await expect(worker.tick(stopping.signal)).resolves.toBeNull();
+    expect(runQueued).not.toHaveBeenCalled();
+    expect(failRun).not.toHaveBeenCalled();
+    expect(logger.info.mock.calls.map(([, msg]) => msg)).toEqual([
+      'A refresh claimed during shutdown was no longer ours; nothing released',
+    ]);
+    expect(logger.error).not.toHaveBeenCalled();
   });
 
   it('asks the scheduler first, then at most every scheduleEveryMs', async () => {
@@ -286,6 +315,28 @@ describe('runWorkerLoop', () => {
     await tickSoon();
     expect(ticks).toBe(atStop);
     expect(worker.abandon).not.toHaveBeenCalled();
+  });
+
+  it('releases a refresh claimed as shutdown lands, within grace, without abandoning it', async () => {
+    const { worker, claimNext, release, pending, runQueued, failRun } = setup([row(9)]);
+    let claimed = (): void => undefined;
+    claimNext.mockImplementationOnce(
+      () =>
+        new Promise<RefreshStatus | null>((resolve) => {
+          claimed = () => resolve(pending.shift() ?? null);
+        }),
+    );
+    const { shutdown, done } = loop(worker);
+    await tickSoon();
+    expect(claimNext).toHaveBeenCalledTimes(1);
+
+    shutdown.abort();
+    claimed();
+    await done;
+    expect(release).toHaveBeenCalledWith(expect.objectContaining({ id: 9 }));
+    expect(pending.map((queued) => queued.id)).toEqual([9]);
+    expect(runQueued).not.toHaveBeenCalled();
+    expect(failRun).not.toHaveBeenCalled();
   });
 
   it('lets the run in progress finish within the grace period', async () => {

@@ -43,6 +43,9 @@ export interface RefreshWorker {
   abandon(reason: string): Promise<void>;
 }
 
+export const ABANDONED_ON_SHUTDOWN =
+  'The worker stopped before this refresh finished. Start it again.';
+
 export function createRefreshWorker(deps: RefreshWorkerDeps): RefreshWorker {
   const now = deps.now ?? Date.now;
   let lastScheduled = Number.NEGATIVE_INFINITY;
@@ -76,11 +79,25 @@ export function createRefreshWorker(deps: RefreshWorkerDeps): RefreshWorker {
       // Shutdown began while the claim was in flight: hand the row back so the
       // next worker runs it, rather than start a run this process will cut off.
       try {
-        await deps.queue.release(refresh);
-        deps.logger.info(context, 'Released a refresh claimed during shutdown');
+        const released = await deps.queue.release(refresh);
+        deps.logger.info(
+          context,
+          released
+            ? 'Released a refresh claimed during shutdown'
+            : 'A refresh claimed during shutdown was no longer ours; nothing released',
+        );
       } catch (error) {
-        // Stale-claim recovery fails it once its heartbeat goes stale.
         deps.logger.error({ err: error, ...context }, 'Could not release a claimed refresh');
+        // Fail it under our claim so its profile is free now; stale-claim
+        // recovery is the last resort if this fails too.
+        try {
+          await deps.failRun(refresh, ABANDONED_ON_SHUTDOWN);
+        } catch (failError) {
+          deps.logger.error(
+            { err: failError, ...context },
+            'Could not fail a refresh claimed during shutdown',
+          );
+        }
       }
       return null;
     }
@@ -122,9 +139,6 @@ export interface WorkerLoopOptions {
   graceMs: number;
   logger: Logger;
 }
-
-export const ABANDONED_ON_SHUTDOWN =
-  'The worker stopped before this refresh finished. Start it again.';
 
 /**
  * Ticks until `signal` is aborted, then waits up to `graceMs` for the tick in

@@ -172,6 +172,19 @@ describeWithDatabase('the refresh queue against a real database', () => {
     await api.updateRefreshStatus(queued.id, 'next', { status: 'IN_PROGRESS' });
     await expect(api.releaseRefresh(queued.id, 'next')).resolves.toBe(false);
     await finish(queued.id);
+
+    // A claim reaped by stale-claim recovery is not handed back by its old claimant.
+    const minutesAgo = (m: number): Date => new Date(Date.now() - m * 60_000);
+    const reaped = await api.enqueueRefresh(await newProfile(), 'auto');
+    await expect(api.claimNextRefresh('stale')).resolves.toMatchObject({ id: reaped.id });
+    await age(reaped.id, 60);
+    await api.failStaleRefreshes(minutesAgo(30), minutesAgo(360));
+    expect((await api.getRefreshStatus(reaped.id))?.status).toBe('FAILED');
+    await expect(api.releaseRefresh(reaped.id, 'stale')).resolves.toBe(false);
+    expect(await api.getRefreshStatus(reaped.id)).toMatchObject({
+      status: 'FAILED',
+      claimedBy: 'stale',
+    });
   }, 30_000);
 
   it('runs each queued refresh on exactly one of two concurrent workers', async () => {
