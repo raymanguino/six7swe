@@ -6,7 +6,7 @@ import {
   combineAttemptFailures,
   navigationFailureMessage,
   safeUrl,
-  searchFailureMessage,
+  searchStoppedMessage,
   unreadableCardsMessage,
 } from '../../services/jobFetchers/linkedin/searchPage';
 
@@ -43,10 +43,7 @@ describe('classifySearchPage', () => {
       html: '<html><body>hello</body></html>',
     };
     const result = classifySearchPage(snapshot);
-    expect(result.kind).toBe('blocked');
-    if (result.kind === 'blocked') {
-      expect(searchFailureMessage(result, snapshot)).toMatch(/^LinkedIn blocked the search/);
-    }
+    expect(result).toEqual({ kind: 'blocked', reason: 'redirected to /authwall' });
   });
 
   it('detects a login wall from the page content', () => {
@@ -67,19 +64,14 @@ describe('classifySearchPage', () => {
     expect(result.kind).toBe('blocked');
   });
 
-  it('reports URL, title and a text excerpt for an unknown page', () => {
+  it('reports a text excerpt for an unknown page', () => {
     const snapshot = { url: SEARCH_URL, title: 'LinkedIn', html: fixture('unknown.html') };
     const result = classifySearchPage(snapshot);
     expect(result.kind).toBe('unknown');
     if (result.kind === 'unknown') {
       expect(result.excerpt).toContain('Something went wrong');
       expect(result.excerpt).not.toContain('window.x');
-      const message = searchFailureMessage(result, snapshot);
-      expect(message).toContain(safeUrl(SEARCH_URL));
-      expect(message).not.toContain('keywords=');
-      expect(message).toContain('title "LinkedIn"');
-      expect(message).toContain('Something went wrong');
-      expect(message).not.toContain('.base-card');
+      expect(result.excerpt).not.toContain('.base-card');
     }
   });
 
@@ -101,18 +93,36 @@ describe('failure messages', () => {
     expect(safeUrl('https://www.linkedin.com/authwall?session_redirect=abc&trk=1#frag')).toBe(
       'https://www.linkedin.com/authwall',
     );
-    const message = searchFailureMessage(
-      { kind: 'blocked', reason: 'r' },
-      { url: 'https://www.linkedin.com/authwall?session_redirect=secret', title: 't', html: '' },
-    );
+    const message = searchStoppedMessage('r', {
+      url: 'https://www.linkedin.com/authwall?session_redirect=secret',
+      title: 't',
+      html: '',
+    });
     expect(message).not.toContain('secret');
   });
 
-  it('clips the title and the whole message', () => {
-    const message = searchFailureMessage(
-      { kind: 'unknown', excerpt: long },
-      { url: SEARCH_URL, title: `a\n\n  b ${long}`, html: '' },
+  it('names the page, its title and the reason a first page was not read', () => {
+    const message = searchStoppedMessage('rate limited (HTTP 429)', {
+      url: SEARCH_URL,
+      title: 'LinkedIn: Log In or Sign Up',
+      html: '',
+    });
+    expect(message).toBe(
+      `LinkedIn search failed at ${safeUrl(SEARCH_URL)}, title "LinkedIn: Log In or Sign Up": ` +
+        'rate limited (HTTP 429)',
     );
+    expect(message).not.toContain('keywords=');
+    expect(searchStoppedMessage('HTTP 500', { url: SEARCH_URL, title: ' ', html: '' })).toBe(
+      `LinkedIn search failed at ${safeUrl(SEARCH_URL)}: HTTP 500`,
+    );
+  });
+
+  it('clips the title and the whole message', () => {
+    const message = searchStoppedMessage(long, {
+      url: SEARCH_URL,
+      title: `a\n\n  b ${long}`,
+      html: '',
+    });
     expect(message.length).toBeLessThanOrEqual(MAX_FAILURE_LENGTH);
     expect(message).toContain('title "a b ');
   });

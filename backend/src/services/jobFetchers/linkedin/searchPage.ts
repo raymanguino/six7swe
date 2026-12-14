@@ -26,10 +26,6 @@ const BLOCKED_HTML =
 const CARDS_HTML = /class="[^"]*\bbase-card\b/;
 const NO_RESULTS_HTML = /jobs-search-no-results|no-results__|No matching jobs found/i;
 
-/** Selector that matches a result card or the no-results banner: either ends the wait. */
-export const SEARCH_SETTLED_SELECTOR =
-  '.base-card, [class*="jobs-search-no-results"], [class*="no-results__"]';
-
 /**
  * Longest failure message: the refresh row stores at most 300 characters
  * (`errorMessage` in jobRefreshService), so every attempt's cause fits.
@@ -91,18 +87,17 @@ function collapse(text: string): string {
   return text.replace(/\s+/g, ' ').trim();
 }
 
-/** What a failed search reports: names the cause, not the selector that timed out. */
-export function searchFailureMessage(
-  outcome: Exclude<SearchPageKind, { kind: 'cards' | 'no-results' }>,
-  snapshot: SearchPageSnapshot,
-): string {
-  const url = safeUrl(snapshot.url);
-  const message =
-    outcome.kind === 'blocked'
-      ? `LinkedIn blocked the search (${outcome.reason}); final URL ${url}`
-      : `LinkedIn search returned an unrecognised page: url ${url}, ` +
-        `title "${clip(collapse(snapshot.title), MAX_TITLE_LENGTH)}", text "${outcome.excerpt}"`;
-  return clip(message, MAX_FAILURE_LENGTH);
+/**
+ * What a failed first search page reports: the page it ended on, its title when it has one,
+ * and why it was not read (a rate limit, a sign-in wall, an unrecognised page's text).
+ */
+export function searchStoppedMessage(reason: string, snapshot: SearchPageSnapshot): string {
+  const title = collapse(snapshot.title);
+  const titled = title ? `, title "${clip(title, MAX_TITLE_LENGTH)}"` : '';
+  return clip(
+    `LinkedIn search failed at ${safeUrl(snapshot.url)}${titled}: ${collapse(reason)}`,
+    MAX_FAILURE_LENGTH,
+  );
 }
 
 /** The page showed result cards but none could be read from them. */

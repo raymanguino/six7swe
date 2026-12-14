@@ -209,7 +209,10 @@ describe('classifyMoreBatch', () => {
 
   it('stops on a throttled or failed response even with an empty body', () => {
     const empty = snap('<html><head></head><body></body></html>');
-    expect(classifyMoreBatch(empty, 429)).toEqual({ kind: 'stopped', reason: 'HTTP 429' });
+    expect(classifyMoreBatch(empty, 429)).toEqual({
+      kind: 'stopped',
+      reason: 'rate limited (HTTP 429)',
+    });
     expect(classifyMoreBatch(empty, 500)).toEqual({ kind: 'stopped', reason: 'HTTP 500' });
     expect(classifyMoreBatch(empty, 200)).toEqual({ kind: 'empty' });
   });
@@ -219,6 +222,18 @@ describe('classifyMoreBatch', () => {
       snap('<html></html>', 'https://www.linkedin.com/authwall?x=1'),
     );
     expect(outcome.kind).toBe('stopped');
+  });
+
+  it('names a rate limit even when LinkedIn serves its sign-in page with the 429', () => {
+    const signIn = snap(
+      '<html><body><h1>Welcome to your professional community</h1></body></html>',
+      'https://www.linkedin.com/',
+      'LinkedIn: Log In or Sign Up',
+    );
+    expect(classifyMoreBatch(signIn, 429)).toEqual({
+      kind: 'stopped',
+      reason: 'rate limited (HTTP 429)',
+    });
   });
 
   it('stops on an unrecognised page with text', () => {
