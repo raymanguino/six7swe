@@ -74,9 +74,10 @@ describeWithDatabase('the match listing against a real database', () => {
         values (${`s${i}`}, ${`https://example.com/s${i}`}, 'Acme', ${`Role ${i}`}, 'd',
                 ${`sh${i}`})
         returning id`;
+      if (!job) throw new Error('no job');
       await db.owner`
         insert into profile_jobs (profile_id, job_id, job_hash, score)
-        values (${profile.id}, ${job!.id}, ${`sh${i}`}, ${score})`;
+        values (${profile.id}, ${job.id}, ${`sh${i}`}, ${score})`;
     }
 
     const matches = await getJobsForProfile(profile.id);
