@@ -193,6 +193,9 @@ export default defineRailway(() => {
       JOB_REFRESH_PROFILE_IDS: preserve(),
       // Hours between a profile's scheduled refreshes; declared so an apply keeps it (not secret).
       JOB_REFRESH_INTERVAL_HOURS: '24',
+      // Extra LinkedIn result batches after the first page (10 jobs each): 24 reads up to about
+      // 250 jobs a run, the most config/linkedinSearch.ts allows. Each job is a scoring call.
+      LINKEDIN_MAX_EXTRA_BATCHES: '24',
     },
   });
 

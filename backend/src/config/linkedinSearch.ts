@@ -6,8 +6,11 @@
 /** Extra batches after the first search page when `LINKEDIN_MAX_EXTRA_BATCHES` is unset. */
 export const DEFAULT_MAX_EXTRA_BATCHES = 5;
 
-/** The most extra batches the variable may ask for. */
-export const MAX_EXTRA_BATCHES_CEILING = 20;
+/**
+ * The most extra batches the variable may ask for: with the first page, 25
+ * batches of 10, about the 250 results the owner reads in a manual search.
+ */
+export const MAX_EXTRA_BATCHES_CEILING = 24;
 
 /** Pause before each extra batch, so the requests are not fired back to back. */
 export const BATCH_PAUSE_MS = 2_500;

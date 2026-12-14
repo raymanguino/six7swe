@@ -258,6 +258,7 @@ describe('loadLinkedInSearchConfig', () => {
   it('accepts whole numbers, including 0, and clamps to the ceiling', () => {
     expect(load('0')).toEqual({ max: 0, warnings: [] });
     expect(load('3')).toEqual({ max: 3, warnings: [] });
+    expect(load('24')).toEqual({ max: 24, warnings: [] });
     expect(load('999')).toEqual({ max: MAX_EXTRA_BATCHES_CEILING, warnings: [] });
   });
 
