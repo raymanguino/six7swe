@@ -149,6 +149,44 @@ describeWithDatabase('the refresh queue against a real database', () => {
     await expect(api.claimNextRefresh('none-left')).resolves.toBeNull();
   }, 30_000);
 
+  it('releases an unstarted claim back to the queue, and only its own (#390)', async () => {
+    while (await api.claimNextRefresh('drain')) {
+      /* claimed */
+    }
+    const queued = await api.enqueueRefresh(await newProfile(), 'auto');
+    const claimed = await api.claimNextRefresh('stopping');
+    expect(claimed?.id).toBe(queued.id);
+
+    await expect(api.releaseRefresh(queued.id, 'someone-else')).resolves.toBe(false);
+    await expect(api.releaseRefresh(queued.id, 'stopping')).resolves.toBe(true);
+    const released = await api.getRefreshStatus(queued.id);
+    expect(released).toMatchObject({
+      status: 'PENDING',
+      claimedBy: null,
+      claimedAt: null,
+      heartbeatAt: null,
+    });
+
+    const next = await api.claimNextRefresh('next');
+    expect(next).toMatchObject({ id: queued.id, claimedBy: 'next' });
+    await api.updateRefreshStatus(queued.id, 'next', { status: 'IN_PROGRESS' });
+    await expect(api.releaseRefresh(queued.id, 'next')).resolves.toBe(false);
+    await finish(queued.id);
+
+    // A claim reaped by stale-claim recovery is not handed back by its old claimant.
+    const minutesAgo = (m: number): Date => new Date(Date.now() - m * 60_000);
+    const reaped = await api.enqueueRefresh(await newProfile(), 'auto');
+    await expect(api.claimNextRefresh('stale')).resolves.toMatchObject({ id: reaped.id });
+    await age(reaped.id, 60);
+    await api.failStaleRefreshes(minutesAgo(30), minutesAgo(360));
+    expect((await api.getRefreshStatus(reaped.id))?.status).toBe('FAILED');
+    await expect(api.releaseRefresh(reaped.id, 'stale')).resolves.toBe(false);
+    expect(await api.getRefreshStatus(reaped.id)).toMatchObject({
+      status: 'FAILED',
+      claimedBy: 'stale',
+    });
+  }, 30_000);
+
   it('runs each queued refresh on exactly one of two concurrent workers', async () => {
     while (await api.claimNextRefresh('drain')) {
       /* claimed */

@@ -19,7 +19,7 @@ interface Logger {
 }
 
 export interface RefreshWorkerDeps {
-  queue: Pick<RefreshQueue, 'claimNext'>;
+  queue: Pick<RefreshQueue, 'claimNext' | 'release'>;
   runner: Pick<JobRefreshRunner, 'runQueued'>;
   scheduler: Pick<RefreshScheduler, 'tick'>;
   /** Fails a run this worker claimed, fenced by its claim; false when the row is no longer ours. */
@@ -34,13 +34,17 @@ export interface RefreshWorker {
   /**
    * Queues a due scheduled refresh (at most every `scheduleEveryMs`), then,
    * unless `signal` is aborted, claims the oldest queued refresh and runs it
-   * to the end. Returns the id it ran, or null. Never throws: a failure is
+   * to the end. A refresh claimed after `signal` was aborted is released back
+   * to the queue, not run. Returns the id it ran, or null. Never throws: a failure is
    * logged and the next tick tries again.
    */
   tick(signal?: AbortSignal): Promise<number | null>;
   /** Fails the run in progress, if any, so its profile is free at once. */
   abandon(reason: string): Promise<void>;
 }
+
+export const ABANDONED_ON_SHUTDOWN =
+  'The worker stopped before this refresh finished. Start it again.';
 
 export function createRefreshWorker(deps: RefreshWorkerDeps): RefreshWorker {
   const now = deps.now ?? Date.now;
@@ -71,6 +75,33 @@ export function createRefreshWorker(deps: RefreshWorkerDeps): RefreshWorker {
     if (!refresh) return null;
 
     const context = { refreshId: refresh.id, profileId: refresh.profileId };
+    if (signal?.aborted) {
+      // Shutdown began while the claim was in flight: hand the row back so the
+      // next worker runs it, rather than start a run this process will cut off.
+      try {
+        const released = await deps.queue.release(refresh);
+        deps.logger.info(
+          context,
+          released
+            ? 'Released a refresh claimed during shutdown'
+            : 'A refresh claimed during shutdown was no longer ours; nothing released',
+        );
+      } catch (error) {
+        deps.logger.error({ err: error, ...context }, 'Could not release a claimed refresh');
+        // Fail it under our claim so its profile is free now; stale-claim
+        // recovery is the last resort if this fails too.
+        try {
+          await deps.failRun(refresh, ABANDONED_ON_SHUTDOWN);
+        } catch (failError) {
+          deps.logger.error(
+            { err: failError, ...context },
+            'Could not fail a refresh claimed during shutdown',
+          );
+        }
+      }
+      return null;
+    }
+
     deps.logger.info(context, 'Running queued refresh');
     running = refresh;
     try {
@@ -108,9 +139,6 @@ export interface WorkerLoopOptions {
   graceMs: number;
   logger: Logger;
 }
-
-export const ABANDONED_ON_SHUTDOWN =
-  'The worker stopped before this refresh finished. Start it again.';
 
 /**
  * Ticks until `signal` is aborted, then waits up to `graceMs` for the tick in

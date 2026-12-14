@@ -18,6 +18,7 @@ function makeService(overrides: Record<string, jest.Mock> = {}) {
     getActiveRefreshForProfile: jest.fn().mockResolvedValue(null),
     enqueueRefresh: jest.fn().mockResolvedValue({ id: 9, status: 'PENDING' }),
     claimNextRefresh: jest.fn().mockResolvedValue(null),
+    releaseRefresh: jest.fn().mockResolvedValue(true),
     ...overrides,
   };
 }
@@ -64,6 +65,13 @@ describe('refresh queue', () => {
 
     await createRefreshQueue(service).claimNext();
     expect(service.claimNextRefresh).toHaveBeenLastCalledWith(processClaimant());
+  });
+
+  it('releases a claim as this process', async () => {
+    const service = makeService();
+    const queue = createRefreshQueue(service, 'worker-a');
+    await expect(queue.release({ id: 12 })).resolves.toBe(true);
+    expect(service.releaseRefresh).toHaveBeenCalledWith(12, 'worker-a');
   });
 
   it('has one claimant id per process', () => {

@@ -84,12 +84,17 @@ export interface RefreshQueue {
   enqueue(profileId: number, datePosted: DatePosted): Promise<RefreshStatus>;
   /** Claims the oldest queued refresh for this process, or null when none is queued. */
   claimNext(): Promise<RefreshStatus | null>;
+  /**
+   * Gives back a claim this process has not started, so the row is queued for
+   * the next worker. False when the row is no longer this process's unstarted claim.
+   */
+  release(refresh: Pick<RefreshStatus, 'id'>): Promise<boolean>;
 }
 
 export function createRefreshQueue(
   service: Pick<
     RefreshStatusService,
-    'getActiveRefreshForProfile' | 'enqueueRefresh' | 'claimNextRefresh'
+    'getActiveRefreshForProfile' | 'enqueueRefresh' | 'claimNextRefresh' | 'releaseRefresh'
   >,
   claimedBy: string = processClaimant(),
 ): RefreshQueue {
@@ -97,6 +102,7 @@ export function createRefreshQueue(
     enqueue: (profileId, datePosted) =>
       recordActiveRefresh(service, profileId, () => service.enqueueRefresh(profileId, datePosted)),
     claimNext: () => service.claimNextRefresh(claimedBy),
+    release: (refresh) => service.releaseRefresh(refresh.id, claimedBy),
   };
 }
 
