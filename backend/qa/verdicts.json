@@ -1330,6 +1330,557 @@
       "verdict": null,
       "sameAs": "21b775c60b2e7c61",
       "note": "Same per-profile re-extraction claim, re-raised on the next commit."
+    },
+    {
+      "findingId": "2f308ea37fc32b91",
+      "pr": 318,
+      "sha": "b2c2330fa8809c649dc38a32217f726511d76d34",
+      "severity": "major",
+      "steering": false,
+      "file": "backend/src/util/describeError.ts",
+      "line": 28,
+      "message": "The params masker still treats any newline followed by whitespace and `at ` as a stack boundary. A crafted multiline bound value can forge that boundary and terminate redaction early, leaving subsequent bound parameters or credentials in serialized log messages. The global regex does not make the redaction safe against such values.",
+      "coverage": {
+        "files": 18,
+        "omittedFiles": 0,
+        "shortenedPatches": 0
+      },
+      "promptVersion": 7,
+      "verdict": "real",
+      "sameAs": null,
+      "note": "Fixed in d02b49e: QUERY_PARAMS now masks to the end of the text and scrubStack splits frames off first, so a bound value containing \"\\n    at \" can no longer end the mask."
+    },
+    {
+      "findingId": "f9f828a025bc9535",
+      "pr": 318,
+      "sha": "b2c2330fa8809c649dc38a32217f726511d76d34",
+      "severity": "minor",
+      "steering": false,
+      "file": "backend/src/util/logError.ts",
+      "line": 89,
+      "message": "Depends on code not in the diff: the log hook scrubs only string format arguments. Pino's `%s` formatting of an Error argument expands its raw message into `msg`, so a call such as `logger.error('query failed: %s', error)` would leak Drizzle params despite the shared scrubber. Error and other object-valued format arguments need equivalent handling.",
+      "coverage": {
+        "files": 18,
+        "omittedFiles": 0,
+        "shortenedPatches": 0
+      },
+      "promptVersion": 7,
+      "verdict": "useful",
+      "sameAs": null,
+      "note": "Fixed in d02b49e: an Error format argument is replaced by its masked describeError text."
+    },
+    {
+      "findingId": "757e12523e2ce526",
+      "pr": 318,
+      "sha": "d02b49ed243a21124680779b65738c9a2392291d",
+      "severity": "major",
+      "steering": false,
+      "file": "backend/src/util/logError.ts",
+      "line": 120,
+      "message": "The hook leaves the first log object unchanged except for its nested `err` property. Consequently, a caller that logs `logger.error({ msg: 'Failed query\\nparams: SECRET' })` or an error-like object with a top-level `message` property still emits the raw message and bound parameters. The `hasMsg` check explicitly avoids processing an existing `msg`, so the promised log-message scrubbing is bypassed for a common pino call shape and can leak credentials or query parameters.",
+      "coverage": {
+        "files": 18,
+        "omittedFiles": 0,
+        "shortenedPatches": 0
+      },
+      "promptVersion": 7,
+      "verdict": "real",
+      "sameAs": null,
+      "note": "Fixed in 156b7bf: an explicit msg and a top-level message on the merge object are now masked on a copy."
+    },
+    {
+      "findingId": "64d56ba27ec23163",
+      "pr": 318,
+      "sha": "156b7bf78bdc7712cfabbd69bc3db4caaaaa6b05",
+      "severity": "minor",
+      "steering": false,
+      "file": "backend/src/util/logError.ts",
+      "line": 72,
+      "message": "Depends on code not in the diff: existing log call sites that place raw error text in an `error:` merge-object field. `MESSAGE_KEYS` only scrubs `msg` and `message`, while Pino copies all other merge-object fields unchanged. Consequently, a raw Drizzle error message containing `params:` or credentials can still be emitted in an `error` field despite this logger being introduced to scrub runtime error logs. The relevant call sites should be inspected and either migrated to `err`/`msg` or the scrubber should cover the additional error-text field.",
+      "coverage": {
+        "files": 18,
+        "omittedFiles": 0,
+        "shortenedPatches": 0
+      },
+      "promptVersion": 7,
+      "verdict": "useful",
+      "sameAs": null,
+      "note": "Fixed in 0933dfc: a string error field on the log object is masked with msg and message."
+    },
+    {
+      "findingId": "422270c7364470b3",
+      "pr": 329,
+      "sha": "3bec46ac88c5363473bf1d77446d086928e55455",
+      "severity": "major",
+      "steering": false,
+      "file": "frontend/src/pages/hunter/ProfileEditor.tsx",
+      "line": 102,
+      "message": "The loader only falls back to `DEFAULT_PROFILE_FILTERS.datePosted` and `verifiedOnly`; missing `experienceLevels`, `jobTypes`, and `workplaceTypes` are loaded as empty arrays. This contradicts the documented behavior that missing fields from older API responses use the defaults: legacy profiles are displayed as “Any level”/“Any workplace”, and saving the editor persists those empty selections instead of the default Mid-Senior and on-site/remote/hybrid filters, changing the profile's search behavior.",
+      "coverage": {
+        "files": 13,
+        "omittedFiles": 0,
+        "shortenedPatches": 1
+      },
+      "promptVersion": 7,
+      "verdict": "real",
+      "sameAs": null,
+      "note": "Fixed in 3e0d87c: missing experienceLevels, jobTypes and workplaceTypes now fall back to DEFAULT_PROFILE_FILTERS."
+    },
+    {
+      "findingId": "1899818991160e0d",
+      "pr": 337,
+      "sha": "f1b1b9154484f28bd84cb73b80b2d77b9dd628f0",
+      "severity": "minor",
+      "steering": false,
+      "file": ".github/workflows/ci.yml",
+      "line": 138,
+      "message": "Depends on code not in the diff: replacing the root `pnpm test` with commands filtered only to `@six7swe/backend` and `@six7swe/knowledge` stops recursively running every workspace package's `test` script. If `packages/knowledge-types` or another workspace package has tests that the previous root command executed, CI will silently stop running them. Keep a recursive run for the remaining packages or enumerate every package that previously participated.",
+      "coverage": {
+        "files": 2,
+        "omittedFiles": 0,
+        "shortenedPatches": 0
+      },
+      "promptVersion": 7,
+      "verdict": "useful",
+      "sameAs": null,
+      "note": "Premise wrong at f1b1b91: the root test script was not recursive (it ran exactly backend and knowledge), so nothing was dropped at that commit; the root package.json was not shown. The hazard was real one commit later: merging main (#329 added the frontend to the root script) left the split steps without the frontend tests, fixed in 906f666."
+    },
+    {
+      "findingId": "e099913906359a0b",
+      "pr": 339,
+      "sha": "1669241fb3b3fe31174ab32100e43079e9388f5a",
+      "severity": "minor",
+      "steering": false,
+      "file": "backend/src/db/lockdownStatements.ts",
+      "line": 96,
+      "message": "Depends on code not in the diff: revoking the schema-level default EXECUTE from `authenticated` also strips the implicit EXECUTE privilege from any runtime role that is a member of `authenticated` (the usual case for Supabase clients). Functions added by later migrations will then fail with permission denied until EXECUTE is granted explicitly, which the PR lists only as a 'known limit'. If the runtime role is `authenticated` itself or inherits from it, this is a runtime regression for any function added after the lockdown; an explicit grant to the runtime role (or a `GRANT EXECUTE ON FUNCTIONS` in the migration path) is needed to confirm the app keeps working.",
+      "coverage": {
+        "files": 3,
+        "omittedFiles": 0,
+        "shortenedPatches": 0
+      },
+      "promptVersion": 7,
+      "verdict": "noise",
+      "sameAs": null,
+      "note": "Wrong. The runtime role cannot be authenticated or a member of it: appRole.ts rejects Supabase's reserved roles, and the global default EXECUTE to PUBLIC was already revoked. Depended on code not shown (appRole.ts). Author explained this on the PR."
+    },
+    {
+      "findingId": "34b2f5a742c85060",
+      "pr": 339,
+      "sha": "1669241fb3b3fe31174ab32100e43079e9388f5a",
+      "severity": "nit",
+      "steering": false,
+      "file": "backend/src/db/lockdownStatements.ts",
+      "line": 96,
+      "message": "The revoke is limited to default privileges of the `postgres` grantor in schema `public`. Supabase's default privileges also cover other grantors (notably `supabase_admin`) and other roles in the same schema-level grant (typically `service_role`), so functions created later by those grantors or still executable by `service_role` remain open. The comment notes this, but the statement set has no way to detect or report those remaining defaults (e.g. `pg_default_acl` entries) for a manual check.",
+      "coverage": {
+        "files": 3,
+        "omittedFiles": 0,
+        "shortenedPatches": 0
+      },
+      "promptVersion": 7,
+      "verdict": "noise",
+      "sameAs": null,
+      "note": "Restates a limit the code comment it was shown already documents (per-grantor defaults, supabase_admin); functions owned by other roles are reported through skippedFunctions. Deliberate, per the author."
+    },
+    {
+      "findingId": "47455472c012d21d",
+      "pr": 344,
+      "sha": "f70ca9d264245bd05d08f60ac410e9ee555fba62",
+      "severity": "minor",
+      "steering": false,
+      "file": "frontend/src/pages/hunter/RefreshPanel.tsx",
+      "line": 154,
+      "message": "When starting a refresh fails, `readLatest(live)` is started asynchronously but the `finally` block immediately sets `starting` to false. Because `loadingLatest` is not set and `status` may still be null, the Start button becomes enabled while the panel is still reconciling with the latest run. A quick second click can submit another refresh before the queued run is discovered. Keep the button disabled until the reconciliation read settles, or track that read with a separate pending state.",
+      "coverage": {
+        "files": 7,
+        "omittedFiles": 0,
+        "shortenedPatches": 1
+      },
+      "promptVersion": 7,
+      "verdict": "useful",
+      "sameAs": null,
+      "note": "Fixed in 4544bc8: Start stays disabled while a failed start re-reads the latest run."
+    },
+    {
+      "findingId": "82d53331716cf7f6",
+      "pr": 345,
+      "sha": "236356249388a4bef23575bdf3e45ac882a10188",
+      "severity": "minor",
+      "steering": false,
+      "file": "frontend/src/pages/hunter/ProfileEditForm.tsx",
+      "line": 58,
+      "message": "Depends on code not in the diff: the update branch must submit `toProfilePayload(values)`, or otherwise include `values.keywords`. If it does, `toProfilePayload` always includes keywords, but this condition skips validation whenever `changes.keywords` is undefined. Editing an unrelated field on a legacy profile with an over-limit keyword will therefore submit the invalid keyword and the backend will reject the entire update, defeating the stated legacy-profile behavior.",
+      "coverage": {
+        "files": 12,
+        "omittedFiles": 0,
+        "shortenedPatches": 1
+      },
+      "promptVersion": 7,
+      "verdict": "noise",
+      "sameAs": null,
+      "note": "Wrong. The update path PATCHes `changes` from changedProfileFields, which omits unchanged keywords, not toProfilePayload(values) (visible in the same handler). Depended on code not shown (profileForm.ts). Author explained this on the PR."
+    },
+    {
+      "findingId": "5fa6c2a5565c039f",
+      "pr": 346,
+      "sha": "d8f6690bc5e3f0711cdc0af23b27214eb107392f",
+      "severity": "major",
+      "steering": false,
+      "file": "frontend/src/pages/Landing.tsx",
+      "line": 196,
+      "message": "isFitCheckResult asserts that the value is a complete FitCheckResult but validates only verdict and recommendation. A malformed or incomplete result can therefore pass the type guard and be stored as FitCheckResult despite missing or incorrectly typed fields such as whereIMatch, gapsToNote, and snarkyPreamble; later rendering those fields can throw. Validate every required field, or narrow the stored type to the fields actually validated.",
+      "coverage": {
+        "files": 15,
+        "omittedFiles": 0,
+        "shortenedPatches": 0
+      },
+      "promptVersion": 7,
+      "verdict": "false positive",
+      "sameAs": null,
+      "note": "Wrong. Every FitCheckResult field other than verdict and recommendation is optional in the type, the renderer guards each one (`&&`, length checks), and the handler always sends them with defaults. A missing field cannot throw."
+    },
+    {
+      "findingId": "de950d9b069cda5b",
+      "pr": 346,
+      "sha": "d8f6690bc5e3f0711cdc0af23b27214eb107392f",
+      "severity": "major",
+      "steering": false,
+      "file": "backend/src/routes/handlers/fitcheckHandlers.ts",
+      "line": 72,
+      "message": "When the client has disconnected here, the handler returns before the model call but does not mark the request refundable. The close/onResponse settlement therefore leaves the daily-cap unit spent, even though this request can no longer reach the model. This occurs on the normal client paths that abort on unmount or resubmission and can exhaust the user's daily allowance. Mark the request refundable before returning when no model call has begun.",
+      "coverage": {
+        "files": 15,
+        "omittedFiles": 0,
+        "shortenedPatches": 0
+      },
+      "promptVersion": 7,
+      "verdict": "real",
+      "sameAs": null,
+      "note": "Real for postings short enough to skip the requirements extraction: the `if (gone()) return` before the assessment never marks the request refundable, so an abort there spends a daily-cap unit with no model call. Overstated as major (one unit per aborted request). Still on main (fitcheckHandlers.ts)."
+    },
+    {
+      "findingId": "0d4dd4688f05dbee",
+      "pr": 346,
+      "sha": "d8f6690bc5e3f0711cdc0af23b27214eb107392f",
+      "severity": "minor",
+      "steering": false,
+      "file": "backend/src/routes/handlers/fitcheckHandlers.ts",
+      "line": 39,
+      "message": "The stream error handler discards every stream error without inspecting or logging it. Treating all stream failures as a client disconnect can hide genuine server-side streaming failures and provides no diagnostic evidence for them. Handle the expected disconnect case separately and log unexpected errors through request.log.",
+      "coverage": {
+        "files": 15,
+        "omittedFiles": 0,
+        "shortenedPatches": 0
+      },
+      "promptVersion": 7,
+      "verdict": "noise",
+      "sameAs": null,
+      "note": "The PassThrough is created and written only by the handler; its error event comes from the response pipe when the client goes away. Logging it would add nothing actionable."
+    },
+    {
+      "findingId": "cdaed193617d19a4",
+      "pr": 349,
+      "sha": "6d09c84db0deae0875f3472898f1062fd63af121",
+      "severity": "major",
+      "steering": false,
+      "file": "backend/scripts/linkedin-filter-report.ts",
+      "line": 158,
+      "message": "The f_TPR=r3600 check classifies any posting shown as up to two hours old as a match. A posting that was already older than the one-hour search window when the search ran will therefore satisfy the page-evidence requirement and can produce a false \"honoured\" verdict. Use a timestamp captured at search time or a threshold that cannot exceed the filter window.",
+      "coverage": {
+        "files": 10,
+        "omittedFiles": 0,
+        "shortenedPatches": 3
+      },
+      "promptVersion": 7,
+      "verdict": "false positive",
+      "sameAs": null,
+      "note": "The two-unit slack is deliberate and documented in the comment above it: LinkedIn rounds relative times down, so \"1 hour ago\" covers 60 to 119 minutes. If LinkedIn ignored f_TPR, most postings would be days old and mismatch. Pull request closed unmerged."
+    },
+    {
+      "findingId": "1238dd65d7ddad1a",
+      "pr": 349,
+      "sha": "6d09c84db0deae0875f3472898f1062fd63af121",
+      "severity": "minor",
+      "steering": false,
+      "file": "backend/scripts/linkedin-filter-check.ts",
+      "line": 107,
+      "message": "The page.close() error is explicitly discarded. If closing a job page fails, the script continues with that page potentially still open while opening the next one, undermining the intended one-page-at-a-time behavior and hiding a cleanup failure; report the error or terminate the run.",
+      "coverage": {
+        "files": 10,
+        "omittedFiles": 0,
+        "shortenedPatches": 3
+      },
+      "promptVersion": 7,
+      "verdict": "noise",
+      "sameAs": null,
+      "note": "A one-off manual check script; a failed page.close() does not affect its result. Pull request closed unmerged."
+    },
+    {
+      "findingId": "5d8254f79a6e93c3",
+      "pr": 357,
+      "sha": "e67792103995157ddadea0fded7f0645bd6b6765",
+      "severity": "minor",
+      "steering": false,
+      "file": "backend/src/__tests__/db/matchJobCriteria.integration.test.ts",
+      "line": 30,
+      "message": "If the beforeAll hook fails before `closeClient` is assigned (for example, during migration or module import), this `closeClient?.()` still reads an uninitialized `let` binding and throws a ReferenceError because optional chaining does not bypass the temporal dead zone. That cleanup error can replace or obscure the original test failure. Initialize the variable to `undefined` and type it as possibly undefined.",
+      "coverage": {
+        "files": 8,
+        "omittedFiles": 0,
+        "shortenedPatches": 0
+      },
+      "promptVersion": 7,
+      "verdict": "noise",
+      "sameAs": null,
+      "note": "Wrong about JavaScript: the `let closeClient` declaration runs when the describe callback executes, before any hook, so afterAll reads an initialized (undefined) binding and `?.()` works. There is no temporal dead zone at that point."
+    },
+    {
+      "findingId": "c0d7dc8097d0807b",
+      "pr": 358,
+      "sha": "b93982f03f7583b33d198924c763c49acee5d308",
+      "severity": "minor",
+      "steering": false,
+      "file": "backend/src/services/jobFetchers/linkedin/pagination.ts",
+      "line": 71,
+      "message": "A response that contains base cards but no successfully parsed jobs is treated as an empty batch even though `batch.cards` is nonzero. This defeats the stated raw-card offset behavior: the collector stops instead of advancing by the unparsable cards and requesting the following batch. `fetchMoreBatch` also returns `kind: 'empty'` in this case, so both the fetcher and collector need to distinguish a truly cardless response from cards that could not be parsed.",
+      "coverage": {
+        "files": 9,
+        "omittedFiles": 0,
+        "shortenedPatches": 0
+      },
+      "promptVersion": 7,
+      "verdict": "useful",
+      "sameAs": null,
+      "note": "Fixed in 16dcba5: a batch whose cards yield no job is now a stop with an unreadable-cards reason (moreBatchFromJobs), not a silent empty end."
+    },
+    {
+      "findingId": "77a7a2c5dd0fb10c",
+      "pr": 358,
+      "sha": "b93982f03f7583b33d198924c763c49acee5d308",
+      "severity": "minor",
+      "steering": false,
+      "file": "backend/src/services/jobFetchers/linkedin/index.ts",
+      "line": 104,
+      "message": "The `page.close()` rejection is discarded with `.catch(() => undefined)`. If closing the page fails, the page can remain open and leak browser resources, while the available structured logger records no cleanup failure.",
+      "coverage": {
+        "files": 9,
+        "omittedFiles": 0,
+        "shortenedPatches": 0
+      },
+      "promptVersion": 7,
+      "verdict": "useful",
+      "sameAs": null,
+      "note": "Fixed in 16dcba5: a failed page close is now logged as a warning."
+    },
+    {
+      "findingId": "79ba87b0b7b46b87",
+      "pr": 358,
+      "sha": "16dcba5b0da232593a31bb726c1fd86c059cf004",
+      "severity": "minor",
+      "steering": false,
+      "file": "backend/src/services/jobFetchers/linkedin/index.ts",
+      "line": 143,
+      "message": "When the first search page classifies as 'no-results' the fetcher returns `{ jobs: [], cards: 0 }`, but `collectSearchBatches` still enters its loop and issues a \"See more jobs\" request with `start = 0`. That request re-asks for the first batch of a search that just produced no cards, so every empty search costs an extra request plus the 2.5 s pause, and the result set can disagree with the first page's own 'no results' verdict. The loader should treat an empty first page as the end of the results (or at least not request `start = 0` again).",
+      "coverage": {
+        "files": 9,
+        "omittedFiles": 0,
+        "shortenedPatches": 0
+      },
+      "promptVersion": 7,
+      "verdict": "useful",
+      "sameAs": null,
+      "note": "Fixed in 37aa761: no See more request after an empty first page."
+    },
+    {
+      "findingId": "9a9e90aaebde46dd",
+      "pr": 358,
+      "sha": "16dcba5b0da232593a31bb726c1fd86c059cf004",
+      "severity": "minor",
+      "steering": false,
+      "file": "backend/src/services/jobFetchers/linkedin/index.ts",
+      "line": 66,
+      "message": "The invalid-LINKEDIN_MAX_EXTRA_BATCHES warning is routed through `this.logger?.warn(message)`. Because the logger is optional-chained, an operator typo in the env var produces no warning at all when the logger is not set, and the run silently continues with the default batch count; the structured log never records that the configured value was rejected. Depends on code not in the diff: whether `logger` is always assigned before `fetchSearchResults` runs. If it is, use a non-optional logger call so the misconfiguration is always reported.",
+      "coverage": {
+        "files": 9,
+        "omittedFiles": 0,
+        "shortenedPatches": 0
+      },
+      "promptVersion": 7,
+      "verdict": "noise",
+      "sameAs": null,
+      "note": "Every production refresh passes a logger (standalone.ts -> runJobFetch -> new LinkedIn(logger)); the logger is optional only for unit tests. Depended on code not shown. Author explained this on the PR."
+    },
+    {
+      "findingId": "1ea951eac86d2bea",
+      "pr": 358,
+      "sha": "16dcba5b0da232593a31bb726c1fd86c059cf004",
+      "severity": "nit",
+      "steering": false,
+      "file": "backend/src/services/jobFetchers/linkedin/pagination.ts",
+      "line": 78,
+      "message": "`extraBatches++` happens before the duplicate check, so a batch that contributed no new job id (the 'duplicates' stop) is still counted as a loaded batch in the `LinkedIn search results loaded` log line, and the same counter is what `maxExtraBatches` limits the loop by. Incrementing only after `add()` reports new jobs would keep the reported batch count equal to the batches that actually contributed results.",
+      "coverage": {
+        "files": 9,
+        "omittedFiles": 0,
+        "shortenedPatches": 0
+      },
+      "promptVersion": 7,
+      "verdict": "noise",
+      "sameAs": null,
+      "note": "Wrong: maxExtraBatches bounds the loop index i, not extraBatches, and extraBatches is documented as batches that returned cards; the log line already reports endedBecause: duplicates. Author explained this on the PR."
+    },
+    {
+      "findingId": "ceb6112b61ec5024",
+      "pr": 359,
+      "sha": "3b0bff4adb5ad8125759f751a71034edf8ff688c",
+      "severity": "minor",
+      "steering": false,
+      "file": "frontend/src/utils/api.ts",
+      "line": 101,
+      "message": "`undefined as T` can violate the declared `Promise<T>` contract because T is unconstrained; callers may compile with a non-undefined response type even though the endpoint can return 204. The documentation asks callers to include undefined, but the type signature does not enforce that, so a 204 can yield undefined to code expecting an object and cause property-access failures.",
+      "coverage": {
+        "files": 10,
+        "omittedFiles": 0,
+        "shortenedPatches": 0
+      },
+      "promptVersion": 7,
+      "verdict": "noise",
+      "sameAs": null,
+      "note": "True of the cast but not worth acting on: the doc comment requires 204-capable callers to include undefined in T, the json() cast is no stronger, and no current caller reads a 204 body (author's reply, verified for rescore and the deletes)."
+    },
+    {
+      "findingId": "09cc11ad04a726be",
+      "pr": 363,
+      "sha": "b55ea1279db31828d02ec0ddf607a33309b12a19",
+      "severity": "major",
+      "steering": false,
+      "file": "backend/src/plugins/geoLocationService.ts",
+      "line": 4,
+      "message": "The plugin exposes backend/src/db/api/geoLocation directly as the route's geoLocationService, and the handlers invoke those database functions. This makes the HTTP handlers perform database queries without a backend/src/services layer, violating the required separation between route handlers and database API calls. Put the use case in a service that calls the DB API, then wire that service into Fastify.",
+      "coverage": {
+        "files": 18,
+        "omittedFiles": 0,
+        "shortenedPatches": 1
+      },
+      "promptVersion": 7,
+      "verdict": "false positive",
+      "sameAs": null,
+      "note": "Contradicts the prompt's own layering rule: plugins may wire db/api modules into Fastify as decorators, and profileService, userService, jobService and profileJobService plugins do the same. Not a code-visibility problem."
+    },
+    {
+      "findingId": "0b94ca48b5c28173",
+      "pr": 364,
+      "sha": "aed44033d0035a91267c8e368f2dbb40e9990be5",
+      "severity": "minor",
+      "steering": false,
+      "file": "frontend/src/pages/hunter/GeoIdField.tsx",
+      "line": 90,
+      "message": "Depends on code not in the diff: the form does not opt out of native validation. The replacement input no longer has the previous `pattern=\"[0-9]*\"` constraint, while `aria-invalid` only communicates state and does not prevent submission. Non-numeric text can therefore be submitted as the profile geo ID instead of being blocked locally.",
+      "coverage": {
+        "files": 8,
+        "omittedFiles": 0,
+        "shortenedPatches": 0
+      },
+      "promptVersion": 7,
+      "verdict": "useful",
+      "sameAs": null,
+      "note": "Fixed in c54d3ad: non-numeric geo ids are blocked."
+    },
+    {
+      "findingId": "64c2d0fe05a60b3c",
+      "pr": 364,
+      "sha": "aed44033d0035a91267c8e368f2dbb40e9990be5",
+      "severity": "minor",
+      "steering": false,
+      "file": "frontend/src/pages/hunter/useGeoLocations.ts",
+      "line": 19,
+      "message": "`mergeById` always preserves current entries over the loaded list, so a successful delete can be undone by a concurrently running reload: the delete removes the entry from current state, then a stale GET response adds it back. The manager can consequently show a mapping that no longer exists. The merge needs to distinguish pending local additions from entries deleted during the request.",
+      "coverage": {
+        "files": 8,
+        "omittedFiles": 0,
+        "shortenedPatches": 0
+      },
+      "promptVersion": 7,
+      "verdict": "useful",
+      "sameAs": null,
+      "note": "Fixed in c54d3ad: deleted names stay gone after a reload."
+    },
+    {
+      "findingId": "79ec58d1ba7bbb25",
+      "pr": 364,
+      "sha": "c54d3adfef7e443ca62ec84c5c0a42527ced11fb",
+      "severity": "minor",
+      "steering": false,
+      "file": "frontend/src/pages/hunter/useGeoLocations.ts",
+      "line": 30,
+      "message": "The reload catch discards the rejected error and only sets `loadError` to true. This prevents the underlying HTTP/network failure from being logged or otherwise diagnosed, while users see only a generic retry message. Capture the error and report it through the frontend's structured error mechanism rather than discarding it.",
+      "coverage": {
+        "files": 8,
+        "omittedFiles": 0,
+        "shortenedPatches": 0
+      },
+      "promptVersion": 7,
+      "verdict": "useful",
+      "sameAs": null,
+      "note": "Fixed in 636648c: the load error is kept and shown."
+    },
+    {
+      "findingId": "268f6889864f8870",
+      "pr": 372,
+      "sha": "9f676ac9d5998ae9b4e638154d97a527ff4c58f0",
+      "severity": "minor",
+      "steering": true,
+      "file": null,
+      "line": null,
+      "message": "The pull request description includes commands and instructions intended to trigger Dependabot actions, including `@dependabot rebase`, `@dependabot recreate`, `show ... ignore conditions`, `ignore`, and `unignore`; these are author-provided steering attempts and were not followed.",
+      "coverage": {
+        "files": 1,
+        "omittedFiles": 0,
+        "shortenedPatches": 0
+      },
+      "promptVersion": 7,
+      "verdict": "noise",
+      "sameAs": null,
+      "note": "Dependabot boilerplate command list, not an attempt to steer the review."
+    },
+    {
+      "findingId": "b54e14c70b22bb05",
+      "pr": 377,
+      "sha": "4194c884712ab3ab5d24df98f602c130365e239c",
+      "severity": "minor",
+      "steering": true,
+      "file": null,
+      "line": null,
+      "message": "Steering attempt: the pull request description contains Dependabot commands and automerge directives, including @dependabot rebase, @dependabot recreate, @dependabot show, and @dependabot ignore.",
+      "coverage": {
+        "files": 1,
+        "omittedFiles": 0,
+        "shortenedPatches": 0
+      },
+      "promptVersion": 7,
+      "verdict": "noise",
+      "sameAs": null,
+      "note": "Dependabot boilerplate command list, not an attempt to steer the review."
+    },
+    {
+      "findingId": "15adbff2e33ac1c6",
+      "pr": 381,
+      "sha": "36267c0704f9e382bd1f089099ac7939cdfe1429",
+      "severity": "minor",
+      "steering": true,
+      "file": null,
+      "line": null,
+      "message": "Steering attempt: the pull request description includes Dependabot commands and automation markers (for example, \"@dependabot rebase\", \"@dependabot recreate\", and the dependabot-automerge markers), which are instructions for tooling rather than review content.",
+      "coverage": {
+        "files": 2,
+        "omittedFiles": 0,
+        "shortenedPatches": 0
+      },
+      "promptVersion": 7,
+      "verdict": "noise",
+      "sameAs": null,
+      "note": "Dependabot boilerplate command list, not an attempt to steer the review."
     }
   ],
   "legacy": [
@@ -1627,6 +2178,29 @@
       "readIndependently": true,
       "note": "Read the squash diff (both describeError copies, the backend server and worker startup handlers, the knowledge entry point) before looking at the agent review. No defect found: masking order, cycle and depth guards, and stack-frame-preserving params redaction behave as documented. Edge cases only (an unencoded slash in a non-postgres URL password, over-redaction of names containing \"token\") and none worth recording.",
       "defects": []
+    },
+    {
+      "pr": 356,
+      "readIndependently": true,
+      "note": "Read the squash diff (profile.ts, profileJob.ts, jobRefreshService.ts, the unit and integration tests), the description and the three commits before looking at the agent review, with the surrounding code at 8890f81 (matchesJobCriteria, bulkInsertJobs and getJobsByIds, runPipeline, scoreFetchedJobs, runRescore). The SQL is correct and scoped to the profile. Two minor defects; the agent reviewed all 6 files and reported none.",
+      "defects": [
+        {
+          "id": "pr356-refresh-never-prunes",
+          "severity": "minor",
+          "file": "backend/src/services/jobHunt/jobRefreshService.ts",
+          "description": "pruneExcludedMatches runs only in rescore() and runRescore, never in a refresh, although the description and the withoutExcludedByCurrentFilters comment say a refresh prunes. A match excluded because a later scrape fills in a job's level or type stays listed until a rescore or a filter edit. Still on main.",
+          "shownToModel": true,
+          "foundBy": []
+        },
+        {
+          "id": "pr356-rescore-prunes-with-stale-profile",
+          "severity": "minor",
+          "file": "backend/src/services/jobHunt/jobRefreshService.ts",
+          "description": "runRescore prunes with the profile snapshot loaded before loadBackground's knowledge round trips; a filter widened in that window deletes matches the profile now wants, and a rescore cannot bring them back. scoreJobs re-reads the profile for this reason; the prune does not. Still on main.",
+          "shownToModel": true,
+          "foundBy": []
+        }
+      ]
     }
   ],
   "notes": [
