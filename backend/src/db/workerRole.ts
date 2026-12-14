@@ -43,11 +43,13 @@ const READ_WRITE: TableAccess = { privileges: 'SELECT, INSERT, UPDATE', policy: 
  * `standalone.ts`): it reads the profile, writes postings, matches and its
  * status row, and reads the profile owner's auth subject to decide whether the
  * profile is scored against the knowledge base. Only `users.id` and
- * `users.auth_id` are readable, never the email or name. Nothing is deleted.
+ * `users.auth_id` are readable, never the email or name. The only delete is
+ * the end-of-run prune of the profile's matches its filters now exclude
+ * (`pruneExcludedMatches`, #355), so only `profile_jobs` grants DELETE.
  */
 export const WORKER_TABLE_ACCESS: Readonly<Record<string, TableAccess>> = {
   jobs: READ_WRITE,
-  profile_jobs: READ_WRITE,
+  profile_jobs: { privileges: 'SELECT, INSERT, UPDATE, DELETE', policy: 'ALL' },
   refresh_status: READ_WRITE,
   profiles: { privileges: 'SELECT', policy: 'SELECT' },
   users: { privileges: 'SELECT (id, auth_id)', policy: 'SELECT' },

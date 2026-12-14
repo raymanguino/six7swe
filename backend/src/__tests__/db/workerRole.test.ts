@@ -54,7 +54,10 @@ describe('buildWorkerAccessStatements', () => {
     expect(joined).toContain(
       'GRANT SELECT (id, auth_id) ON TABLE public."users" TO "six7swe_worker";',
     );
-    expect(joined).not.toMatch(/DELETE|TRUNCATE/);
+    expect(joined).not.toContain('TRUNCATE');
+    expect(statements.filter((s) => s.includes('DELETE'))).toEqual([
+      'GRANT SELECT, INSERT, UPDATE, DELETE ON TABLE public."profile_jobs" TO "six7swe_worker";',
+    ]);
     expect(joined).not.toMatch(/GRANT .* "later_table"/);
   });
 
