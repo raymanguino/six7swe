@@ -35,6 +35,7 @@ function body(coverage: DiffCoverage, overrides: Partial<ReviewBodyInput> = {}):
     findings: [],
     reportedCount: 0,
     gate: 'pass',
+    mode: 'comment-only',
     commitSha: 'abc123',
     coverage,
     manualReviewReasons: [],
@@ -97,18 +98,25 @@ describe('size advisory in the review body', () => {
     });
     const text = body(LARGE, {
       gate,
+      mode,
       manualReviewReasons: gate === 'manual-review' ? ['partial-coverage'] : [],
     });
 
     expect(text.match(new RegExp(NOTE, 'g'))).toHaveLength(1);
     const lines = text.split('\n');
+    const commit = lines.findIndex((line) => line.startsWith('Reviewed commit:'));
     const outcome = lines.findIndex((line) => line.startsWith('**Gate outcome:'));
     const coverage = lines.findIndex((line) => /^Reviewed \d+ of \d+ files/.test(line));
     const note = lines.findIndex((line) => line.includes(NOTE));
     const summary = lines.findIndex((line) => line === 'Looks fine.');
 
-    expect(outcome).toBeGreaterThanOrEqual(0);
-    expect(outcome).toBeLessThan(coverage);
+    if (mode === 'enforce') {
+      expect(outcome).toBeGreaterThanOrEqual(0);
+      expect(outcome).toBeLessThan(commit);
+    } else {
+      expect(outcome).toBe(-1);
+    }
+    expect(commit).toBeLessThan(coverage);
     expect(coverage).toBeLessThan(note);
     expect(note).toBeLessThan(summary);
     expect(text).toContain(

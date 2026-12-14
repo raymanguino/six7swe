@@ -396,6 +396,7 @@ async function main(): Promise<void> {
       findings,
       reportedCount: review.findings.length,
       gate,
+      mode,
       commitSha: headSha,
       ids: { pr: env.PR_NUMBER, hash: hashData },
       coverage: diffCoverage,

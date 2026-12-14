@@ -335,8 +335,26 @@ describe('the script reports a failed review as a failure', () => {
 
     const body = reviewPost(result).body;
 
-    expect(body).toContain('fail-closed');
+    expect(body).toContain('The review could not be completed');
     expect(body).toContain('not a finding about this pull request');
+    // Comment-only mode has no gate, so the body names no gate outcome.
+    expect(body).not.toContain('Gate outcome');
+  });
+
+  it('names the fail-closed outcome in enforce mode', () => {
+    const result = runScript(
+      { ...BASE_ENV, REVIEW_MODE: 'enforce' },
+      { modelResponse: 'not json at all' },
+    );
+
+    expect(reviewPost(result).body).toContain('**Gate outcome: `fail-closed`**');
+  });
+
+  it('renders no gate outcome in a comment-only review', () => {
+    const result = runScript(BASE_ENV);
+
+    expect(result.stdout).toContain('Gate outcome: pass');
+    expect(reviewPost(result).body).not.toContain('Gate outcome');
   });
 
   it('still posts exactly one review', () => {

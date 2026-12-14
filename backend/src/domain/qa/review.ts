@@ -15,7 +15,8 @@
  * request author wrote. So the text is escaped before it is rendered: a
  * finding message containing a pipe would otherwise break the table and
  * add a row the gate never decided on, and a summary containing a bold
- * "**Gate outcome: pass**" would otherwise fake the verdict.
+ * "**Gate outcome: pass**" would otherwise fake the verdict in `enforce`
+ * mode.
  */
 
 import type { DiffCoverage } from './diff';
@@ -211,10 +212,19 @@ export interface ReviewBodyInput {
   /** How many findings the model returned before sanitizing. */
   reportedCount: number;
   gate: GateOutcome;
+  /**
+   * The review mode. Only `enforce` renders the gate outcome: in
+   * `comment-only` mode every completed review passes, so the line would
+   * read as a sign-off when nothing was decided.
+   */
+  mode: ReviewMode;
   commitSha: string;
   /** How much of the pull request the model was shown, from the diff builder. */
   coverage: DiffCoverage;
-  /** Why a human has to look. Only rendered when the gate is `manual-review`. */
+  /**
+   * Why a human has to look. In `enforce` mode only rendered when the gate
+   * is `manual-review`; in `comment-only` mode always rendered, as advice.
+   */
   manualReviewReasons: readonly ManualReviewReason[];
   /**
    * What the finding identifiers are computed from, with `commitSha`: the
@@ -306,14 +316,19 @@ export function sizeAdvisory(coverage: DiffCoverage, threshold: number): string 
 }
 
 /**
- * The coverage line, and why a human has to look when the gate says so.
+ * The coverage line, and why a human has to look.
  *
  * `manual-review` has two causes, and the reader has to be told which one
  * applies - or both. The coverage cause extends the coverage line rather
- * than repeating it.
+ * than repeating it. In `enforce` mode the reasons explain a
+ * `manual-review` gate; in `comment-only` mode there is no gate to explain,
+ * so they are always given, as advice to the human reviewer.
  */
 function coverageAndReasons(input: ReviewBodyInput): string[] {
-  const reasons = input.gate === 'manual-review' ? input.manualReviewReasons : [];
+  const reasons =
+    input.mode === 'comment-only' || input.gate === 'manual-review'
+      ? input.manualReviewReasons
+      : [];
   const lines: string[] = [];
 
   if (reasons.includes('partial-coverage')) {
@@ -340,18 +355,30 @@ function advisoryLines(coverage: DiffCoverage): string[] {
 }
 
 /**
+ * Starts the line naming the reviewed commit. It ends the header that
+ * `fitBodyToBudget` always keeps, so both bodies must render it.
+ */
+const REVIEWED_COMMIT_PREFIX = 'Reviewed commit:';
+
+/**
  * Every run posts its own review, so a reader can land on an older one.
  * This says how to tell which one is current.
  */
 export const SUPERSEDED_NOTE =
   '_One review is posted per run. The most recent QA agent review on this pull request is the current verdict; this one covers only the commit above._';
 
+/** The gate outcome line, rendered only in `enforce` mode. */
+function gateLines(mode: ReviewMode, gate: GateOutcome): string[] {
+  return mode === 'enforce' ? [`**Gate outcome: \`${gate}\`**`] : [];
+}
+
 /**
  * Renders the review body.
  *
- * The gate outcome comes first, before anything the model wrote. The
- * reader has to meet the real verdict before they meet text that was
- * written by a model that read attacker-controlled content.
+ * The header comes first, before anything the model wrote: in `enforce`
+ * mode it opens with the gate outcome. The reader has to meet the real
+ * verdict before they meet text that was written by a model that read
+ * attacker-controlled content.
  *
  * The findings are trimmed here, and only here. The gate has already seen
  * every finding by the time this runs, so trimming cannot hide a defect -
@@ -363,8 +390,8 @@ export function renderReviewBody(input: ReviewBodyInput): string {
     '',
     '## QA agent review',
     '',
-    `**Gate outcome: \`${input.gate}\`**`,
-    `Reviewed commit: \`${escapeMarkdown(input.commitSha)}\``,
+    ...gateLines(input.mode, input.gate),
+    `${REVIEWED_COMMIT_PREFIX} \`${escapeMarkdown(input.commitSha)}\``,
     SUPERSEDED_NOTE,
     ...coverageAndReasons(input),
     ...durationLines(input.durationMs),
@@ -463,8 +490,8 @@ export function renderFailureBody(
     '',
     'The review could not be completed, so no findings are reported.',
     '',
-    '**Gate outcome: `fail-closed`**',
-    `Reviewed commit: \`${escapeMarkdown(commitSha)}\``,
+    ...gateLines(mode, 'fail-closed'),
+    `${REVIEWED_COMMIT_PREFIX} \`${escapeMarkdown(commitSha)}\``,
     ...durationLines(durationMs),
     SUPERSEDED_NOTE,
     '',
@@ -473,22 +500,18 @@ export function renderFailureBody(
     'This is a failure of the review agent, not a finding about this pull request.',
   ];
 
-  if (mode === 'comment-only') {
-    lines.push(
-      '',
-      'The agent is not the merge gate in this mode, so this does not block the merge.',
-    );
-  }
-
   return fitBodyToBudget(lines.join('\n'));
 }
+
+const SHORTENED_NOTE = '_The review body was shortened to fit the length limit._';
 
 /**
  * Fits the body inside the length GitHub accepts.
  *
  * This is a backstop. The per-field limits already bound the body well
  * below the limit, so this only matters if a field grows or a new one is
- * added. It keeps the gate outcome, because that is the one line the
+ * added. It keeps the header up to the reviewed-commit line, which
+ * includes the gate outcome in `enforce` mode, because that is what the
  * reader must not lose, and says that the body was shortened.
  */
 export function fitBodyToBudget(body: string): string {
@@ -497,23 +520,26 @@ export function fitBodyToBudget(body: string): string {
   }
 
   const lines = body.split('\n');
-  const outcomeIndex = lines.findIndex((line) => line.startsWith('**Gate outcome:'));
-  const head = lines.slice(0, outcomeIndex + 1);
-  const tail = lines.slice(outcomeIndex + 1);
+  const commitIndex = lines.findIndex((line) => line.startsWith(REVIEWED_COMMIT_PREFIX));
+  const head = lines.slice(0, commitIndex + 1);
+  const tail = lines.slice(commitIndex + 1);
 
-  // Drop the findings table first, then the rest of the body.
+  // Drop the findings table first, then the rest of the body. Room for the
+  // note is reserved up front, so the final slice never cuts it off.
+  const note = ['', SHORTENED_NOTE];
+  const budget = MAX_BODY_CHARS - note.join('\n').length - 1;
   const kept: string[] = [...head];
   let used = kept.join('\n').length;
 
   for (const line of tail) {
-    if (used + line.length + 1 > MAX_BODY_CHARS) {
+    if (used + line.length + 1 > budget) {
       break;
     }
     kept.push(line);
     used += line.length + 1;
   }
 
-  kept.push('', '_The review body was shortened to fit the length limit._');
+  kept.push(...note);
 
   return kept.join('\n').slice(0, MAX_BODY_CHARS);
 }
