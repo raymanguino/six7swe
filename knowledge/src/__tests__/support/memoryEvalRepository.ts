@@ -96,7 +96,11 @@ export function createMemoryEvalRepository(): EvalRepository & {
       return true;
     },
 
-    async addExamples(ownerId, examples, maxActive, now) {
+    async addExamples(ownerId, given, maxActive, now) {
+      // Each text once, the first occurrence kept.
+      const examples = given.filter(
+        (e, i) => given.findIndex((x) => x.question === e.question) === i,
+      );
       const have = new Set(
         ownerQuestions(ownerId)
           .filter((q) => q.origin === 'example')
@@ -104,10 +108,27 @@ export function createMemoryEvalRepository(): EvalRepository & {
       );
       const missing = examples.filter((e) => !have.has(e.question));
       if (missing.length === 0) return { added: [], evicted: [], skipped: [] };
+      // A question with the same text under another origin becomes the example:
+      // an active one first, then a candidate, then the oldest.
+      const texts = new Set(missing.map((e) => e.question));
+      const adopt = new Map<string, EvalQuestionWithEmbedding>();
+      const ranked = ownerQuestions(ownerId)
+        .filter((q) => texts.has(q.question))
+        .sort(
+          (a, b) =>
+            STATUS_ORDER[a.status] - STATUS_ORDER[b.status] ||
+            a.createdAt.getTime() - b.createdAt.getTime() ||
+            a.id.localeCompare(b.id),
+        );
+      for (const q of ranked) {
+        if (!have.has(q.question) && !adopt.has(q.question)) adopt.set(q.question, q);
+      }
+      const needsSlot = missing.filter((e) => adopt.get(e.question)?.status !== 'active');
+      const adoptedIds = new Set([...adopt.values()].map((q) => q.id));
       const active = ownerQuestions(ownerId).filter((q) => q.status === 'active');
-      const needed = Math.max(0, active.length + missing.length - maxActive);
+      const needed = Math.max(0, active.length + needsSlot.length - maxActive);
       const evicted = active
-        .filter((q) => !q.pinned)
+        .filter((q) => !q.pinned && !adoptedIds.has(q.id))
         .sort(lru)
         .slice(0, needed)
         .map((victim) => {
@@ -115,8 +136,23 @@ export function createMemoryEvalRepository(): EvalRepository & {
           questions.set(victim.id, retired);
           return strip(retired);
         });
-      const fits = Math.max(0, missing.length - Math.max(0, needed - evicted.length));
-      const added = missing.slice(0, fits).map((e) => {
+      const fits = Math.max(0, needsSlot.length - Math.max(0, needed - evicted.length));
+      const skipped = needsSlot.slice(fits).map((e) => e.question);
+      const toApply = missing.filter((e) => !skipped.includes(e.question));
+      const added = toApply.map((e) => {
+        const existing = adopt.get(e.question);
+        if (existing) {
+          const adopted: EvalQuestionWithEmbedding = {
+            ...existing,
+            status: 'active',
+            origin: 'example',
+            pinned: true,
+            offTopic: false,
+            retiredAt: null,
+          };
+          questions.set(existing.id, adopted);
+          return strip(adopted);
+        }
         const id = randomUUID();
         const record: EvalQuestionWithEmbedding = {
           id,
@@ -137,7 +173,7 @@ export function createMemoryEvalRepository(): EvalRepository & {
         questions.set(id, record);
         return strip(record);
       });
-      return { added, evicted, skipped: missing.slice(fits).map((e) => e.question) };
+      return { added, evicted, skipped };
     },
 
     async retireStaleExamples(ownerId, pool, now) {

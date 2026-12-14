@@ -126,6 +126,99 @@ export function describeEvalRepositoryContract(
       expect(active).toHaveLength(4);
     });
 
+    it('adopts a question already there under another origin instead of duplicating it', async () => {
+      const { evalRepo, owner, questions } = await seeded(3);
+      const [first, canned, third] = ['0', '1', '2'].map((n) =>
+        questions.find((q) => q.question === `canned question number ${n}`),
+      );
+      if (!first || !canned || !third) throw new Error('not seeded');
+      // The adopted canned question is the least recently asked, so only
+      // leaving it out of the victims keeps it; canned 0 goes next.
+      await evalRepo.recordAsk(first.id, 'session-aaaa', at(2));
+      await evalRepo.recordAsk(third.id, 'session-aaaa', at(3));
+      const visitor = await evalRepo.createCandidate({
+        ownerId: owner,
+        question: 'Do you know Rust?',
+        embedding: embed('Do you know Rust?'),
+        offTopic: true,
+        sessionHash: 'a'.repeat(64),
+        now: at(5),
+        maxCandidates: 500,
+      });
+
+      const outcome = await evalRepo.addExamples(
+        owner,
+        [example('canned question number 1'), example('Do you know Rust?')],
+        3,
+        at(10),
+      );
+      // Same rows, now pinned examples; the active canned one needed no room,
+      // the candidate took the slot of one unpinned canned question.
+      expect(outcome.added.map((q) => q.id)).toEqual([canned.id, visitor.id]);
+      expect(
+        outcome.added.every(
+          (q) => q.origin === 'example' && q.status === 'active' && q.pinned && !q.offTopic,
+        ),
+      ).toBe(true);
+      expect(outcome.added[1]).toMatchObject({ hitCount: 1, distinctSessions: 1 });
+      expect(outcome.evicted.map((q) => q.id)).toEqual([first.id]);
+      expect(outcome.skipped).toEqual([]);
+
+      const list = await evalRepo.listQuestions(owner);
+      expect(list).toHaveLength(4);
+      expect(new Set(list.map((q) => q.question)).size).toBe(4);
+      expect(list.filter((q) => q.status === 'active')).toHaveLength(3);
+      expect((await evalRepo.recordExampleClick(owner, 'Do you know Rust?'))?.id).toBe(visitor.id);
+
+      // Seeded now: a second run changes nothing.
+      expect(await evalRepo.addExamples(owner, [example('Do you know Rust?')], 3, at(11))).toEqual({
+        added: [],
+        evicted: [],
+        skipped: [],
+      });
+    });
+
+    it('revives a retired question of another origin as the example', async () => {
+      const { evalRepo, owner } = await seeded(1);
+      const visitor = await evalRepo.createCandidate({
+        ownerId: owner,
+        question: 'Do you know Go?',
+        embedding: embed('Do you know Go?'),
+        offTopic: true,
+        sessionHash: 'a'.repeat(64),
+        now: at(1),
+        maxCandidates: 500,
+      });
+      await evalRepo.updateQuestion(owner, visitor.id, { status: 'retired' }, undefined, at(2));
+
+      const outcome = await evalRepo.addExamples(owner, [example('Do you know Go?')], 10, at(3));
+      expect(outcome.added).toHaveLength(1);
+      expect(outcome.added[0]).toMatchObject({
+        id: visitor.id,
+        origin: 'example',
+        status: 'active',
+        pinned: true,
+        offTopic: false,
+        retiredAt: null,
+      });
+      expect(await evalRepo.listQuestions(owner)).toHaveLength(2);
+    });
+
+    it('adds an example text given twice only once', async () => {
+      const { evalRepo, owner } = await seeded(1);
+      const outcome = await evalRepo.addExamples(
+        owner,
+        [example('Twice?'), example('Once?'), example('Twice?')],
+        10,
+        at(1),
+      );
+      expect(outcome.added.map((q) => q.question)).toEqual(['Twice?', 'Once?']);
+      expect(outcome.skipped).toEqual([]);
+      const texts = (await evalRepo.listQuestions(owner)).map((q) => q.question);
+      expect(texts.filter((t) => t === 'Twice?')).toHaveLength(1);
+      expect(texts).toHaveLength(3);
+    });
+
     it('retires and unpins active examples no longer in the pool, and only those', async () => {
       const { evalRepo, owner } = await seeded(1);
       const { added } = await evalRepo.addExamples(
