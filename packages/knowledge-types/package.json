@@ -1,6 +1,7 @@
 {
   "name": "@six7swe/knowledge-types",
   "version": "0.1.0",
+  "license": "MIT",
   "private": true,
   "description": "The knowledge service's wire contract: zod schemas and inferred types, shared by the service and its callers.",
   "main": "dist/index.js",
