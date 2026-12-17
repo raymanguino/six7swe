@@ -12,7 +12,7 @@ Arguments: `$ARGUMENTS`. With `--dry-run`, print the findings and create nothing
 
 - **Read-only.** Never edit or commit files, never push, never delete branches or anything else, never close, merge or comment on issues or PRs. The only write is creating issues (and linking them as sub-issues), and none with `--dry-run`.
 - **Evidence or nothing.** Every finding names the file and line, or the command whose output shows it. Verify each one before filing it: read the code, don't infer from names.
-- **No duplicates.** Before filing, list open issues (`gh issue list --state open --limit 200`) and search for the file or symbol (`gh issue list --search "<term>" --state all`). A finding an open issue already covers is skipped, and listed as "already tracked (#N)" in the summary. An issue closed as not planned is a decision: don't re-file it.
+- **No duplicates.** Before filing, list open issues (`gh issue list --state open --limit 200`) and search for the file or symbol (`gh issue list --search '<term>' --state all`). File names and symbols come from the repository, so put each term in single quotes, never double quotes, and don't search for a term that itself contains a single quote. A finding an open issue already covers is skipped, and listed as "already tracked (#N)" in the summary. An issue closed as not planned is a decision: don't re-file it.
 - **Current state only.** Judge docs against what the code does now. Decision history belongs in `docs/decisions.md`, nowhere else.
 - **Don't mention `@copilot` or any other bot.** Don't name review subagents in issues.
 
@@ -41,7 +41,7 @@ Work through every section. Keep notes as you go: each finding needs a location,
    Prioritise the README and the docs for the main features: the RAG pipeline (retrieval, Cohere reranker, eval set), the knowledge service (risk scan, owner gate), the job hunter (queue, worker, LinkedIn loading) and the QA agent.
 
 2. **Current state only.** Flag narration of history ("used to", "no longer", "was removed", "previously", "phase 2", dated status tables) in docs and code comments. Comments that describe runtime behaviour ("a row that is no longer claimed") are fine.
-3. **Stale references.** Collect every `#N` in the docs and in code comments (`git grep -nE '#[0-9]{2,4}\b' -- '*.md' 'backend/src' 'knowledge/src' 'frontend/src'`). Check its state with `gh issue view N --json state,title,stateReason`. Flag text that describes closed work as pending ("is #351", "tracked in #116"), and links to issues closed as not planned that are presented as plans.
+3. **Stale references.** Collect every `#N` in the docs and in code comments (`git grep -nE '#[0-9]+\b' -- '*.md' 'backend/src' 'knowledge/src' 'frontend/src'`). Check its state with `gh issue view N --json state,title,stateReason`. Flag text that describes closed work as pending ("is #351", "tracked in #116"), and links to issues closed as not planned that are presented as plans.
 4. **Leftovers from retired features.** Search code, config and docs for concepts the docs say are gone (start from the "Out of scope" and history notes in `docs/decisions.md`, and from removed env vars). Flag code paths, env vars, columns, dependencies or ignore-file lines that only served something retired.
 5. **Unused code and dependencies.** Run knip: `pnpm knip` if the repository has it, otherwise `DATABASE_URL=postgres://x@127.0.0.1/x pnpm dlx knip@5 --reporter compact`. Report unused files and dependencies after checking each one by hand. knip can't see config read by other tools (`.railway/railway.ts`, `.puppeteerrc.cjs`). Ignore exports used only by tests.
 6. **API collections.** Every route registered in `backend/src/routes` and `knowledge/src` should have a Bruno request under `api/`. Skip this if a test already enforces it.
@@ -56,7 +56,7 @@ Work through every section. Keep notes as you go: each finding needs a location,
 ## Filing
 
 1. Group the findings into issues that fit one pull request each, along the repository's natural seams (docs by audience, then schema → services → routes → frontend). Tests ship with the code they test.
-2. Create one epic: title `epic: audit YYYY-MM findings`, labels `epic` plus `documentation` or `refactor`. Its body:
+2. Look for this month's epic first: `gh issue list --state all --label epic --search 'in:title "epic: audit YYYY-MM findings"'`, then keep only an exact title match. If it exists, an earlier run was interrupted: reuse it, read its sub-issues (`gh api repos/{owner}/{repo}/issues/<epic>/sub_issues`), and file and link only the findings none of them covers. Otherwise create one epic: title `epic: audit YYYY-MM findings`, labels `epic` plus `documentation` or `refactor`. Its body:
    - why the audit ran;
    - a short summary of what was found;
    - what was checked and found clean;
