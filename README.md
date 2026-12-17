@@ -79,4 +79,4 @@ For Railway deployment instructions and production configuration, see
 
 ## License
 
-MIT, except the personal content listed in [LICENSE](./LICENSE), which is all rights reserved.
+MIT for the code ([LICENSE](./LICENSE)); personal content excluded ([NOTICE](./NOTICE)).

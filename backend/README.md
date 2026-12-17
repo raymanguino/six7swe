@@ -477,4 +477,4 @@ See [`docs/SECURITY.md`](../docs/SECURITY.md) for the credential rotation checkl
 
 ## License
 
-This project is licensed under the MIT License, excluding the personal content listed in the root `LICENSE`.
+MIT for the code (`LICENSE`); personal content excluded (`NOTICE`).
