@@ -70,7 +70,7 @@ The tool at `/hunter`:
 ## Local Setup
 
 For full local setup instructions (environment, dependencies, seeding, and dev
-servers), see `SETUP.md`.
+servers), see [docs/setup.md](docs/setup.md).
 
 ## Deployment
 

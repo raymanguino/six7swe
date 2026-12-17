@@ -2,7 +2,7 @@
 
 ## Prerequisites
 
-- Node.js 18+ and `pnpm` installed
+- Node.js 26 and `pnpm` installed
 - [Supabase CLI](https://supabase.com/docs/guides/cli) installed
 - Docker Desktop running (the Supabase CLI starts Postgres in a container)
 
@@ -50,7 +50,7 @@ For local development point `SUPABASE_URL` at the local stack
 (`http://127.0.0.1:54321`) so the API verifies tokens issued by the local Auth
 service. It must match the frontend's `VITE_SUPABASE_URL`.
 
-Optional variables (`PORT`, `CONTACT_TO_EMAIL`, `SUPABASE_JWKS_URL`, `AUTH_DEV_BYPASS`, `JOB_REFRESH_STALE_MINUTES`, `KNOWLEDGE_URL` / `KNOWLEDGE_SERVICE_KEY` for retrieval, and `OWNER_AUTH_ID` / `KNOWLEDGE_OWNER_KEY` for the Knowledge page) are documented in [`backend/.env.example`](backend/.env.example).
+Optional variables (`PORT`, `CONTACT_TO_EMAIL`, `SUPABASE_JWKS_URL`, `AUTH_DEV_BYPASS`, `JOB_REFRESH_STALE_MINUTES`, `KNOWLEDGE_URL` / `KNOWLEDGE_SERVICE_KEY` for retrieval, and `OWNER_AUTH_ID` / `KNOWLEDGE_OWNER_KEY` for the Knowledge page) are documented in [`backend/.env.example`](../backend/.env.example).
 
 Set `MINIMAX_API_KEY_SECONDARY` optionally to retry once with a second key when the primary request receives HTTP 429.
 
@@ -90,11 +90,11 @@ after creating or editing `frontend/.env`.
 ### 6. Background and Resume
 
 Chat, the fit check, `/resume` and the job matcher all answer from the knowledge service
-(`knowledge/README.md`): run it with `pnpm dev:knowledge` (`EMBEDDER=hashing` and
+([`knowledge/README.md`](../knowledge/README.md)): run it with `pnpm dev:knowledge` (`EMBEDDER=hashing` and
 `FILE_STORE=local` run it offline), set `KNOWLEDGE_URL=http://127.0.0.1:3100` and the service's
 `KNOWLEDGE_SERVICE_KEY` in `backend/.env`, then upload the resume and supporting documents on the
 Knowledge page (`/hunter/knowledge`). Without the service, chat says the background is
-unavailable, the fit check answers 503 and `/resume` answers 404.
+unavailable, the fit check answers 200 with an `error` event in its stream and `/resume` answers 404.
 
 ### 7. Job Hunter (optional)
 
@@ -216,7 +216,7 @@ The frontend will be available at http://localhost:5173
 The backend will be available at http://localhost:3000
 
 To exercise the HTTP APIs directly, open the Bruno collections in `api/`
-(see [api/README.md](./api/README.md)).
+(see [api/README.md](../api/README.md)).
 
 ## Local vs Remote Database
 
@@ -257,4 +257,4 @@ page's content is static: edit `frontend/src/content/`.
 
 ## Deployment
 
-For deploying this project to Railway, including service configuration and production environment variables, see `DEPLOYMENT.md`.
+For deploying this project to Railway, including service configuration and production environment variables, see [DEPLOYMENT.md](../DEPLOYMENT.md).
