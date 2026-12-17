@@ -184,7 +184,7 @@ among them) readable and writable by anyone, without authenticating.
 `anon` and `authenticated` grants. No policies are created, so the default is to deny every
 row. Function execution is revoked as well, since a function in an exposed schema is an RPC
 endpoint that the anon key could otherwise call. The backend connects as a runtime role that
-`db:secure` creates and admits per table (`DEPLOYMENT.md`, "Database roles").
+`db:secure` creates and admits per table (`docs/deployment.md`, "Database roles").
 
 **Run `db:secure` after every migration.** The Drizzle schema is the source of truth
 for the tables, but Drizzle ORM 0.33 cannot express row level security or role grants, so the
@@ -295,7 +295,7 @@ row that waited in the queue still reaches back from the actual start. Rescores
 and failed runs do not count as the last search; a completed preset run does.
 
 The CLI and the HTTP trigger only queue a refresh: the scraper worker
-(`pnpm worker:dev`; DEPLOYMENT.md, section 6) runs it, along with the scheduled
+(`pnpm worker:dev`; docs/deployment.md, section 6) runs it, along with the scheduled
 ones, so run the worker next to `pnpm dev`. `--wait` says so when no worker
 picks a refresh up within two minutes. Refreshes abandoned by a crashed process are marked failed
 by stale-claim recovery.

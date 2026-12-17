@@ -94,7 +94,7 @@ const start = async () => {
 
     if (process.env.NODE_ENV === 'production') {
       if (startedWithMigrationUrl) fastify.log.warn(MIGRATION_URL_WARNING);
-      // Refuse to serve with the table owner's rights (DEPLOYMENT.md, "Database roles").
+      // Refuse to serve with the table owner's rights (docs/deployment.md, "Database roles").
       await assertServerRoleIsSafe();
     }
 

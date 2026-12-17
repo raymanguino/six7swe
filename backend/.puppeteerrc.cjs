@@ -3,7 +3,7 @@
 //
 // Chrome is kept inside the app directory, not in `~/.cache/puppeteer`, so the browser
 // downloaded during the build ships in the deployed image and the runtime looks for it
-// at the same path. See DEPLOYMENT.md, "Chrome for the job scraper".
+// at the same path. See docs/deployment.md, "Chrome for the job scraper".
 const { join } = require('node:path');
 
 /** @type {import('puppeteer').Configuration} */

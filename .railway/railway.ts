@@ -2,7 +2,7 @@
  * Railway infrastructure for six7swe, production environment.
  *
  * Railway does not read this file during deploys. A change here reaches Railway only through
- * `railway config plan` followed by `railway config apply`, run by hand (see DEPLOYMENT.md,
+ * `railway config plan` followed by `railway config apply`, run by hand (see docs/deployment.md,
  * "Changing Railway config"). An apply is declarative: a service, variable or custom domain
  * missing from this file is deleted, so check the plan for destructive entries before applying.
  *
@@ -11,7 +11,7 @@
  * builds from `backend/Dockerfile`, whose build context is that same root.
  * Secrets are never written here: `preserve()` keeps the value already set in Railway.
  * A secret several services use is set once, on the backend, and the other services reference
- * it (`backend.env.*`, #256). See DEPLOYMENT.md, "Variable sources and references".
+ * it (`backend.env.*`, #256). See docs/deployment.md, "Variable sources and references".
  */
 import { defineRailway, github, preserve, project, service } from 'railway/iac';
 
@@ -84,7 +84,7 @@ export default defineRailway(() => {
   const backend = service('@six7swe/backend', {
     source: repo,
     // The Dockerfile's runtime stage installs Chrome's shared libraries, so the image that is
-    // built is the image that runs (DEPLOYMENT.md, "Chrome for the job scraper"). Railway runs a
+    // built is the image that runs (docs/deployment.md, "Chrome for the job scraper"). Railway runs a
     // Dockerfile service's start command in exec form, without a shell, so neither command uses
     // `cd` or `&&`; the image's working directory is already /app/backend. `db:deploy` is a
     // package script, and pnpm runs scripts in a shell.
@@ -116,7 +116,7 @@ export default defineRailway(() => {
       // The runtime role (#242): reads and writes the job hunter's rows and owns no table.
       // `db:secure` creates the role from this URL's user and password (Supabase pooler user
       // `six7swe_app.<project-ref>`). `DATABASE_URL` stays on its current value until the deploy of
-      // the new code (DEPLOYMENT.md, "Database roles", step 4); add `DATABASE_MIGRATION_URL` before
+      // the new code (docs/deployment.md, "Database roles", step 4); add `DATABASE_MIGRATION_URL` before
       // the apply.
       DATABASE_URL: preserve(),
       // The table owner (`postgres.<project-ref>`), for the pre-deploy command only. The start
