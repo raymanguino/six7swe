@@ -9,6 +9,7 @@ Audit six7swe for drift and file what you find. The repository is public and is 
 Arguments: `$ARGUMENTS`. With `--dry-run`, print the findings and create nothing.
 
 ## Rules
+
 - **Read-only.** Never edit or commit files, never push, never delete branches or anything else, never close, merge or comment on issues or PRs. The only write is creating issues (and linking them as sub-issues), and none with `--dry-run`.
 - **Evidence or nothing.** Every finding names the file and line, or the command whose output shows it. Verify each one before filing it: read the code, don't infer from names.
 - **No duplicates.** Before filing, list open issues (`gh issue list --state open --limit 200`) and search for the file or symbol (`gh issue list --search "<term>" --state all`). A finding an open issue already covers is skipped, and listed as "already tracked (#N)" in the summary. An issue closed as not planned is a decision: don't re-file it.
@@ -16,6 +17,7 @@ Arguments: `$ARGUMENTS`. With `--dry-run`, print the findings and create nothing
 - **Don't mention `@copilot` or any other bot.** Don't name review subagents in issues.
 
 ## The audience map
+
 - `README.md` is for recruiters and hiring managers: what the project is, proof that it works (live links, screenshots), the main features, the stack, and a short quickstart. No env-var tables, migration names or issue numbers.
 - `docs/` is for engineers, indexed by `docs/README.md`. The package READMEs (`backend/`, `frontend/`, `knowledge/`, `api/`) say what the package is, how to run and test it, and link into `docs/`.
 - `CLAUDE.md` and `.github/*.md` are for agents. Judge them for accuracy, not audience.
@@ -23,6 +25,7 @@ Arguments: `$ARGUMENTS`. With `--dry-run`, print the findings and create nothing
 If the layout has changed since this skill was written, audit the layout as it is and report the difference.
 
 ## Checklist
+
 Work through every section. Keep notes as you go: each finding needs a location, what is wrong, and what is true now.
 
 1. **Docs against code.** For every Markdown file in the map above, check each concrete claim against the code:
@@ -36,6 +39,7 @@ Work through every section. Keep notes as you go: each finding needs a location,
    - feature lists.
 
    Prioritise the README and the docs for the main features: the RAG pipeline (retrieval, Cohere reranker, eval set), the knowledge service (risk scan, owner gate), the job hunter (queue, worker, LinkedIn loading) and the QA agent.
+
 2. **Current state only.** Flag narration of history ("used to", "no longer", "was removed", "previously", "phase 2", dated status tables) in docs and code comments. Comments that describe runtime behaviour ("a row that is no longer claimed") are fine.
 3. **Stale references.** Collect every `#N` in the docs and in code comments (`git grep -nE '#[0-9]{2,4}\b' -- '*.md' 'backend/src' 'knowledge/src' 'frontend/src'`). Check its state with `gh issue view N --json state,title,stateReason`. Flag text that describes closed work as pending ("is #351", "tracked in #116"), and links to issues closed as not planned that are presented as plans.
 4. **Leftovers from retired features.** Search code, config and docs for concepts the docs say are gone (start from the "Out of scope" and history notes in `docs/decisions.md`, and from removed env vars). Flag code paths, env vars, columns, dependencies or ignore-file lines that only served something retired.
@@ -50,6 +54,7 @@ Work through every section. Keep notes as you go: each finding needs a location,
 9. **Issue hygiene.** Open issues whose work has already landed (search merged PRs), and epics whose sub-issues are all closed.
 
 ## Filing
+
 1. Group the findings into issues that fit one pull request each, along the repository's natural seams (docs by audience, then schema → services → routes → frontend). Tests ship with the code they test.
 2. Create one epic: title `epic: audit YYYY-MM findings`, labels `epic` plus `documentation` or `refactor`. Its body:
    - why the audit ran;
@@ -63,14 +68,18 @@ Work through every section. Keep notes as you go: each finding needs a location,
    - `## Done when`.
 
    Link each one to the epic as a sub-issue:
+
    ```sh
    ID=$(gh api repos/{owner}/{repo}/issues/<N> --jq .id)
    gh api -X POST repos/{owner}/{repo}/issues/<epic>/sub_issues -F sub_issue_id=$ID
    ```
+
 4. With no new findings, create nothing. Report "clean".
 
 ## Report
+
 End with a summary:
+
 - the epic and sub-issues created, each with its title;
 - the findings skipped as already tracked;
 - what was checked and found clean;
