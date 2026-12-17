@@ -213,7 +213,7 @@ role and, in production, refuse to start if it holds owner rights.
 **Consequence.** A new route, or a table or function the owner creates, is
 closed until opened on purpose; other roles' routines are listed in the deploy
 log for a manual check. A leaked runtime environment exposes row access, not
-DDL. [security.md](./security.md) has the full model.
+DDL.
 
 **Source.** [#35](https://github.com/raymanguino/six7swe/pull/35),
 [#127](https://github.com/raymanguino/six7swe/issues/127),
