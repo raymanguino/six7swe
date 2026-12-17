@@ -37,7 +37,7 @@ pull request opened / pushed / edited / reopened / marked ready
   runtime source first, then schema, migrations and configuration, then tests,
   then documentation, then generated data. The model is told which files and
   patches it did not see, and the review says so too. `pnpm pr:size [--base
-  <branch>]` runs a branch's committed diff through the same code and exits 1
+<branch>]` runs a branch's committed diff through the same code and exits 1
   when files would be dropped.
 - **The prompt is versioned.** The system prompt is
   `backend/src/services/ai/prompts/prReview.ts`. Changing its text means adding
@@ -84,14 +84,14 @@ its check could become a blocking gate. It could not, and #59 closed as not
 planned on 2026-12-14. The final figures, from the `qa:verdicts` and
 `qa:calibration` reports on #59:
 
-| Measure                                               | Result                                          | Bar                      |
-| ----------------------------------------------------- | ----------------------------------------------- | ------------------------ |
-| Blocker/major precision, latest prompt (v7)           | 6 real of 9 (66.7%)                             | 80% or more              |
-| Blocker/major precision, all prompt versions          | 24 real of 51 (47.1%, 1 unsure excluded)        | 80% or more              |
-| Recall on pull requests read independently            | 0 of 2 defects found, over 3 pull requests      | high enough to replace a human reader |
-| Enforce-mode outcome changed on a re-reviewed commit  | 6 of 17 commits (35.3%)                         | a few percent at most    |
-| Findings changed on a re-reviewed commit              | 15 of 37 commits (40.5%)                        |                          |
-| Would have blocked if enforced                        | 110 of 184 reviews (59.8%); 91 were manual-review | mostly real defects    |
+| Measure                                              | Result                                            | Bar                                   |
+| ---------------------------------------------------- | ------------------------------------------------- | ------------------------------------- |
+| Blocker/major precision, latest prompt (v7)          | 6 real of 9 (66.7%)                               | 80% or more                           |
+| Blocker/major precision, all prompt versions         | 24 real of 51 (47.1%, 1 unsure excluded)          | 80% or more                           |
+| Recall on pull requests read independently           | 0 of 2 defects found, over 3 pull requests        | high enough to replace a human reader |
+| Enforce-mode outcome changed on a re-reviewed commit | 6 of 17 commits (35.3%)                           | a few percent at most                 |
+| Findings changed on a re-reviewed commit             | 15 of 37 commits (40.5%)                          |                                       |
+| Would have blocked if enforced                       | 110 of 184 reviews (59.8%); 91 were manual-review | mostly real defects                   |
 
 - **Precision is too low and the sample is too small.** Only 9 judged
   blocker/major findings exist on the current prompt; the bar was 15.
@@ -125,13 +125,13 @@ in `GH_TOKEN` or `GITHUB_TOKEN` (read-only **Actions** and **Pull requests**,
 or `GH_TOKEN=$(gh auth token)`). GitHub deletes workflow logs after about 90
 days, so a finding not synced inside that window cannot be filled in later.
 
-| Command                                                          | What it does                                                                                                                                                                  |
-| ---------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `pnpm --filter @six7swe/backend qa:verdicts`                     | Renders Markdown: blocker/major precision (overall and per prompt version), minor/nit usefulness, missed findings and recall, and how many posted findings have a verdict.   |
-| `pnpm --filter @six7swe/backend qa:verdicts --sync`              | Adds a row to `verdicts.json` for each finding ID the runs logged that the file lacks. It never changes `verdict`, `sameAs` or `note`, which are filled in by hand.            |
-| `pnpm --filter @six7swe/backend qa:verdicts --check`             | Validates the file only: unique IDs, `sameAs` on the same pull request and pointing at the first sighting, a verdict that fits the severity, `foundBy` crediting only `real` or `useful` findings. |
-| `pnpm --filter @six7swe/backend qa:verdicts --offline`           | Renders from the file alone, without reading GitHub.                                                                                                                          |
-| `pnpm --filter @six7swe/backend qa:calibration`                  | How often the agent would have blocked under `enforce` (blocking findings and `manual-review` by cause), how often the outcome changed across reviews of one commit, runtime, tokens, coverage and findings dropped by reason. |
+| Command                                                | What it does                                                                                                                                                                                                                   |
+| ------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `pnpm --filter @six7swe/backend qa:verdicts`           | Renders Markdown: blocker/major precision (overall and per prompt version), minor/nit usefulness, missed findings and recall, and how many posted findings have a verdict.                                                     |
+| `pnpm --filter @six7swe/backend qa:verdicts --sync`    | Adds a row to `verdicts.json` for each finding ID the runs logged that the file lacks. It never changes `verdict`, `sameAs` or `note`, which are filled in by hand.                                                            |
+| `pnpm --filter @six7swe/backend qa:verdicts --check`   | Validates the file only: unique IDs, `sameAs` on the same pull request and pointing at the first sighting, a verdict that fits the severity, `foundBy` crediting only `real` or `useful` findings.                             |
+| `pnpm --filter @six7swe/backend qa:verdicts --offline` | Renders from the file alone, without reading GitHub.                                                                                                                                                                           |
+| `pnpm --filter @six7swe/backend qa:calibration`        | How often the agent would have blocked under `enforce` (blocking findings and `manual-review` by cause), how often the outcome changed across reviews of one commit, runtime, tokens, coverage and findings dropped by reason. |
 
 Known limit: `readRun` in `backend/scripts/qa-runs.ts` reads
 `/actions/runs/{id}/jobs` without `filter=all`, so re-running a review replaces
