@@ -1,0 +1,14 @@
+Notwithstanding the MIT License in LICENSE, the following are
+Copyright (c) 2026 Ray Manguino, all rights reserved, and are not licensed
+under it. They may not be copied, reused or redistributed without written
+permission:
+
+  - frontend/src/content/ (landing page content and contact details)
+  - images/
+  - the persona text and personal details in backend/src/services/ai/prompts/chat.ts
+    and backend/src/services/ai/prompts/fitcheck.ts (the other prompt files
+    there are generic and are covered by the MIT License)
+  - the background documents uploaded to or served by the knowledge service,
+    wherever stored
+
+Everything else in this repository is covered by the MIT License in LICENSE.

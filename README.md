@@ -76,3 +76,7 @@ servers), see `SETUP.md`.
 
 For Railway deployment instructions and production configuration, see
 `DEPLOYMENT.md`.
+
+## License
+
+MIT for the code ([LICENSE](./LICENSE)); personal content excluded ([NOTICE](./NOTICE)).

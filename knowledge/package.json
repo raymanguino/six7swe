@@ -1,6 +1,7 @@
 {
   "name": "@six7swe/knowledge",
   "version": "0.1.0",
+  "license": "MIT",
   "private": true,
   "description": "Knowledge service: ingests documents about professional background and serves retrieval.",
   "type": "module",
