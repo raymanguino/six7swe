@@ -19,7 +19,7 @@ bottom.
 
 ## Prerequisites
 
-1. Local database up and migrated (see [SETUP.md](../SETUP.md)): `supabase start`, then
+1. Local database up and migrated (see [docs/setup.md](../docs/setup.md)): `supabase start`, then
    `pnpm --filter @six7swe/backend db:migrate` and
    `pnpm --filter @six7swe/knowledge db:migrate`.
 2. The knowledge service on 3100: `pnpm dev:knowledge`.

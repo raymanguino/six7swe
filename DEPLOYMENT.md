@@ -20,7 +20,7 @@ the image still carries Chrome. A slimmer API image would need its own Dockerfil
 service build. The frontend is a static SPA: Railpack builds it and serves `frontend/dist` with
 Caddy.
 
-Before deploying, complete the local setup steps in `SETUP.md` (install dependencies and configure environment variables). The owner's background (resume and supporting documents) is uploaded on the Knowledge page once the knowledge service is deployed.
+Before deploying, complete the local setup steps in [docs/setup.md](docs/setup.md) (install dependencies and configure environment variables). The owner's background (resume and supporting documents) is uploaded on the Knowledge page once the knowledge service is deployed.
 
 ## Node Version
 
