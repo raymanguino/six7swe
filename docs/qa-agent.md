@@ -1,21 +1,17 @@
 # QA agent
 
-The QA agent reviews every pull request with an LLM (MiniMax) and posts its
-findings as a pull request review. The plan is tracked in epic #51. This page is
-the handover: what exists, where it stands, what is left, and the routine that
-gets it to done.
-
-It is in **phase 1**: the workflow runs with `REVIEW_MODE: comment-only`, so
-the agent comments but never blocks a merge. **Phase 2** (#59) makes its
-`QA agent review` check a blocking gate. Phase 2 is a one-word change. Deciding
-to make it is the remaining work.
+The QA agent reads every pull request with an LLM (MiniMax) and posts its
+findings as one pull request review. It is **advisory**: it runs in
+`comment-only` mode, comments, and does not block a merge on its findings. It
+never approves. Every pull request needs an approval before it merges, and
+that approval is the control.
 
 ## How it works
 
 ```
-pull request opened / pushed / edited / marked ready
+pull request opened / pushed / edited / reopened / marked ready
   -> .github/workflows/qa-review.yml           job "QA agent review"
-       checks out base.sha                     the agent's code is never the PR's code
+       checks out base.sha                     the agent's code comes from the base branch
        pnpm --filter @six7swe/backend qa:review   (backend/scripts/review-pr.ts)
          reads the diff through the GitHub REST API
          builds a bounded, tiered diff         backend/src/domain/qa/diff.ts
@@ -23,278 +19,155 @@ pull request opened / pushed / edited / marked ready
          sanitizes them against what the model was shown, decides the gate
                                                backend/src/domain/qa/verdict.ts
          posts one review with GITHUB_TOKEN, logs one QA_STATS line
-       exit 1 only when the gate blocks        never, in comment-only mode
+       exit 1 on a blocking gate (enforce only), a configuration error, or a setup/runner failure
 ```
 
-- **The gate is a required status check, not an approval.** `main` is
-  protected by ruleset `12656541`, which requires `Lint, test and build` and
-  `QA agent review`. The agent never approves. The admin bypass on the ruleset
-  is the escape hatch for a false positive or an outage. Why a check and not
-  an approval is recorded on #51.
-  - **Don't rename either job without updating the ruleset.** A required
-    check is matched by the job's `name:`, not the workflow's. A renamed job
-    never reports, so every pull request waits on a check that never comes.
-  - Both checks are tied to the GitHub Actions integration
-    (`integration_id: 15368`). If a check is ever reported by something else,
-    such as the GitHub App from #52, re-add it without the integration.
-- **Gate outcomes** (`decideGate` in `verdict.ts`):
-  - `pass`
-  - `fail`: a `blocker` or `major` finding
-  - `manual-review`: the pull request touches a protected path, or the diff
-    budget dropped whole files
-  - `fail-closed`: the review could not be completed
-
-  In `comment-only` mode, every outcome exits 0.
-
-- **Protected paths** (`DEFAULT_PROTECTED_PATTERNS` in `verdict.ts`) cover the
-  workflows, the agent's own code, the schema and migrations, the auth code,
-  and the dependency manifests, including `pnpm-lock.yaml`. A pull request
-  that touches one always gets `manual-review`, whatever the model says.
+- **Triggers.** `opened`, `synchronize`, `reopened`, `ready_for_review` and
+  `edited` (the title and description are review inputs). A new push cancels
+  the run in flight for the same pull request.
 - **Skipped runs.** Drafts and fork pull requests are skipped, and a skipped
   required check counts as passing. Dependabot pull requests are reviewed:
-  `MINIMAX_API_KEY` is in the Dependabot secret store too.
+  `MINIMAX_API_KEY` is also in the Dependabot secret store.
+- **The agent's code comes from `base.sha`.** The workflow checks out the
+  base commit and reads the diff through the API, so no pull request code is
+  fetched or executed. This is defence in depth, not a hard boundary: the
+  trigger is `pull_request`, so GitHub reads `qa-review.yml` itself from the
+  pull request's merge ref, and a same-repository pull request that edits it
+  can change the checkout ref or the exit-code mapping. That is why
+  `.github/workflows/**` and `.github/actions/**` are protected paths and why
+  human review is the real control.
+- **The diff is bounded and tiered.** `REVIEW_DIFF_BUDGET` in `diff.ts` allows
+  8,000 characters per file and 60,000 in total. Lockfiles are listed but never
+  patched. When the budget cannot cover everything, files are kept in this
+  order:
+  - pinned files first (`.github/**`, `.railway/**`, `.claude/**`, agent
+    instruction files `CLAUDE.md` and `AGENTS.md`, `package.json`,
+    `railway.json`, Dockerfiles, any `auth/` directory, and `routes/access.ts`,
+    `plugins/auth.ts` and `domain/jobHunt/identity.ts`; see `isPinnedPath`)
+  - then tier 0, runtime source (`src/**`, `scripts/**`) that is not a test
+  - tier 1, schema, migrations and configuration
+  - tier 2, tests, fixtures and snapshots
+  - tier 3, documentation
+  - tier 4, generated data (migration metadata)
 
-## Status (2026-11-18)
+  The model is told which files and patches it did not see, and the review says
+  so too. `pnpm pr:size [--base <branch>]` runs a branch's committed diff
+  through the same code and exits 1 when files would be dropped.
 
-**The build is finished.** 20 of the 21 child issues of #51 are closed. They
-include every prerequisite #59 names: #93, and #141 to #146. #58, the gate on
-`main`, closed on 2026-11-18. How it was verified is in
-[its closing comment](https://github.com/raymanguino/six7swe/issues/58#issuecomment-6984244891).
+- **The prompt is versioned.** The system prompt is
+  `backend/src/services/ai/prompts/prReview.ts`. Changing its text means adding
+  a row to `REVIEW_PROMPT_VERSIONS` in `backend/src/domain/qa/promptVersion.ts`
+  and updating the hash pinned in its test; the test fails if the bump is
+  forgotten. Findings are only comparable within one prompt version.
+- **Findings are sanitized against what the model was shown** (`verdict.ts`).
+  A finding that names a file the model was not shown is dropped. A finding that
+  names a line outside the shown diff keeps its message and loses the line. A
+  finding with no file is kept. A steering finding that names an unknown file
+  becomes a general finding. The prompt also caps findings about code outside
+  the diff at `minor`.
+- **One review per run.** The review carries `REVIEW_MARKER`, which lets a
+  later run find and dismiss requests for changes the agent posted earlier.
+  Each run logs one `QA_STATS` line (runtime, tokens, coverage, findings
+  dropped by reason, the outcome `enforce` mode would have produced, prompt
+  version), which `qa:calibration` reads.
 
-The one open child is #59, and it is not code:
+## Comment-only mode
 
-| Issue | What is left                                                                | Size                    |
-| ----- | --------------------------------------------------------------------------- | ----------------------- |
-| #59   | Collect and judge enough instrumented runs to decide the flip, then flip it | Weeks of normal PR flow |
+`REVIEW_MODE: comment-only` is set in `.github/workflows/qa-review.yml`.
 
-### Where calibration stands
+- `QA agent review` is a required status check on `main`, alongside
+  `Lint, test and build`. For a configured run, every outcome of the review
+  exits 0: `decideGate` returns `pass`, or `fail-closed` when the review could
+  not be completed, and neither fails the check. Configuration errors (a missing
+  `MINIMAX_API_KEY`, `GITHUB_TOKEN` or `PR_HEAD_SHA`; for example, if the
+  secret is missing from the Dependabot store, a Dependabot run fails on
+  configuration) and setup or runner failures (a failed
+  install, the 15-minute job timeout) still turn the check red.
+- `fail` and `manual-review` are the outcomes `enforce` mode would have
+  produced (`decideEnforceOutcome`). In `comment-only` mode they are only
+  counted in `QA_STATS` and drive nothing. `enforce` mode is still in the code;
+  setting `REVIEW_MODE: enforce` would make the check fail on a `blocker` or
+  `major` finding, on `manual-review` and on an incomplete review.
+- The review body does not show a gate outcome. It shows the findings, how
+  much of the pull request the model read, and, when they apply, advice for the
+  human reviewer:
+  - the pull request touches a protected path (`DEFAULT_PROTECTED_PATTERNS` in
+    `verdict.ts`: workflows, the agent's own code, the schema and migrations,
+    the auth code, the dependency manifests including `pnpm-lock.yaml`)
+  - the diff budget dropped whole files
+  - the pull request is too large for a complete review (more files omitted
+    than a threshold), with a suggestion to split it
+- **Do not rename the job without updating the ruleset.** A required check is
+  matched by the job's `name:`. A renamed job never reports, so every pull
+  request waits on a check that never comes.
 
-These numbers are from `qa:calibration` and `qa:verdicts`, run against `main`
-on 2026-11-18. Re-run them for current figures (see
-[What to look at](#what-to-look-at-for-the-phase-2-decision)).
+## Limits
 
-| #59 criterion                                       | Now                                                                             | Met?          |
-| --------------------------------------------------- | ------------------------------------------------------------------------------- | ------------- |
-| 20+ PRs reviewed, 5+ backend, 5+ frontend           | 72 PRs (48 backend, 14 frontend)                                                | Yes           |
-| 80%+ of blocker/major findings real                 | 3 of 7 judged (43%)                                                             | No            |
-| minor/nit findings are useful, not noise            | 5 useful, 1 noise                                                               | Leaning yes   |
-| No finding on a file or line the model wasn't shown | Enforced in code since #141. Few runs log the counters yet                      | Not yet shown |
-| Runtime acceptable                                  | 27.5 s average, 303 s max, against a 15 min timeout                             | Yes           |
-| Enforce-mode outcome known for every PR             | Recorded on 2 runs                                                              | No            |
-| Same-commit disagreement known and low              | Findings changed on 6 of 20 re-reviewed commits (30%). Enforce outcome: no data | No            |
+- The review is LLM output over untrusted text: the pull request title,
+  description and diff. It can be steered, and it can miss defects.
+- The prompt has untrusted-input and steering rules, and steering findings are
+  capped at `minor`. A steered model could still relabel a real defect as
+  steering, which downgrades it; this is a known residual risk (see
+  `consolidateSteeringFindings` in `verdict.ts`). The finding is still shown.
+- Per-file truncation at 8,000 characters leaves the tail of a large patch
+  unread without raising the partial-coverage notice. Only omitted files raise
+  it.
+- Only a human approval is a control. The agent's check never approves, and
+  its findings are a second reader's comments.
 
-**What this means.** The volume criterion is met. The criteria that matter
-are not, and most of them could not be measured until today:
+## Why it is advisory
 
-- Finding IDs, the enforce-mode outcome and the verdict file (#143 to #146)
-  were merged on 2026-11-18.
-- Of the 56 findings posted so far, none has an ID. Only the 14 judged by hand
-  (the `legacy` rows) count, and 42 will never be judged.
-- **The real calibration sample starts now.** Count only runs from
-  2026-11-18 onward.
+Calibration of the agent's judged findings (reports on
+[#59](https://github.com/raymanguino/six7swe/issues/59), 2026-12-14) shows its
+check is not reliable enough to block a merge:
 
-**Two early signals to watch:**
+| Measure                                              | Result                                            | Target                      |
+| ---------------------------------------------------- | ------------------------------------------------- | --------------------------- |
+| Blocker/major precision, prompt v7                   | 6 real of 9 (66.7%)                               | 80% (`PRECISION_TARGET`)    |
+| Blocker/major precision, all prompt versions         | 24 real of 51 (47.1%, 1 unsure excluded)          | 80% (`PRECISION_TARGET`)    |
+| Recall on pull requests read independently           | 0 of 2 defects found, over 3 pull requests        |                             |
+| Enforce-mode outcome changed on a re-reviewed commit | 6 of 17 commits (35.3%)                           | a few percent at most (#59) |
+| Findings changed on a re-reviewed commit             | 15 of 37 commits (40.5%)                          |                             |
+| Would have blocked if enforced                       | 110 of 184 reviews (59.8%); 91 were manual-review |                             |
 
-1. **Precision.** Four of the five wrong findings came from the model judging
-   code it was not shown: a function body outside the diff, a library default,
-   or a line outside the patch context. If precision stays low on the new
-   sample, change the prompt or the context. Don't flip.
-2. **Variance.** 30% of re-reviewed commits got a different set of findings,
-   with no code change. A gate whose verdict changes on a re-run is not ready.
+- **The check is advisory because its findings are not precise enough.** Fewer
+  than half of all judged blocker/major findings were real.
+- **The main failure mode is judging code outside the diff.** Wrong findings
+  assume the body of a function, a library default or a caller the model was
+  not shown. Findings about unseen code are capped at `minor`, but wrong `major`
+  findings also come from misreading code the model was shown.
+- **The same commit gets different findings.** A second review of the same,
+  unchanged commit (for example after a later push or an `edited` event)
+  changed the enforce-mode outcome on 35.3% of commits (6 of 17) and the
+  findings on 40.5% (15 of 37). A check whose result changes between reviews of
+  the same code cannot gate a merge.
+- **Recall is low.** The agent missed both real defects found on the pull
+  requests read independently. A blocking check only adds value if it replaces
+  a human review, and while a human approves every pull request it would add
+  little beyond an extra admin bypass when a finding is wrong.
+- **Enforcing would also be noisy.** Every Dependabot pull request touches
+  `pnpm-lock.yaml`, so each would be `manual-review`, and so would any pull
+  request whose diff drops whole files.
 
-## Finishing #59
+## Calibration tools
 
-### 1. Build the sample
+`backend/qa/verdicts.json` holds the hand-judged findings and the ground truth
+for pull requests read independently. The scripts work, and nothing runs them
+on a schedule. All commands run from the repository root. Every command except
+`--check` and `--offline` needs a token in `GH_TOKEN` or `GITHUB_TOKEN`
+(read-only **Actions** and **Pull requests**, or `GH_TOKEN=$(gh auth token)`).
+GitHub deletes workflow logs after about 90 days, so a finding not synced
+inside that window cannot be filled in later.
 
-Let ordinary pull request traffic run, and run [the routine](#the-routine)
-weekly. Before deciding, aim for all of these (a proposed bar; record it on
-#59 before you start):
+| Command                                                | What it does                                                                                                                                                                                                                   |
+| ------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `pnpm --filter @six7swe/backend qa:verdicts`           | Renders Markdown: blocker/major precision (overall and per prompt version), minor/nit usefulness, missed findings and recall, and how many posted findings have a verdict.                                                     |
+| `pnpm --filter @six7swe/backend qa:verdicts --sync`    | Adds a row to `verdicts.json` for each finding ID the runs logged that the file lacks. It never changes `verdict`, `sameAs` or `note`, which are filled in by hand.                                                            |
+| `pnpm --filter @six7swe/backend qa:verdicts --check`   | Validates the file only, without a token: unique IDs, `sameAs` on the same pull request and pointing at the first sighting, a verdict that fits the severity, `foundBy` crediting only `real` or `useful` findings.            |
+| `pnpm --filter @six7swe/backend qa:verdicts --offline` | Renders from the file alone, without a token or reading GitHub.                                                                                                                                                                |
+| `pnpm --filter @six7swe/backend qa:calibration`        | How often the agent would have blocked under `enforce` (blocking findings and `manual-review` by cause), how often the outcome changed across reviews of one commit, runtime, tokens, coverage and findings dropped by reason. |
 
-- **20 or more pull requests** reviewed since 2026-11-18, so every one has
-  finding IDs and an enforce-mode outcome
-- **15 or more judged `blocker`/`major` findings** on the current prompt
-  version. At 7 findings, a percentage doesn't tell you much.
-- **3 or more pull requests read independently**, `readIndependently: true`,
-  so misses and recall have a value
-- **Re-runs on 10 or more commits.** Re-run the job on commits that already
-  have a review: `gh run rerun <run-id>`, or **Re-run jobs** in Actions.
-  Organic re-runs are too rare to measure variance. Each re-run costs one
-  MiniMax call.
-
-### 2. Decide
-
-Flip when `qa:verdicts` and `qa:calibration`, over the new sample, show:
-
-- at least 80% blocker/major precision
-- an enforce-mode outcome that rarely changes between runs of the same commit:
-  #59 says a few percent at most
-- a would-have-blocked rate that is mostly real defects. Every
-  `manual-review` (a protected path or a dropped file) is a red check the
-  owner clears by hand.
-
-Before the flip, know these two consequences:
-
-- **Every Dependabot pull request touches `pnpm-lock.yaml`.** After the flip,
-  each one goes red and needs the admin bypass.
-- **About 22% of reviews so far dropped whole files.** Each of those becomes
-  `manual-review`.
-
-If either costs too much, change the protected-path list or the diff budget
-first. If precision misses the bar, these levers come first:
-
-- a prompt change: bump the prompt version (see
-  [When the review prompt changes](#when-the-review-prompt-changes)), which
-  starts a new per-version sample
-- treating `major` as non-blocking: `BLOCKING_SEVERITIES` in `verdict.ts`
-
-Post the numbers, and the decision, on #59.
-
-### 3. Flip
-
-In `.github/workflows/qa-review.yml`, change `REVIEW_MODE: comment-only` to
-`REVIEW_MODE: enforce`. The pull request is itself on a protected path, so it
-gets a red check. Merge it with the bypass. No ruleset change is needed.
-
-Then check the remaining #59 acceptance boxes on real pull requests:
-
-- red on a real defect, green on a clean one
-- red on a protected path even with no findings
-- the owner can merge a red-checked pull request with the bypass (moved here
-  from #58)
-- a push re-runs the check against the new head SHA
-
-### Rollback
-
-Pick one:
-
-- **Back to comment-only:** set `REVIEW_MODE` back to `comment-only` and
-  merge with the bypass.
-- **Disable the workflow:** **Actions -> QA Review -> Disable workflow**. A
-  check that never runs reads as passing.
-- **Remove the check:** delete `QA agent review` from the ruleset's required
-  checks.
-
-## The routine
-
-Do this weekly, or after each batch of merged pull requests. GitHub deletes
-workflow logs after about 90 days, and some are already gone. A finding not
-synced inside that window can no longer be filled in from its run.
-
-All commands run from the repository root. The ones that talk to GitHub need a
-token in `GH_TOKEN` or `GITHUB_TOKEN`: either a fine-grained token with
-read-only **Actions** and **Pull requests**, or `GH_TOKEN=$(gh auth token)`.
-GitHub sometimes answers `502` while the scripts page through runs. Run the
-command again.
-
-### 1. Pull in the new findings
-
-```sh
-pnpm --filter @six7swe/backend qa:verdicts --sync > out.md
-```
-
-- **What it adds:** one row in `backend/qa/verdicts.json` for every finding ID
-  a run logged that the file does not have yet. Each row is filled from the
-  review the agent posted for that commit: pull request, commit, severity,
-  file, line, message, coverage and prompt version.
-- **What it updates:** coverage and prompt version on existing rows, but only
-  when the run has a value.
-- **What it never changes:** `verdict`, `sameAs` or `note`.
-- **What it reports on stderr:** IDs it could not fill in. Either no agent
-  review showed them, or the reviews could not be read, in which case try
-  again later.
-- **How it writes:** it checks the result before writing and writes the file in
-  one step. Review the diff before committing.
-
-### 2. Judge the new rows
-
-In each new row in `findings`, fill in the three fields kept by hand:
-
-| Field     | What to put                                                                                                                                                                                                                             |
-| --------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `verdict` | For a `blocker` or `major` finding: `real`, `false positive` or `unsure`. For a `minor` or `nit` finding, or a steering finding (`"steering": true`): `useful`, `noise` or `unsure`. Leave it `null` when it is not judged yet.         |
-| `sameAs`  | If this finding re-raises one the agent already posted on an earlier commit of the same pull request, put the **first** sighting's `findingId` here. The row then inherits that verdict, so a finding is judged once. Otherwise `null`. |
-| `note`    | Why: for example "fixed in `abc1234`", or "the function body was outside the diff".                                                                                                                                                     |
-
-Don't edit the other fields; `--sync` owns them. In the note, say whether a
-wrong finding depended on code the model was not shown. That is the main
-pattern so far.
-
-### 3. Record what the pull request actually got wrong
-
-Precision says whether the agent's findings were right. It does not say what
-the agent missed. That needs ground truth: an entry in `groundTruth` for the
-pull request, listing its real defects. #59 needs a few of these (see
-[Build the sample](#1-build-the-sample)).
-
-| Field                                       | Meaning                                                                                                                                                                      |
-| ------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `readIndependently`                         | `true` only if you read the pull request for defects **without** looking at the agent's review first.                                                                        |
-| `defects[].id`                              | A short lowercase slug, unique in the file.                                                                                                                                  |
-| `defects[].severity`, `file`, `description` | The defect itself.                                                                                                                                                           |
-| `defects[].shownToModel`                    | Whether its file was in what the model was shown (the review's coverage line). A defect in a file the budget dropped is `missed (unseen)` and is not held against the agent. |
-| `defects[].foundBy`                         | The IDs, or legacy refs, of findings that reported it, each judged `real` or `useful`. Empty means the agent missed it.                                                      |
-
-Missed and recall are computed only over pull requests with
-`readIndependently: true`. The others are reported as "noticed only": a floor,
-not a measurement. Until at least one pull request is read independently, the
-report says Missed is "not measured".
-
-### 4. Check, render and publish
-
-```sh
-pnpm --filter @six7swe/backend qa:verdicts --check    # validates the file only
-pnpm --filter @six7swe/backend qa:verdicts > out.md   # renders the table, reconciled with the runs
-```
-
-- `--check` enforces the rules. IDs must be unique. `sameAs` must stay on the
-  same pull request and point at the first sighting. The verdict must fit the
-  severity. `foundBy` may only credit findings judged `real` or `useful`.
-- Commit `backend/qa/verdicts.json` through a pull request, like any change to
-  `main`.
-- After it merges, replace the "QA agent finding verdicts" comment on #59 with
-  `out.md`. Don't edit that comment by hand; it is a rendering of the file.
-
-`--offline` renders from the file alone, without reading GitHub.
-
-## What to look at for the phase 2 decision
-
-| Command          | What it reports                                                                                                                                                                                                                                            |
-| ---------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `qa:verdicts`    | Blocker and major **precision** (the #59 target is at least 80%), overall and per prompt version. **Usefulness** of the minor and nit findings. Missed, recall, and a reconciliation of how many posted findings have a verdict.                           |
-| `qa:calibration` | How often the agent **would have blocked** under `enforce`, split into blocking findings and `manual-review` by cause. How often the outcome changed when a commit was reviewed more than once. Runtime, tokens, coverage, and findings dropped by reason. |
-
-Both print Markdown on stdout, and both need the token. `qa:calibration`
-counts every run it can still read, including the ones from before the
-instrumentation. Its footer says how many runs it had to skip, for each
-missing field.
-
-## When the review prompt changes
-
-Findings are only comparable within one prompt version, so precision is reported
-per version. When the text of `backend/src/services/ai/prompts/prReview.ts`
-changes, add a row to `REVIEW_PROMPT_VERSIONS` in
-`backend/src/domain/qa/promptVersion.ts`, and update the hash pinned in its
-test. If you forget the bump, the test fails.
-
-## Legacy rows
-
-The 14 findings judged before findings had IDs are kept in `legacy` as
-`legacy-1` to `legacy-14`. They count towards precision and usefulness, but they
-have no run data, and their coverage and prompt version were reconstructed by
-hand. New judgements go in `findings`, not `legacy`.
-
-## Housekeeping
-
-- **Unused secrets.** The Actions secrets include `QA_REVIEWER_TOKEN` and
-  `QA_APP_PRIVATE_KEY`, and the workflow reads neither.
-  - `QA_APP_PRIVATE_KEY` is the GitHub App key from #52. It is only needed
-    for the optional "phase 2.5" visible approval.
-  - Any workflow a same-repository pull request edits can read every Actions
-    secret. A durable credential that nothing uses is pure exposure. Delete
-    `QA_REVIEWER_TOKEN`, and the app key too unless phase 2.5 is planned.
-- **The workflow file is controlled by the pull request.** On a
-  `pull_request` event, GitHub runs the workflow from the PR's merge ref. A
-  pull request can edit `qa-review.yml` to skip the gate. The protected-path
-  rule makes that pull request `manual-review` after the flip, but the edited
-  workflow decides its own exit code. This is accepted for a solo repository
-  (#51, #57).
+Known limit: `readRun` in `backend/scripts/qa-runs.ts` reads
+`/actions/runs/{id}/jobs` without `filter=all`, so re-running a review replaces
+the original attempt's stats instead of adding a second review. Re-runs do not
+move the variance count.
