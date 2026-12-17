@@ -10,3 +10,4 @@ Engineering docs for six7swe. The repo's root `README.md` is the overview; the f
 | [qa-agent.md](./qa-agent.md) | The pull request review agent: what it does and how it is run | Contributors, maintainer |
 | [SECURITY.md](./SECURITY.md) | The credential rotation checklist | Maintainer |
 | [linkedin-logged-out-filters.md](./linkedin-logged-out-filters.md) | Which URL filters LinkedIn's logged-out job search honours | Job hunter contributors |
+| [decisions.md](./decisions.md) | Short decision records: context, decision, consequence, and the issue or pull request | Contributors |

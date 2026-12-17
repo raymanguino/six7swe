@@ -119,7 +119,8 @@ pull request opened / pushed / edited / reopened / marked ready
 
 Calibration of the agent's judged findings (reports on
 [#59](https://github.com/raymanguino/six7swe/issues/59), 2026-12-14) shows its
-check is not reliable enough to block a merge:
+check is not reliable enough to block a merge (decision record:
+[The QA agent stays advisory](./decisions.md#the-qa-agent-stays-advisory)):
 
 | Measure                                              | Result                                            | Target                      |
 | ---------------------------------------------------- | ------------------------------------------------- | --------------------------- |
