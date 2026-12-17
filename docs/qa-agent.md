@@ -40,8 +40,8 @@ pull request opened / pushed / edited / reopened / marked ready
   patched. When the budget cannot cover everything, files are kept in this
   order:
   - pinned files first (`.github/**`, `.railway/**`, `.claude/**`, agent
-    instruction files such as `CLAUDE.md`, `package.json` and similar manifests,
-    and the auth code; see `isPinnedPath`)
+    instruction files such as `CLAUDE.md`, `package.json`, `railway.json`, Dockerfiles, and the auth
+    code; see `isPinnedPath`)
   - then tier 0, runtime source (`src/**`, `scripts/**`) that is not a test
   - tier 1, schema, migrations and configuration
   - tier 2, tests, fixtures and snapshots
