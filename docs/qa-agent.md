@@ -19,7 +19,7 @@ pull request opened / pushed / edited / reopened / marked ready
          sanitizes them against what the model was shown, decides the gate
                                                backend/src/domain/qa/verdict.ts
          posts one review with GITHUB_TOKEN, logs one QA_STATS line
-       exit 1 only when the gate blocks        never for a finding in comment-only mode
+       exit 1 on a blocking gate (enforce only), a configuration error, or a setup/runner failure
 ```
 
 - **Triggers.** `opened`, `synchronize`, `reopened`, `ready_for_review` and
@@ -33,15 +33,17 @@ pull request opened / pushed / edited / reopened / marked ready
   fetched or executed. This is defence in depth, not a hard boundary: the
   trigger is `pull_request`, so GitHub reads `qa-review.yml` itself from the
   pull request's merge ref, and a same-repository pull request that edits it
-  can change the checkout ref or the exit-code mapping. That is why `.github/**`
-  is a protected path and why human review is the real control.
+  can change the checkout ref or the exit-code mapping. That is why
+  `.github/workflows/**` and `.github/actions/**` are protected paths and why
+  human review is the real control.
 - **The diff is bounded and tiered.** `REVIEW_DIFF_BUDGET` in `diff.ts` allows
   8,000 characters per file and 60,000 in total. Lockfiles are listed but never
   patched. When the budget cannot cover everything, files are kept in this
   order:
   - pinned files first (`.github/**`, `.railway/**`, `.claude/**`, agent
-    instruction files such as `CLAUDE.md`, `package.json`, `railway.json`, Dockerfiles, and the auth
-    code; see `isPinnedPath`)
+    instruction files `CLAUDE.md` and `AGENTS.md`, `package.json`,
+    `railway.json`, Dockerfiles, any `auth/` directory, and `routes/access.ts`,
+    `plugins/auth.ts` and `domain/jobHunt/identity.ts`; see `isPinnedPath`)
   - then tier 0, runtime source (`src/**`, `scripts/**`) that is not a test
   - tier 1, schema, migrations and configuration
   - tier 2, tests, fixtures and snapshots
@@ -77,8 +79,9 @@ pull request opened / pushed / edited / reopened / marked ready
   `Lint, test and build`. For a configured run, every outcome of the review
   exits 0: `decideGate` returns `pass`, or `fail-closed` when the review could
   not be completed, and neither fails the check. Configuration errors (a missing
-  `MINIMAX_API_KEY`, `GITHUB_TOKEN` or `PR_HEAD_SHA`, for example on a
-  Dependabot run without the secret) and setup or runner failures (a failed
+  `MINIMAX_API_KEY`, `GITHUB_TOKEN` or `PR_HEAD_SHA`; for example, if the
+  secret is missing from the Dependabot store, a Dependabot run fails on
+  configuration) and setup or runner failures (a failed
   install, the 15-minute job timeout) still turn the check red.
 - `fail` and `manual-review` are the outcomes `enforce` mode would have
   produced (`decideEnforceOutcome`). In `comment-only` mode they are only
@@ -133,10 +136,11 @@ check is not reliable enough to block a merge:
   assume the body of a function, a library default or a caller the model was
   not shown. Findings about unseen code are capped at `minor`, but wrong `major`
   findings also come from misreading code the model was shown.
-- **The same commit gets different findings.** With no code change, a re-run
-  produces a different set of findings about 40% of the time and a different
-  enforce-mode outcome about 35% of the time. A check whose result changes on a
-  re-run cannot gate a merge.
+- **The same commit gets different findings.** A second review of the same,
+  unchanged commit (for example after a later push or an `edited` event)
+  changed the enforce-mode outcome on 35.3% of commits (6 of 17) and the
+  findings on 40.5% (15 of 37). A check whose result changes between reviews of
+  the same code cannot gate a merge.
 - **Recall is low.** The agent missed both real defects found on the pull
   requests read independently. A blocking check only adds value if it replaces
   a human review, and while a human approves every pull request it would add
