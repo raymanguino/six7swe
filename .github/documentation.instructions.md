@@ -1,6 +1,6 @@
 ---
 description: Keep README and docs in sync with behavior changes
-applyTo: "README.md,**/README.md,docs/**/*.md,CLAUDE.md"
+applyTo: 'README.md,**/README.md,docs/**/*.md,CLAUDE.md'
 ---
 
 # Documentation Update Expectations
