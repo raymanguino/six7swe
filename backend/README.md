@@ -175,23 +175,9 @@ database once to rebuild it from the history.
 
 ### Database access lockdown
 
-Supabase grants the `anon` and `authenticated` roles full privileges on every table in `public`,
-and row level security is off unless it is turned on. Since the frontend ships the anon key in
-the browser bundle, that would leave the job-hunter tables (users and their email addresses
-among them) readable and writable by anyone, without authenticating.
-
-`db:secure` turns row level security on for every application table and revokes the
-`anon` and `authenticated` grants. No policies are created, so the default is to deny every
-row. Function execution is revoked as well, since a function in an exposed schema is an RPC
-endpoint that the anon key could otherwise call. The backend connects as a runtime role that
-`db:secure` creates and admits per table (`docs/deployment.md`, "Database roles").
-
-**Run `db:secure` after every migration.** The Drizzle schema is the source of truth
-for the tables, but Drizzle ORM 0.33 cannot express row level security or role grants, so the
-rules live in `src/db/security.ts` and are applied separately. `db:reset` applies them
-automatically, and the Railway deploy runs `db:migrate` followed by `db:secure`.
-
-See [`docs/security.md`](../docs/security.md) for the full rationale.
+`db:secure` enables row level security on every application table, revokes the `anon` and
+`authenticated` grants and function execution, and admits only the backend's runtime role with one
+policy per table. Run it after every migration; see [`docs/security.md`](../docs/security.md).
 
 ## Development
 

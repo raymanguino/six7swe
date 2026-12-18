@@ -12,8 +12,14 @@ routes, and `requireAuthenticatedUser` answers 401 for any other route without a
 that matches no route gets the 404 handler, whatever token was sent.
 
 Auth verifies Supabase JWTs against the project's JWKS (`backend/src/services/auth/`).
-`AUTH_DEV_BYPASS=true` is for local use only. The identity key is the token's `sub` (`auth_id`),
+`AUTH_DEV_BYPASS=true` is for local use only: loading the auth config throws when it is set with
+`NODE_ENV=production` (`backend/src/config/auth.ts`). The identity key is the token's `sub` (`auth_id`),
 not the email.
+
+### Public routes
+
+These opt out with `PUBLIC_ROUTE`: `GET /`, `GET /resume`, `POST /contact`, chat, `POST /fitcheck`
+and `POST /mcp/public`. Everything else needs a verified token.
 
 ## The owner gate
 
@@ -36,7 +42,8 @@ declares no access mode is treated as `service`.
 
 Each key opens only its own routes: another mode's key gets 401. Keys are at least 32 characters,
 must differ from each other (`knowledge/src/config/env.ts`), and are compared in constant time.
-An `mcp` request with any query string is rejected, so a key never lands in logs.
+An `mcp` request with any query string is rejected, so a key passed in a URL never works. (The
+request URL is logged before that check runs, so this keeps keys out of URLs, not out of logs.)
 
 ## Database lockdown
 
@@ -64,40 +71,47 @@ Railway pre-deploy runs `db:deploy` (`db:migrate`, then `db:secure`). See [`depl
 
 - `GET /` returns only `getSafeEnv()`: `NODE_ENV`, `PORT` and `HOST`
   (`backend/src/config/env.ts`).
-- The logger removes `req.headers.authorization`, `x-api-key`, `x-brain-key` and `set-cookie`
-  (`backend/src/util/logError.ts`).
-- `redactSecrets` masks secret formats in upstream error bodies (`backend/src/util/redact.ts`).
-- Env files other than `backend/.env.example` are gitignored.
+- The backend logger removes `req.headers.authorization`, `x-api-key` and `set-cookie`
+  (`backend/src/util/logError.ts`). The knowledge logger removes `authorization` and
+  `x-knowledge-key` (`knowledge/src/app.ts`).
+- Error text is scrubbed before it is logged or returned: `describeError` in both services
+  (`backend/src/util/describeError.ts`, `knowledge/src/lib/describeError.ts`), and `redactSecrets`
+  in both (`backend/src/util/redact.ts`, `knowledge/src/lib/redact.ts`). The backend's version
+  masks known secret formats in upstream error bodies after truncating them to 500 characters, so
+  it is not a guarantee that every key is masked.
+- Any `.env.example` is tracked; other env files are gitignored.
 
 ## Risk scan before search
 
 Every document ingested by the knowledge service is scanned before it can be retrieved
 (`knowledge/src/services/risk/`): deterministic pattern checks, plus a model pass when a model is
-configured. A document with any finding becomes `needs_review` and is not served until the owner
-approves it. The scan never reports a document clean when it could not look: a model failure adds
-a `scan_failed` finding and holds the document. Retrieval reads only `ready` documents.
+configured. Production refuses `RISK_SCANNER=none` (`knowledge/src/config/env.ts`). A document
+with any finding becomes `needs_review` and is not served until the owner approves it. The scan
+never reports a document clean when it could not look: a model failure adds a `scan_failed`
+finding and holds the document. Retrieval reads only `ready` documents. A document that predates
+the scan stays searchable until the boot backfill scans it.
 
 ## Rate limits and daily caps
 
-- Chat: 10 requests a minute per client (`backend/src/routes/chatRateLimit.ts`).
-- Fit check: 5 a minute, plus per-client and global daily caps
-  (`FITCHECK_CLIENT_DAILY_CAP`, `FITCHECK_DAILY_CAP`).
-- Public MCP (`POST /mcp/public`): a per-client rate limit, and `search_background` calls capped
-  per UTC day, globally and per client (`backend/src/config/publicMcp.ts`). Only a few searches
-  a day are recorded in the eval set.
-
-The daily caps live in process memory: the backend runs one replica, and a restart resets the day.
+- Chat, the fit check and `POST /mcp/public` are rate limited per client
+  (`backend/src/routes/chatRateLimit.ts`, `fitcheckRateLimit.ts`, `backend/src/config/publicMcp.ts`).
+- The fit check has per-client and global daily caps (`FITCHECK_CLIENT_DAILY_CAP`,
+  `FITCHECK_DAILY_CAP`). `search_background` is capped per UTC day, globally and per client, and
+  only a few searches a day are recorded in the eval set.
+- `POST /contact` and `GET /resume` have no rate limit today.
 
 ## Tests that enforce this
 
 | Rule | Test |
 |---|---|
-| Health route exposes no secrets | `backend/src/__tests__/env.test.ts` |
+| Route access (private by default) | `backend/src/__tests__/auth/accessControl.test.ts` |
+| `AUTH_DEV_BYPASS` production guard | none yet (`backend/src/config/auth.ts`) |
+| Safe-env allowlist (`getSafeEnv`) | `backend/src/__tests__/env.test.ts` |
 | Secret masking | `backend/src/__tests__/util/redact.test.ts` |
 | Lockdown statements and grants | `backend/src/__tests__/db/security.test.ts`, `lockdownStatements.test.ts` |
 | Lockdown on a real database | `backend/src/__tests__/db/lockdown*.integration.test.ts` |
 | Runtime and worker roles | `backend/src/__tests__/db/appRole.test.ts`, `workerRole.test.ts` |
 | Owner gate and proxy | `backend/src/__tests__/routes/knowledgeProxy.test.ts` |
-| Key separation | `knowledge/src/__tests__/app.test.ts` |
+| Key separation | `knowledge/src/__tests__/app.test.ts`, `mcp.test.ts`, `env.test.ts` |
 | Risk scan | `knowledge/src/__tests__/riskScan.test.ts` |
 | Rate limits and caps | `chatRateLimit.test.ts`, `fitcheckRateLimit.test.ts`, `publicMcp.test.ts` (in `backend/src/__tests__/routes/`) |
