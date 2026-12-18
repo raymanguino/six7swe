@@ -551,7 +551,7 @@ imports:
   for a profile in `JOB_REFRESH_PROFILE_IDS` whose last refresh is older than the interval. With
   no worker running, a queued refresh stays `PENDING` until stale-claim recovery fails it
   after an hour. `pnpm jobs:refresh -- --profile <id>` queues one by hand. The API no longer needs Chrome,
-  but it still ships in the backend image the worker shares (see `DEPLOYMENT.md`).
+  but it still ships in the backend image the worker shares (see `deployment.md`).
 
 ## QA agent
 

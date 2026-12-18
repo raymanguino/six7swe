@@ -257,4 +257,4 @@ page's content is static: edit `frontend/src/content/`.
 
 ## Deployment
 
-For deploying this project to Railway, including service configuration and production environment variables, see [DEPLOYMENT.md](../DEPLOYMENT.md).
+For deploying this project to Railway, including service configuration and production environment variables, see [deployment.md](deployment.md).

@@ -68,13 +68,13 @@ pnpm build
 pnpm preview
 ```
 
-Production does not use `vite preview`: Railway builds `dist` and serves it with Railpack's Caddy (see `DEPLOYMENT.md`).
+Production does not use `vite preview`: Railway builds `dist` and serves it with Railpack's Caddy (see `docs/deployment.md`).
 
 ## Railway Deployment
 
 This frontend is configured to deploy on Railway as part of a monorepo setup.
 The Railway configuration is the `frontend` service in `.railway/railway.ts` at the
-repository root, applied with `railway config apply` (see `DEPLOYMENT.md`).
+repository root, applied with `railway config apply` (see `docs/deployment.md`).
 
 Set `VITE_API_URL`, `VITE_SUPABASE_URL` and `VITE_SUPABASE_ANON_KEY` on the
 Railway service.

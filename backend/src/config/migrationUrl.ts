@@ -33,4 +33,4 @@ export function dropMigrationUrl(env: Record<string, string | undefined> = proce
 export const MIGRATION_URL_WARNING =
   `${MIGRATION_URL_VARIABLE} was set when this process started. It was removed, but the ` +
   'process environment still holds it: start the process with ' +
-  `\`env -u ${MIGRATION_URL_VARIABLE}\` (see DEPLOYMENT.md).`;
+  `\`env -u ${MIGRATION_URL_VARIABLE}\` (see docs/deployment.md).`;

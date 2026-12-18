@@ -3,7 +3,7 @@
 > **Status:** Required action. Six live credentials were exposed through an
 > unauthenticated endpoint and were read into an AI assistant session.
 > Rotate every item below. Items 4 and 4a take effect only through a deploy:
-> follow `DEPLOYMENT.md`, "Database roles", in order.
+> follow `deployment.md`, "Database roles", in order.
 
 ---
 
@@ -29,11 +29,11 @@ invalidate a value that has already been disclosed.
 
 | # | Variable | Scope | Rotate at | Update where |
 |---|---|---|---|---|
-| 1 | `MINIMAX_API_KEY` | minimax.io | Account → API keys → revoke + regenerate | `backend/.env`, Railway backend variables, then redeploy job-worker and knowledge (`DEPLOYMENT.md`, "Variable sources and references") |
+| 1 | `MINIMAX_API_KEY` | minimax.io | Account → API keys → revoke + regenerate | `backend/.env`, Railway backend variables, then redeploy job-worker and knowledge (`deployment.md`, "Variable sources and references") |
 | 2 | `RESEND_API_KEY` | resend.com | Account → API Keys → revoke + regenerate | `backend/.env`, Railway backend variables |
 | 3 | `SUPABASE_SECRET_KEY` | Supabase project | Project → Settings → API Keys | Railway backend variables (if still set) |
-| 4 | `DATABASE_MIGRATION_URL` (owner `postgres` password) | Supabase project | Project → Settings → Database → reset password, **after** the cutover deploy is healthy (`DEPLOYMENT.md`, "Database roles", step 6): the running app uses the old owner password until then | `backend/.env.remote`, Railway backend variables |
-| 4a | `DATABASE_URL` (runtime role `six7swe_app` password) | The URL itself; no dashboard reset | Generate a new password (`openssl rand -hex 32`) and put it in the URL; the next deploy's pre-deploy sets it on the role; afterwards check the old password is rejected (`DEPLOYMENT.md`, "Database roles") | `backend/.env`, Railway backend variables |
+| 4 | `DATABASE_MIGRATION_URL` (owner `postgres` password) | Supabase project | Project → Settings → Database → reset password, **after** the cutover deploy is healthy (`deployment.md`, "Database roles", step 6): the running app uses the old owner password until then | `backend/.env.remote`, Railway backend variables |
+| 4a | `DATABASE_URL` (runtime role `six7swe_app` password) | The URL itself; no dashboard reset | Generate a new password (`openssl rand -hex 32`) and put it in the URL; the next deploy's pre-deploy sets it on the role; afterwards check the old password is rejected (`deployment.md`, "Database roles") | `backend/.env`, Railway backend variables |
 | 5 | Second Supabase project password | Supabase project (us-west-2) | Project → Settings → Database → reset password | `backend/.env` (remove if unused) |
 | 6 | ~~MCP `x-brain-key`~~ (retired) | MCP edge function | Open-brain MCP server → key management: **revoke** it | Nothing reads it since #213 removed the open-brain MCP client and every `MCP_PORTFOLIO_*` variable. Revoke the key, and delete any `MCP_*` line left in `backend/.env` or Railway |
 
@@ -46,7 +46,7 @@ invalidate a value that has already been disclosed.
 `SUPABASE_SECRET_KEY` and `SUPABASE_STORAGE_BUCKET` used to sit in
 `backend/.env` and **nothing read them** — `@supabase/supabase-js` is not a
 dependency, and the resume is served from `backend/public/` on the local
-filesystem. `DEPLOYMENT.md` previously described a Storage-based resume flow
+filesystem. `deployment.md` previously described a Storage-based resume flow
 that does not exist in the code.
 
 They have been removed from `backend/.env`, `backend/.env.remote` and
@@ -124,7 +124,7 @@ schema-scoped form leaves the built-in EXECUTE privilege in place.
 
 The backend connects as a runtime role that owns nothing; `db:secure` creates
 it and admits it with one policy per table (`backend/src/db/appRole.ts`;
-`DEPLOYMENT.md`, "Database roles").
+`deployment.md`, "Database roles").
 
 ### Running it
 
@@ -137,7 +137,7 @@ pnpm run db:secure -- --remote    # the hosted database
 source of truth for the tables, but Drizzle ORM 0.33 cannot express row level
 security, role grants or the runtime role, so the rules live in
 `backend/src/db/security.ts` (the runtime role in `backend/src/db/appRole.ts`;
-see `DEPLOYMENT.md`, "Database roles") and have to be applied separately. `db:reset` applies them automatically, and
+see `deployment.md`, "Database roles") and have to be applied separately. `db:reset` applies them automatically, and
 the backend's Railway `preDeployCommand` (`.railway/railway.ts`) runs `db:deploy`,
 which runs `db:migrate` followed by `db:secure`.
 
