@@ -16,6 +16,7 @@
     "lint": "pnpm build:types && eslint .",
     "lint:fix": "pnpm build:types && eslint . --fix",
     "format": "prettier --write \"**/*.{ts,tsx,js,json,md}\"",
+    "check:links": "node scripts/check-md-links.mjs",
     "format:check": "prettier --check \"**/*.{ts,tsx,js,json,md}\"",
     "build": "pnpm --filter @six7swe/backend build && pnpm --filter @six7swe/knowledge build && pnpm --filter @six7swe/frontend build",
     "build:types": "pnpm --filter @six7swe/knowledge-types build",
