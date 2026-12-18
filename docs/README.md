@@ -5,10 +5,11 @@ Engineering docs for six7swe. The repo's root `README.md` is the overview; the f
 | Doc | What it holds | For |
 |---|---|---|
 | [setup.md](./setup.md) | Local setup: dependencies, Supabase, env files, the knowledge service, the job hunter, resetting the database | Anyone running the project locally |
-| [architecture.md](./architecture.md) | The two products, the backend layout, data flow and boundaries | Contributors |
+| [architecture.md](./architecture.md) | System overview: the two products and their boundary, auth, frontend routes, backend modules, the data layer | Contributors |
 | [rag-pipeline.md](./rag-pipeline.md) | How the owner's background is ingested, retrieved, reranked and cached, its consumers, the eval set and the abuse limits | Contributors |
 | [deployment.md](deployment.md) | Railway services, production environment variables, changing Railway config | Whoever deploys |
 | [qa-agent.md](./qa-agent.md) | The pull request review agent: what it does and how it is run | Contributors, maintainer |
 | [SECURITY.md](./SECURITY.md) | The credential rotation checklist | Maintainer |
-| [linkedin-logged-out-filters.md](./linkedin-logged-out-filters.md) | Which URL filters LinkedIn's logged-out job search honours | Job hunter contributors |
+| [job-hunter.md](./job-hunter.md) | The job hunter: the refresh pipeline, the queue and scraper worker, rescores, the per-run date range, criteria filtering, named geoIds and scoring | Job hunter contributors |
+| [linkedin-logged-out-filters.md](./linkedin-logged-out-filters.md) | Which URL filters LinkedIn's logged-out job search honours, and how results are loaded | Job hunter contributors |
 | [decisions.md](./decisions.md) | Short decision records: context, decision, consequence, and the issue or pull request | Contributors |
