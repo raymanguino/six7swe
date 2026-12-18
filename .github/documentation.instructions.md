@@ -1,6 +1,6 @@
 ---
 description: Keep README and docs in sync with behavior changes
-applyTo: 'README.md,**/README.md,docs/**/*.md,CLAUDE.md'
+applyTo: '**/README.md,**/CLAUDE.md,docs/**/*.md'
 ---
 
 # Documentation Update Expectations
@@ -16,7 +16,7 @@ This rule configures the AI to proactively keep documentation in sync with code 
   - User-visible behavior, workflows, or error messages
   - Seeding, migration, or example data that is referenced in docs
 - The AI should assume relevant docs may live in:
-  - `README.md` or `README*.md` files
+  - `README.md` files (root and per package)
   - `docs/**` (including architecture docs like `docs/architecture.md`)
   - Any `*.md` or `*.mdx` files close to the changed code (same package, feature, or directory)
 
@@ -25,7 +25,7 @@ This rule configures the AI to proactively keep documentation in sync with code 
 When assisting with changes that meet the criteria above, the AI should:
 
 1. **Search for relevant docs**
-   - Look for `README*.md` at the repo root and in affected packages/directories.
+   - Look for `README.md` at the repo root and in affected packages/directories.
    - Look under `docs/**` for files likely related to the change (e.g. architecture, API, or feature docs).
 
 2. **Decide if a doc change is needed**

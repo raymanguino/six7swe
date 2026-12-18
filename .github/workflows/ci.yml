@@ -64,7 +64,9 @@ jobs:
 
       # Relative Markdown links and #anchors must resolve (scripts/check-md-links.mjs).
       - name: Check Markdown links
-        run: pnpm check:links
+        run: |
+          pnpm test:links
+          pnpm check:links
 
       # CI never applies the Railway config; this only catches a file that would fail to plan.
       - name: Type-check Railway config
