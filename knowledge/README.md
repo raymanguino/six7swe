@@ -218,9 +218,9 @@ railway config plan    # read-only: what would change
 railway config apply   # plans again, asks for confirmation, then applies
 ```
 
-An apply is declarative: a service, variable or domain that exists in Railway but not in the file is deleted. Read the plan before applying. See DEPLOYMENT.md, "Changing Railway config", for the one-time CLI setup.
+An apply is declarative: a service, variable or domain that exists in Railway but not in the file is deleted. Read the plan before applying. See docs/deployment.md, "Changing Railway config", for the one-time CLI setup.
 
-> **Windows:** `railway config plan` and `apply` fail with "This version of railway/iac requires Railway CLI 5.42.1 or newer" even on a newer CLI. The SDK checks the version by running `$_` (or `railway`) without a shell, and the npm `railway`/`railway.cmd` shim can't be run that way. Call the native binary instead, or point `$_` at it, as DEPLOYMENT.md shows. This is tracked in #116.
+> **Windows:** `railway config plan` and `apply` fail with "This version of railway/iac requires Railway CLI 5.42.1 or newer" even on a newer CLI. The SDK checks the version by running `$_` (or `railway`) without a shell, and the npm `railway`/`railway.cmd` shim can't be run that way. Call the native binary instead, or point `$_` at it, as docs/deployment.md shows. This is tracked in #116.
 
 Code pushes to `main` that touch `knowledge/` (or the root `package.json`, `pnpm-lock.yaml`, `pnpm-workspace.yaml` or `tsconfig.base.json`) redeploy the service as usual.
 
@@ -272,7 +272,7 @@ Don't set `LOCAL_FILE_STORE_DIR` (local store only) or `KNOWLEDGE_TEST_DATABASE_
 1. In the Supabase project, check that pgvector 0.8 or later is available (**Database → Extensions → vector**). The first migration enables it in the `extensions` schema, so you don't need to enable it by hand.
 2. Create the Storage bucket `portfolio-files` (or your `STORAGE_BUCKET`) and make sure it is **private**. The service doesn't create it.
 3. Run `railway config plan` and check that it only adds the `@six7swe/knowledge` service and its variables, with nothing destructive. Then run `railway config apply`.
-4. Set the rest of the first table on the new service. `railway.ts` references `KNOWLEDGE_SERVICE_KEY`, `KNOWLEDGE_OWNER_KEY`, `OWNER_AUTH_ID`, `SUPABASE_URL` and the MiniMax keys from the backend: set them there before step 3 (`DEPLOYMENT.md`, "Variable sources and references").
+4. Set the rest of the first table on the new service. `railway.ts` references `KNOWLEDGE_SERVICE_KEY`, `KNOWLEDGE_OWNER_KEY`, `OWNER_AUTH_ID`, `SUPABASE_URL` and the MiniMax keys from the backend: set them there before step 3 (`docs/deployment.md`, "Variable sources and references").
 5. Deploy (push to `main`, or redeploy from the dashboard). The pre-deploy step runs the migrations, and Railway waits for `GET /health` to return 200 before switching traffic.
 6. Smoke-test from inside the private network. The service has no public domain, so you can't curl it from your laptop, and `railway run` runs commands on your machine, so it can't reach `*.railway.internal` either. Open a shell in the backend's container with `railway ssh` (select the backend service; this needs an SSH key registered with Railway), then run:
 

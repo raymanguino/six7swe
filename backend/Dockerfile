@@ -7,7 +7,7 @@
 #
 # The image keeps dev dependencies on purpose. `db:migrate`, `db:secure` and `jobs:refresh` run
 # through `tsx`, and Railway runs the pre-deploy command and the cron inside this image.
-# See DEPLOYMENT.md, "Chrome for the job scraper" and "Running the Backend Image Locally".
+# See docs/deployment.md, "Chrome for the job scraper" and "Running the Backend Image Locally".
 
 # Exact tag plus multi-arch index digest: reproducible, and Dependabot bumps both together.
 # It must satisfy `engines.node` in the root package.json.

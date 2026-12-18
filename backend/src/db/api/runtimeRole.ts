@@ -6,7 +6,7 @@ import { WORKER_ROLE_MARKER } from '../workerRole';
 /**
  * Throws when the server's own connection (`DATABASE_URL`) holds owner rights:
  * a superuser, an RLS bypass, membership in the owner, or ownership of a
- * `public` object (DEPLOYMENT.md, "Database roles").
+ * `public` object (docs/deployment.md, "Database roles").
  */
 export async function assertConnectionRoleIsSafe(): Promise<void> {
   await assertRuntimeRoleIsSafe(db.$client, OWNER_ROLE);

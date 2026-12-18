@@ -75,7 +75,7 @@ servers), see [docs/setup.md](docs/setup.md).
 ## Deployment
 
 For Railway deployment instructions and production configuration, see
-`DEPLOYMENT.md`.
+`docs/deployment.md`.
 
 ## License
 
