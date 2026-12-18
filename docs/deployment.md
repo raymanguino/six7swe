@@ -316,7 +316,7 @@ Both steps connect as the table owner through `DATABASE_MIGRATION_URL` (see
 
 The two steps are in that order on purpose. `db:migrate` applies the migrations, and a table that
 a migration created starts out with the default Supabase grants, so `db:secure` has to run after
-it to turn row level security back on and revoke the public grants. `docs/security-model.md` describes
+it to turn row level security back on and revoke the public grants. `docs/security.md` describes
 what that does and why it matters.
 
 `db:migrate` does not prompt, so it is safe to run unattended.

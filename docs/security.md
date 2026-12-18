@@ -1,6 +1,8 @@
 # Security model
 
-How the system is protected today. To report a vulnerability, see [SECURITY.md](./SECURITY.md).
+How the system is protected today.
+
+To report a vulnerability, use "Report a vulnerability" on the repository's Security tab. Do not open a public issue.
 
 ## Routes are private by default
 
