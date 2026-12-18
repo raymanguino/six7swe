@@ -95,7 +95,7 @@ export default defineRailway(() => {
     // the image (coreutils).
     start: 'env -u DATABASE_MIGRATION_URL -u DATABASE_WORKER_URL pnpm start',
     // `db:deploy` migrates, then secures: a table a migration creates starts with the default
-    // Supabase grants, so `db:secure` must run after it (docs/SECURITY.md).
+    // Supabase grants, so `db:secure` must run after it (docs/security-model.md).
     preDeploy: 'pnpm db:deploy',
     deploy: { ...restartPolicy },
     replicas: { 'us-west2': 1 },

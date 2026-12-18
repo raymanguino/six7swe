@@ -191,7 +191,7 @@ for the tables, but Drizzle ORM 0.33 cannot express row level security or role g
 rules live in `src/db/security.ts` and are applied separately. `db:reset` applies them
 automatically, and the Railway deploy runs `db:migrate` followed by `db:secure`.
 
-See [`docs/SECURITY.md`](../docs/SECURITY.md) for the full rationale.
+See [`docs/security-model.md`](../docs/security-model.md) for the full rationale.
 
 ## Development
 
@@ -460,7 +460,7 @@ curl http://localhost:3000/job-hunt/jobs \
 
 ## Security
 
-See [`docs/SECURITY.md`](../docs/SECURITY.md) for the credential rotation checklist and incident notes.
+See [`docs/security-model.md`](../docs/security-model.md) for the security model, and [`docs/SECURITY.md`](../docs/SECURITY.md) to report a vulnerability.
 
 - Secrets live only in environment variables. Never commit `.env`.
 - The health check returns an **allowlist** of non-sensitive values (`NODE_ENV`, `PORT`, `HOST`). Never spread `process.env` into a response.
