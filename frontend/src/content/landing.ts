@@ -88,21 +88,12 @@ export const EXPERIENCE: Array<{
     period: '2024 - 2025',
     points: [
       {
-        summary: 'Designed and delivered new GraphQL APIs adopted by 1,500+ enterprise customers, replacing fragmented REST calls, cutting troubleshooting time from ~1 hour to minutes, and halving that category of support tickets.',
+        summary: 'Designed and delivered new GraphQL APIs adopted by hundreds of enterprise customers, replacing fragmented REST calls, cutting troubleshooting time from ~1 hour to minutes, and halving that category of support tickets.',
         accordion: {
           situation: 'Two overlapping APIs did the same job and each was broken differently: the legacy API filtered correctly but its patch state went stale, while the newer API kept state current but couldn\'t filter correctly. Customers built brittle workarounds, and support volume kept climbing.',
           approach: 'Ran working sessions with customers and support instead of redesigning blind, and found the root cause was the filtering behavior, not the API shape. Ruled out a third API, which would have added confusion, in favor of one shared filtering object.',
           technicalWork: 'Built a unified filtering object on a hybrid TypeScript/Node.js and Go backend, with its schema pinned to one commit and both services generating types from it so the contract couldn\'t drift. Shipped it as a non-breaking change, rewrote the public and internal docs, and worked with support to move customers across.',
           lessonsLearned: 'Ticket data tells you where the pain is, not why. Designing for how customers think, rather than how the backend is modeled, is what made adoption possible.',
-        },
-      },
-      {
-        summary: 'Rebuilt monitoring and alerting in four weeks, cutting alert noise by 70%; the alerting patterns were adopted as a baseline template by two other teams.',
-        accordion: {
-          situation: 'On-call engineers were burning hours per incident on noisy alerts funneled into a single Slack thread. Real incidents got buried under false positives, and the team had stopped trusting the on-call process.',
-          approach: 'Made the business case to win sprint capacity against feature work: the cost of slow incident response was higher than the cost of fixing it. Scoped ruthlessly to the signals that mattered for our incident patterns, error rate and p99 latency.',
-          technicalWork: 'Built Grafana/Prometheus instrumentation and alert rules, classified jobs by priority, routed alerts to separate channels by priority, and set paging rules so only high-priority issues paged after hours. Tuned thresholds and ran a dry-fire with the on-call rotation before rolling to production.',
-          lessonsLearned: 'Ship the 80% version fast and let real on-call data tell you what to add next. Next time I would run the dry-fire in week one: it caught two misconfigured thresholds.',
         },
       },
     ],
@@ -119,15 +110,6 @@ export const EXPERIENCE: Array<{
           approach: 'Settled the Kafka-versus-synchronous debate with data: I instrumented schema size, count and update frequency, which showed small, rare updates where consistency mattered more than throughput. Chose a central Redis cache over CDN or in-process caching after analyzing the read-heavy access pattern.',
           technicalWork: 'Took the registry from a hackathon prototype to production with versioned, idempotent synchronous writes and a high-availability Redis cache sharded by merchant id (cache-aside, invalidate on write, database fallback). When beta added a third-party dependency to the write path, I moved writes to a Kafka pipeline with stepped backoff and a dead-letter queue.',
           lessonsLearned: 'Not every system needs Kafka from day one. Measuring first avoided over-engineering, and when the data changed, so did the design.',
-        },
-      },
-      {
-        summary: 'Built a CLI that cut local database setup from hours to minutes, adopted organically across engineering, including a VS Code extension contributed by other engineers.',
-        accordion: {
-          situation: 'Reproducing production issues locally took hours of manual steps, tribal knowledge and inconsistent data snapshots, slowing debugging, onboarding and customer-facing fixes.',
-          approach: 'Interviewed engineers about where setup broke down, and compared a shared staging database, better-documented SQL dumps and full automation. Only automation scaled and stayed maintainable.',
-          technicalWork: 'Built a CLI that loads the schema and seeds a minimal but realistic dataset into local Postgres in one command, with flags for advanced scenarios. Socialized it with demos and docs rather than mandating it, then iterated on feedback.',
-          lessonsLearned: 'Developer tooling multiplies team velocity, and tools that solve a real pain spread on their own when you demo them instead of mandating them.',
         },
       },
     ],
