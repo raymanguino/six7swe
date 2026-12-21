@@ -65,5 +65,5 @@ with the same parameters as the search page and a `start` offset
   Loading ends early on an empty batch, a batch with no new job id, or a sign-in wall
   or error, keeping what was already found.
 - **Posting pages.** Each posting is then opened, three at a time with up to three
-  attempts, to read its description and criteria; a posting that cannot be read is
+  retries, to read its description and criteria; a posting that cannot be read is
   left out.

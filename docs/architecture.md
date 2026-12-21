@@ -10,8 +10,9 @@ PostgreSQL tables; the portfolio's background comes from the knowledge service.
   against search profiles. Everything it exposes lives under `/job-hunt/*` and
   requires authentication.
 
-The two share exactly one piece of business logic: the canonical job matcher.
-Everything else — schema, routes, services, tables — is product-specific.
+Both use the MiniMax client, the knowledge-service clients and the long-posting
+requirements extraction (`services/ai/roleRequirements.ts`); schema, routes and
+tables are product-specific.
 
 ## High-Level Overview
 
@@ -32,13 +33,14 @@ flowchart TB
 
   subgraph Portfolio["Portfolio product"]
     PRoutes["routes/portfolio.ts"]
-    PSvc["services/ai/\nchat, fitcheck, jobMatch"]
+    PSvc["services/ai/\nchat, fitcheck"]
     PContext["data/chatContext.ts\nretrieval"]
   end
 
   subgraph Hunter["Job Hunter product"]
     HRoutes["routes/jobHunt.ts"]
     HService["services/jobHunt/\njobRefreshService"]
+    HMatch["services/ai/\njobMatch"]
     HWorker["worker.ts\nscraper worker"]
     HFetcher["services/jobFetchers/\nPuppeteer"]
     HDomain["domain/jobHunt/\nscore, refresh, filtering, jobs"]
@@ -66,7 +68,7 @@ flowchart TB
   HService --> HDomain
   HWorker --> HService
   HWorker -- "worker only" --> HFetcher
-  HService --> PSvc
+  HService --> HMatch --> MiniMax
   HService --> Knowledge
   HService --> Drizzle --> DB
 ```
@@ -84,7 +86,8 @@ by the compiler.
 | Frontend | `/` (public) vs `/hunter/*` (signed in) |
 
 The portfolio never touches the database, and no service is shared by both
-products except the AI client and the knowledge-service clients.
+products except the AI client, the knowledge-service clients and the
+requirements extraction.
 
 ## Authentication & Authorization
 
@@ -113,6 +116,9 @@ because `profiles.user_id` references it.
 Every job-hunter query that takes a profile id is scoped by the authenticated
 user, so a caller cannot reach another user's profile by guessing an id.
 
+The full security model (key separation, database lockdown, rate limits and the
+tests that enforce them) is in [security.md](./security.md).
+
 > `AUTH_DEV_BYPASS=true` impersonates the seeded user for local development.
 > It is refused when `NODE_ENV=production`.
 
@@ -134,7 +140,7 @@ user, so a caller cannot reach another user's profile by guessing an id.
 
 | Route | Rendering |
 |---|---|
-| `/` | Portfolio landing page, rendered from static content in `frontend/src/content/` (highlights, projects, skills, job matcher, fit check, contact) |
+| `/` | Portfolio landing page, rendered from static content in `frontend/src/content/` (about, projects, skills, hobbies, fit check, contact) |
 | `/work`, `/contacts` | Redirects into anchors on `/` |
 | `/hunter/login` | Sign in |
 | `/hunter/profiles` | Search profile list, with one form that creates a profile or, under `?edit=<id>`, edits one (search filters included) |
@@ -177,7 +183,9 @@ auth context has registered one.
 |---|---|
 | `chat.ts` | Chat assistant, grounded in the chunks retrieved for each question |
 | `fitcheck.ts` | First-person fit assessment, grounded in the chunks retrieved for the job description |
-| `jobMatch.ts` | **The canonical matcher.** Profile-source agnostic. |
+| `jobMatch.ts` | **The canonical matcher**, used by the job hunter. Profile-source agnostic. |
+| `roleRequirements.ts` | A long posting's requirements, used as its retrieval query |
+| `prReview.ts` | The QA agent's review call |
 
 Prompts live in `backend/src/services/ai/prompts/`. `minimaxService.ts` is
 transport only: it sends the request, parses the response and applies the
@@ -269,6 +277,8 @@ imports. `domain/jobHunt/`:
 | `DATABASE_WORKER_URL` | backend (pre-deploy) | The scraper worker role's connection; `db:secure` provisions the role from it. The job-worker's `DATABASE_URL` references it |
 | `JOB_REFRESH_PROFILE_IDS`, `JOB_REFRESH_INTERVAL_HOURS` | job-worker | Profiles refreshed on schedule (comma-separated; empty: none) and how often (default 24) |
 | `MINIMAX_API_KEY` | backend (job-worker and knowledge reference it) | AI provider key |
+| `MINIMAX_API_KEY_SECONDARY` | backend (job-worker and knowledge reference it) | Optional key for one retry when the primary request gets HTTP 429 |
+| `CORS_ORIGINS` | backend | Browser origins allowed to call the API; required in production |
 | `RESEND_API_KEY` | backend | Contact form delivery |
 | `RESEND_FROM_EMAIL` | backend | Sender address for outbound mail |
 | `RESEND_FROM_NAME` | backend | Display name for the sender (optional) |
