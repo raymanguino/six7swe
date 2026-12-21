@@ -8,8 +8,12 @@
 // Checked forms: inline links and images (with "..", '..' or (..) titles and
 // <angle> targets), reference definitions, and HTML href/src attributes.
 //
+// A file that cannot be read is a problem, never a skip. A tracked file deleted
+// from the working tree is reported, and links to it count as missing.
+//
 // Known limits (not handled): setext headings, multi-line link text,
-// parentheses inside hrefs, and nested image links.
+// parentheses inside hrefs, nested image links, `_emphasis_` in headings, and
+// named entities for letters (`&eacute;`) in headings.
 import { execFileSync } from 'node:child_process';
 import { readFileSync } from 'node:fs';
 import path from 'node:path';
@@ -47,10 +51,29 @@ export function stripCode(text) {
     .join('\n');
 }
 
-/** GitHub's heading anchor: keeps letters, marks, digits, `_` and `-`. */
-export function slug(heading) {
+// A code span, an inline HTML tag, a numeric entity or a named entity.
+const INLINE =
+  /(`+)(.*?)\1|(?<!\\)<\/?[a-z][a-z0-9-]*(?:\s+[^\s"'=<>`/]+(?:\s*=\s*(?:"[^"]*"|'[^']*'|[^\s"'=<>`]+))?)*\s*\/?>|&#(x[0-9a-f]{1,6}|\d{1,7});|&[a-z][a-z0-9]*;/gi;
+
+/**
+ * A heading's text as rendered: no link targets or HTML tags, entities decoded,
+ * code spans literal. Named entities are dropped: the common ones (&amp;, &lt;,
+ * &copy;, &nbsp;) are punctuation or symbols, which a slug drops anyway.
+ */
+function renderedText(heading) {
   return heading
     .replace(/!?\[([^\]]*)\]\([^)]*\)/g, '$1')
+    .replace(INLINE, (match, ticks, code, number) => {
+      if (ticks) return code;
+      if (!number) return '';
+      const point = Number(number.replace(/^x/i, '0x'));
+      return point <= 0x10ffff ? String.fromCodePoint(point) : '';
+    });
+}
+
+/** GitHub's heading anchor: keeps letters, marks, digits, `_` and `-`. */
+export function slug(heading) {
+  return renderedText(heading)
     .replace(/[`*]/g, '')
     .trim()
     .toLowerCase()
@@ -58,22 +81,26 @@ export function slug(heading) {
     .replace(/\s/g, '-');
 }
 
-/** Anchors a Markdown file offers: ATX headings (with -1, -2 suffixes) and name/id attributes. */
+/**
+ * Anchors a Markdown file offers: ATX heading slugs (with -1, -2 suffixes), and
+ * explicit name/id attributes, which keep their case.
+ */
 export function extractAnchors(text) {
   const stripped = stripBlocks(text);
   const seen = new Map();
-  const anchors = new Set();
+  const headings = new Set();
+  const explicit = new Set();
   for (const m of stripped.matchAll(/^ {0,3}#{1,6}[ \t]+(.*?)(?:[ \t]+#+)?[ \t]*$/gm)) {
     const base = slug(m[1]);
     const n = seen.get(base) ?? 0;
     seen.set(base, n + 1);
-    anchors.add(n === 0 ? base : `${base}-${n}`);
+    headings.add(n === 0 ? base : `${base}-${n}`);
   }
   for (const m of stripped.matchAll(/<a\b[^>]*?\b(?:name|id)=["']([^"']+)["']/gi)) {
-    anchors.add(m[1].toLowerCase());
+    explicit.add(m[1]);
   }
-  for (const m of stripped.matchAll(/\bid=["']([^"']+)["']/gi)) anchors.add(m[1].toLowerCase());
-  return anchors;
+  for (const m of stripped.matchAll(/\bid=["']([^"']+)["']/gi)) explicit.add(m[1]);
+  return { headings, explicit };
 }
 
 /** Every link target in a Markdown file with its 1-based line number. */
@@ -104,28 +131,22 @@ function safeDecode(value) {
 }
 
 /**
- * files: repo-relative POSIX paths of every file; read(rel) returns a Markdown
- * file's text (may throw when missing). Returns { problems, checked }.
+ * files: repo-relative POSIX paths of every listed file; read(rel) returns a
+ * Markdown file's text and throws when it cannot; deleted: listed files that are
+ * gone from the working tree. Returns { problems, checked }.
  */
-export function checkMarkdown(files, read) {
-  const fileSet = new Set(files);
+export function checkMarkdown(files, read, deleted = []) {
+  const gone = new Set(deleted);
+  const fileSet = new Set(files.filter((f) => !gone.has(f)));
   const dirSet = new Set(['.']);
-  for (const f of files) {
+  for (const f of fileSet) {
     for (let d = path.posix.dirname(f); d !== '.' && !dirSet.has(d); d = path.posix.dirname(d)) {
       dirSet.add(d);
     }
   }
   const anchorCache = new Map();
   const anchorsOf = (rel) => {
-    if (!anchorCache.has(rel)) {
-      let anchors = null;
-      try {
-        anchors = extractAnchors(read(rel));
-      } catch {
-        anchors = null;
-      }
-      anchorCache.set(rel, anchors);
-    }
+    if (!anchorCache.has(rel)) anchorCache.set(rel, extractAnchors(read(rel)));
     return anchorCache.get(rel);
   };
 
@@ -137,7 +158,8 @@ export function checkMarkdown(files, read) {
     let text;
     try {
       text = read(rel);
-    } catch {
+    } catch (error) {
+      problems.push(`${rel}: cannot read file (${error.message})`);
       continue;
     }
     for (const { line, href } of extractLinks(text)) {
@@ -178,8 +200,14 @@ export function checkMarkdown(files, read) {
         /\.md$/i.test(dest) &&
         !/^L\d+(-L\d+)?$/.test(fragment)
       ) {
-        const anchors = anchorsOf(dest);
-        if (anchors && !anchors.has(fragment.toLowerCase())) {
+        let anchors;
+        try {
+          anchors = anchorsOf(dest);
+        } catch (error) {
+          problems.push(`${where}: cannot read ${dest} to check #${fragment} (${error.message})`);
+          continue;
+        }
+        if (!anchors.headings.has(fragment.toLowerCase()) && !anchors.explicit.has(fragment)) {
           problems.push(`${where}: no heading for #${fragment} in ${dest}`);
         }
       }
@@ -190,21 +218,17 @@ export function checkMarkdown(files, read) {
 
 function main() {
   const root = execFileSync('git', ['rev-parse', '--show-toplevel'], { encoding: 'utf8' }).trim();
-  const files = execFileSync(
-    'git',
-    ['ls-files', '--cached', '--others', '--exclude-standard', '-z'],
-    {
-      cwd: root,
-      encoding: 'utf8',
-    },
-  )
-    .split('\0')
-    .filter((f) => f && !f.split('/').includes('node_modules'));
-  const { problems, checked } = checkMarkdown(files, (rel) =>
-    readFileSync(path.join(root, rel), 'utf8'),
+  const list = (...args) =>
+    execFileSync('git', ['ls-files', '-z', ...args], { cwd: root, encoding: 'utf8' })
+      .split('\0')
+      .filter((f) => f && !f.split('/').includes('node_modules'));
+  const { problems, checked } = checkMarkdown(
+    list('--cached', '--others', '--exclude-standard'),
+    (rel) => readFileSync(path.join(root, rel), 'utf8'),
+    list('--deleted'),
   );
   if (problems.length > 0) {
-    console.error(`Dead Markdown links (${problems.length}):\n${problems.join('\n')}`);
+    console.error(`Markdown link problems (${problems.length}):\n${problems.join('\n')}`);
     process.exit(1);
   }
   if (checked === 0) {

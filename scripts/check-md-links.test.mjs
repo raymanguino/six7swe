@@ -15,7 +15,50 @@ test('anchors: duplicates, closing hashes, C#, explicit ids', () => {
   const a = extractAnchors(
     '## C#\n## Same\n## Same ##\n<a name="Custom"></a>\n<div id="box"></div>\n',
   );
-  assert.deepEqual([...a].sort(), ['box', 'c', 'custom', 'same', 'same-1']);
+  assert.deepEqual([...a.headings].sort(), ['c', 'same', 'same-1']);
+  assert.deepEqual([...a.explicit].sort(), ['Custom', 'box']);
+});
+
+test('slug uses the rendered text of entities and inline HTML', () => {
+  assert.equal(slug('A &amp; B'), 'a--b');
+  assert.equal(slug('A & B'), 'a--b');
+  assert.equal(slug('Caf&#233; &#x41;'), 'café-a');
+  assert.equal(slug('Press <kbd>Ctrl</kbd> <br/>'), 'press-ctrl');
+  assert.equal(slug('<span title="a > b">Title</span>'), 'title');
+  assert.equal(slug('The `<a>` tag and `&amp;`'), 'the-a-tag-and-amp');
+  assert.equal(slug('See <https://x.dev>'), 'see-httpsxdev');
+});
+
+test('explicit anchors are case-sensitive, heading slugs are not', () => {
+  const problems = run({
+    'README.md': '[a](a.md#Setup) [b](a.md#setup) [c](a.md#Usage) [d](a.md#Named) [e](a.md#named)',
+    'a.md': '<div id="Setup"></div>\n<a name="Named"></a>\n## Usage\n',
+  });
+  assert.equal(problems.length, 2);
+  assert.match(problems[0], /no heading for #setup/);
+  assert.match(problems[1], /no heading for #named/);
+});
+
+const unreadable = (docs) => (rel) => {
+  if (!(rel in docs)) throw new Error('EACCES');
+  return docs[rel];
+};
+
+test('unreadable files are reported, as a source and as an anchor target', () => {
+  const docs = { 'README.md': '[a](locked.md#a)' };
+  const { problems } = checkMarkdown(['README.md', 'locked.md'], unreadable(docs));
+  assert.equal(problems.length, 2);
+  assert.match(problems[0], /^README\.md:1: cannot read locked\.md to check #a \(EACCES\)/);
+  assert.match(problems[1], /^locked\.md: cannot read file \(EACCES\)/);
+});
+
+test('a deleted tracked file is reported, and links to it are missing', () => {
+  const docs = { 'README.md': '[a](gone.md) [b](gone.md#a) [c](img/x.png) [d](img/)' };
+  const deleted = ['gone.md', 'img/x.png'];
+  const { problems } = checkMarkdown(['README.md', ...deleted], unreadable(docs), deleted);
+  assert.equal(problems.length, 5);
+  for (const problem of problems.slice(0, 4)) assert.match(problem, /missing file/);
+  assert.match(problems[4], /^gone\.md: cannot read file/);
 });
 
 test('stripCode handles ~~~, longer fences, unclosed fences and comments', () => {
