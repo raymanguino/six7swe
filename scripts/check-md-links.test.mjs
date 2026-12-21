@@ -114,3 +114,26 @@ test('dead links are reported', () => {
   assert.match(problems[4], /malformed/);
   assert.match(problems[5], /missing file Docs\/a\.md/);
 });
+
+test('CRLF files: fences are recognised and line numbers hold', () => {
+  assert.deepEqual(extractLinks('```js\r\n[x](nope.md)\r\n```\r\n[y](ok.md)\r\n'), [
+    { line: 4, href: 'ok.md' },
+  ]);
+  assert.deepEqual(
+    [...extractAnchors('```\r\n# Hidden\r\n```\r\n# Shown\r\n').headings],
+    ['shown'],
+  );
+});
+
+test('footnote definitions are not reference links', () => {
+  assert.deepEqual(extractLinks('[^1]: See the setup guide.\n[ref]: r.md\n'), [
+    { line: 2, href: 'r.md' },
+  ]);
+});
+
+test('explicit anchors: data-id and code spans do not count', () => {
+  const a = extractAnchors(
+    '<div data-id="x" id="real"></div>\n<a data-name="n" name="nm"></a>\nUse `<div id="foo">`.\n',
+  );
+  assert.deepEqual([...a.explicit].sort(), ['nm', 'real']);
+});

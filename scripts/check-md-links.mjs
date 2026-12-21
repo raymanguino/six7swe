@@ -25,7 +25,7 @@ const blank = (text) => text.replace(/[^\n]/g, ' ');
 export function stripBlocks(text) {
   const out = [];
   let fence = null;
-  for (const line of text.split('\n')) {
+  for (const line of text.split(/\r\n|\r|\n/)) {
     if (fence) {
       const close = /^ {0,3}(`+|~+)[ \t]*$/.exec(line);
       if (close && close[1][0] === fence.char && close[1].length >= fence.length) fence = null;
@@ -87,6 +87,7 @@ export function slug(heading) {
  */
 export function extractAnchors(text) {
   const stripped = stripBlocks(text);
+  const outsideCode = stripCode(text);
   const seen = new Map();
   const headings = new Set();
   const explicit = new Set();
@@ -96,10 +97,10 @@ export function extractAnchors(text) {
     seen.set(base, n + 1);
     headings.add(n === 0 ? base : `${base}-${n}`);
   }
-  for (const m of stripped.matchAll(/<a\b[^>]*?\b(?:name|id)=["']([^"']+)["']/gi)) {
+  for (const m of outsideCode.matchAll(/<a\b[^>]*?(?<![\w-])(?:name|id)=["']([^"']+)["']/gi)) {
     explicit.add(m[1]);
   }
-  for (const m of stripped.matchAll(/\bid=["']([^"']+)["']/gi)) explicit.add(m[1]);
+  for (const m of outsideCode.matchAll(/(?<![\w-])id=["']([^"']+)["']/gi)) explicit.add(m[1]);
   return { headings, explicit };
 }
 
@@ -115,7 +116,7 @@ export function extractLinks(text) {
       )) {
         add(m[1].replace(/^<|>$/g, ''));
       }
-      const ref = /^ {0,3}\[[^\]]+\]:\s*(<[^>]*>|\S+)/.exec(line);
+      const ref = /^ {0,3}\[(?!\^)[^\]]+\]:\s*(<[^>]*>|\S+)/.exec(line);
       if (ref) add(ref[1].replace(/^<|>$/g, ''));
       for (const m of line.matchAll(/\b(?:href|src)=["']([^"']*)["']/gi)) add(m[1]);
     });
