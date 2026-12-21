@@ -40,7 +40,7 @@ logged-out private browser window; do not use the scraper.
   five as the baseline, so each is ignored.
 - `f_TPR=r3600`: 50 results with a different top five, so it is honoured.
 
-## What follows
+## How the filters apply
 
 - Experience level and employment type are applied after scraping (#350): each job
   page's criteria list shows a "Seniority level" and an "Employment type", and a
@@ -48,5 +48,22 @@ logged-out private browser window; do not use the scraper.
 - The profile columns `workplace_types` and `verified_only` stay in the database and
   the API still accepts them, but nothing uses them: logged-out job pages show no
   workplace field and no verified badge.
-- A search page lists only its first batch of results. Loading more through
-  `seeMoreJobPostings` is #351.
+
+## Loading results
+
+Every search request goes to the guest endpoint behind "See more jobs"
+(`/jobs-guest/jobs/api/seeMoreJobPostings/search`, built by `buildLinkedInSeeMoreUrl`),
+with the same parameters as the search page and a `start` offset
+(`backend/src/services/jobFetchers/linkedin/`).
+
+- **First page** (`start=0`, #398): LinkedIn answers `/jobs/search/` from the worker's IP
+  with a 429 and its sign-in page, while the guest endpoint returns cards. A blocked or
+  unreadable first page is retried once on a fresh page, then fails the refresh.
+- **More batches** (#351): up to `LINKEDIN_MAX_EXTRA_BATCHES` more requests (default 5,
+  at most 24; production sets 24, about 250 results; 0 reads the first page only), with
+  a 2.5 s pause before each. `start` advances by the cards each request returned.
+  Loading ends early on an empty batch, a batch with no new job id, or a sign-in wall
+  or error, keeping what was already found.
+- **Posting pages.** Each posting is then opened, three at a time with up to three
+  retries, to read its description and criteria; a posting that cannot be read is
+  left out.
