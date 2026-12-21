@@ -40,7 +40,7 @@ logged-out private browser window; do not use the scraper.
   five as the baseline, so each is ignored.
 - `f_TPR=r3600`: 50 results with a different top five, so it is honoured.
 
-## What follows
+## How the filters apply
 
 - Experience level and employment type are applied after scraping (#350): each job
   page's criteria list shows a "Seniority level" and an "Employment type", and a
@@ -56,7 +56,7 @@ Every search request goes to the guest endpoint behind "See more jobs"
 with the same parameters as the search page and a `start` offset
 (`backend/src/services/jobFetchers/linkedin/`).
 
-- **First page** (`start=0`, #399): LinkedIn answers `/jobs/search/` from the worker's IP
+- **First page** (`start=0`, #398): LinkedIn answers `/jobs/search/` from the worker's IP
   with a 429 and its sign-in page, while the guest endpoint returns cards. A blocked or
   unreadable first page is retried once on a fresh page, then fails the refresh.
 - **More batches** (#351): up to `LINKEDIN_MAX_EXTRA_BATCHES` more requests (default 5,
