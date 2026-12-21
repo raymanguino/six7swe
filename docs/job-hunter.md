@@ -1,6 +1,6 @@
 # Job hunter
 
-The signed-in tool under `/hunter/*` (API: `/job-hunt/*`). A refresh scrapes LinkedIn's logged-out search for a profile's keywords and geoId and scores each posting against the profile. The date range is the only filter LinkedIn honours there (`f_TPR`), and one search loads up to about 250 results in production; how the scraper reads LinkedIn is in [linkedin-logged-out-filters.md](./linkedin-logged-out-filters.md); the `/hunter` pages are in the [frontend routes](./architecture.md#frontend).
+The signed-in tool under `/hunter/*` (API: `/job-hunt/*`). A refresh scrapes LinkedIn's logged-out search for a profile's keywords and geoId and scores each posting against the profile. LinkedIn honours only the date filter (`f_TPR`); production loads up to about 250 results. Details are in [linkedin-logged-out-filters.md](./linkedin-logged-out-filters.md); the `/hunter` pages are in the [frontend routes](./architecture.md#frontend).
 
 ## Refresh pipeline
 
@@ -73,7 +73,7 @@ Jobs go through the canonical matcher (`services/ai/jobMatch.ts`), three at a ti
 - **Knowledge-backed scoring is owner-only.** It applies only to profiles whose user's `auth_id` is `OWNER_AUTH_ID` (read from the profile's user row, so scheduled runs are gated too). Other profiles, and all of them without `KNOWLEDGE_URL` / `KNOWLEDGE_SERVICE_KEY`, are scored on their own fields with `knowledge_version` null; `GET /job-hunt/knowledge` answers `{ configured: false }`.
 - **Background.** For the owner, each job is scored against an overall background (one fixed retrieval, cached by corpus version) plus chunks retrieved with the job title and description (`services/jobHunt/knowledgeSource.ts`, `profileContext.ts`). A long posting is searched by its extracted requirements, stored on `jobs.requirements` with their `requirements_hash` ([rag-pipeline.md](./rag-pipeline.md)).
 - **Staleness.** A match records the corpus version (`profile_jobs.knowledge_version`) and its source documents (`evidence`). A match on an older version is stale (`isScoreStale`): a refresh that fetches the job again rescores it, and a rescore does without scraping. A run that could not read the overall background stores no version, so its rows stay stale.
-- **Untrusted input.** Postings, profile notes and the retrieved background are fenced in `<job_posting>` / `<profile_notes>` / `<background>` tags; the matcher must never quote the background verbatim.
+- **Untrusted input.** Postings, profile notes and retrieved background are fenced in tags; the matcher must never quote the background verbatim.
 
 ## Matches
 
