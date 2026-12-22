@@ -236,8 +236,9 @@ owner key. The wire contract is `@six7swe/knowledge-types`
 (`packages/knowledge-types`).
 
 Ingestion, retrieval, the reranker, caching and the eval set are in
-[rag-pipeline.md](./rag-pipeline.md); routes and settings in
-[`knowledge/README.md`](../knowledge/README.md).
+[rag-pipeline.md](./rag-pipeline.md), with the service's
+[routes](./rag-pipeline.md#service-api); its settings, database and deploy steps
+are in [deployment.md](./deployment.md#8-knowledge-service).
 
 ## Job Hunter
 

@@ -50,7 +50,7 @@ The batch callback is awaited, so `COMPLETED` follows the last stored batch; any
 
 ## Date range per run
 
-The refresh body's optional `datePosted` is `auto` (default), `24h`, `2d`, `3d`, `4d`, `week` or `month`, stored in `refresh_status.requested_date_posted`. The worker resolves it to seconds when the run starts (`domain/jobHunt/searchFilters.ts`) and writes `search_window_seconds`; LinkedIn receives it as `f_TPR=r<seconds>`.
+The refresh body's optional `datePosted` is `auto` (default), `24h`, `2d`, `3d`, `4d`, `week` or `month` (anything else is a 400), stored in `refresh_status.requested_date_posted`. The worker resolves it to seconds when the run starts (`domain/jobHunt/searchFilters.ts`) and writes `search_window_seconds`; LinkedIn receives it as `f_TPR=r<seconds>`.
 
 - **Auto** reaches back to the start of the profile's last completed search (`claimed_at`, else `created_at`) plus an hour of overlap, at most a week (a week when there is none), measured from the run's actual start.
 - Only completed refresh runs, presets included, count as a last search. Scheduled refreshes and `pnpm jobs:refresh` always use Auto.
@@ -74,6 +74,19 @@ Jobs go through the canonical matcher (`services/ai/jobMatch.ts`), three at a ti
 - **Background.** For the owner, each job is scored against an overall background (one fixed retrieval, cached by corpus version) plus chunks retrieved with the job title and description (`services/jobHunt/knowledgeSource.ts`, `profileContext.ts`). A long posting is searched by its extracted requirements, stored on `jobs.requirements` with their `requirements_hash` ([rag-pipeline.md](./rag-pipeline.md)).
 - **Staleness.** A match records the corpus version (`profile_jobs.knowledge_version`) and its source documents (`evidence`). A match on an older version is stale (`isScoreStale`): a refresh that fetches the job again rescores it, and a rescore does without scraping. A run that could not read the overall background, and a long posting scored on the plain cut because its requirements extraction failed, store no version, so those rows stay stale.
 - **Untrusted input.** Postings, profile notes and retrieved background are fenced in tags; the matcher must never quote the background verbatim.
+
+## Data model
+
+`backend/src/db/schema/jobHunt.ts` defines the tables. Every foreign key cascades on delete.
+
+| Table | Holds | Unique on |
+|---|---|---|
+| `users` | `name`, `email` (nullable: a token may carry none), `auth_id` (the Supabase subject, the identity key) | `email`; `auth_id` |
+| `profiles` | A search: `name`, `keywords`, `location` (geoId), `additional_context`, and the filters `experience_levels`, `job_types`, `workplace_types`, `verified_only` | `user_id`, `name` |
+| `geo_locations` | A user's names for geoIds: `geo_id`, `name` | `user_id`, `geo_id`; `user_id`, `name` |
+| `jobs` | A posting: `source_id`, `source_job_id`, `link`, `company`, `position`, `description`, `location`, `date_posted` (the source's relative label), `hash` (change detection), `seniority_level`, `employment_type`, `requirements` and `requirements_hash` | `source_id`, `source_job_id` |
+| `profile_jobs` | A match: `job_hash` (the job's hash when scored), `score` (0-100), `band`, `explanation`, `summary`, three skill matches, `knowledge_version`, `evidence` | `profile_id`, `job_id` |
+| `refresh_status` | A run: `kind` (`REFRESH`, `RESCORE`), `status` (`PENDING`, `IN_PROGRESS`, `COMPLETED`, `FAILED`), `step`, `description`, `claimed_by`, `claimed_at`, `heartbeat_at`, `requested_date_posted`, `search_window_seconds` (null on rescores) | One active row per `profile_id` |
 
 ## Matches
 

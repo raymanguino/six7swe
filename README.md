@@ -26,7 +26,7 @@ source of background: retrieval over the documents in the knowledge service.
   tables are in Supabase (PostgreSQL) through Drizzle ORM.
 - `knowledge/` - The knowledge service: the owner's resumes and supporting
   documents, with vector retrieval (pgvector) for chat, the fit check and the
-  job matcher; see `knowledge/README.md`.
+  job matcher; see `docs/rag-pipeline.md`.
 - `packages/knowledge-types/` - The knowledge wire contract shared by the
   backend and the knowledge service.
 - `frontend/` - Vite + React + TypeScript app serving the public portfolio and
