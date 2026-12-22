@@ -202,6 +202,7 @@ export default function Landing({ onSectionChange }: LandingProps) {
   const [formData, setFormData] = useState({ name: '', email: '', message: '' });
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [submitStatus, setSubmitStatus] = useState<'idle' | 'success' | 'error'>('idle');
+  const [submitError, setSubmitError] = useState('');
   const [expandedAccordion, setExpandedAccordion] = useState<string | null>(null);
   const resumeAvailable = useResumeAvailable();
   const [expandedProjectId, setExpandedProjectId] = useState<string | null>(null);
@@ -300,7 +301,12 @@ export default function Landing({ onSectionChange }: LandingProps) {
       });
       setSubmitStatus('success');
       setFormData({ name: '', email: '', message: '' });
-    } catch {
+    } catch (error) {
+      setSubmitError(
+        error instanceof ApiError && error.status === 429
+          ? error.message
+          : 'Failed to send message. Please try again later.',
+      );
       setSubmitStatus('error');
     } finally {
       setIsSubmitting(false);
@@ -793,7 +799,7 @@ export default function Landing({ onSectionChange }: LandingProps) {
               )}
               {submitStatus === 'error' && (
                 <div className="bg-red-50 dark:bg-red-900/30 border border-red-200 dark:border-red-700 rounded-lg p-3">
-                  <p className="text-red-800 dark:text-red-200 text-sm">Failed to send message. Please try again later.</p>
+                  <p className="text-red-800 dark:text-red-200 text-sm">{submitError}</p>
                 </div>
               )}
               <button
