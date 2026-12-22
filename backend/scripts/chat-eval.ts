@@ -25,7 +25,7 @@
  *   KNOWLEDGE_OWNER_KEY     its owner key, to read the documents for the stuffed
  *                           context and the judge's reference
  *   KNOWLEDGE_RETRIEVE_K    optional: chunks retrieved per question (default 6)
- *   KNOWLEDGE_TIMEOUT_MS    optional: per-request retrieval timeout (default 3000)
+ *   KNOWLEDGE_TIMEOUT_MS    optional: per-request retrieval timeout (default 8000)
  */
 
 import { describeError } from '../src/util/describeError';
