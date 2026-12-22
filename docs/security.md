@@ -25,8 +25,15 @@ and `POST /mcp/public`. Everything else needs a verified token.
 
 The knowledge base belongs to one owner (`OWNER_AUTH_ID`). The owner's page calls the backend's
 `/knowledge/*` proxy (`backend/src/routes/knowledge.ts`), which verifies the JWT, requires
-`sub === OWNER_AUTH_ID` (403 otherwise), and forwards with `KNOWLEDGE_OWNER_KEY`. The user's token
-is never forwarded.
+`sub === OWNER_AUTH_ID` (403 otherwise, before the body is read), and forwards with
+`KNOWLEDGE_OWNER_KEY`. The user's token is never forwarded, and the knowledge service does not check
+it again: the owner key, held only by the backend, is what opens its owner routes.
+
+## Per-user data
+
+Search profiles, their matches and refreshes, and named geoIds are scoped to the signed-in user;
+another user's answer 404. `GET /job-hunt/users/:id` returns only the caller's own record. Scraped
+postings (`GET /job-hunt/jobs`) are shared: any signed-in user can read them.
 
 ## Knowledge service keys
 
@@ -40,7 +47,8 @@ declares no access mode is treated as `service`.
 | `KNOWLEDGE_OWNER_KEY` | `x-knowledge-key` | `owner` routes (held by the backend proxy) |
 | `KNOWLEDGE_MCP_KEY` | `Authorization: Bearer` | `mcp` routes (the owner's private MCP); unset closes them |
 
-Each key opens only its own routes: another mode's key gets 401. Keys are at least 32 characters,
+Each key opens only its own routes: another mode's key gets 401. An unknown path answers 401 without
+the service key and 404 with it. Keys are at least 32 characters,
 must differ from each other (`knowledge/src/config/env.ts`), and are compared in constant time.
 An `mcp` request with any query string is rejected, so a key passed in a URL never works. (The
 request URL is logged before that check runs, so this keeps keys out of URLs, not out of logs.)
@@ -62,6 +70,10 @@ security off, so the rules in `backend/src/db/security.ts` and `appRole.ts` clos
   readable, and DELETE only on `profile_jobs`.
 - Migrations connect as the table owner (`DATABASE_MIGRATION_URL`), which the running servers
   never hold.
+- No migration grants `anon` or `authenticated` access to the `knowledge` and
+  `knowledge_migrations` schemas. Locally PostgREST exposes only `public` and `graphql_public`
+  (`supabase/config.toml`). The hosted project's exposed schemas are a dashboard setting: keep these
+  two out of it.
 
 `pnpm run db:secure` applies these and must run after every migration. `db:reset` runs it, and the
 Railway pre-deploy runs `db:deploy` (`db:migrate`, then `db:secure`). See [`deployment.md`](./deployment.md),
@@ -88,8 +100,15 @@ Every document ingested by the knowledge service is scanned before it can be ret
 configured. Production refuses `RISK_SCANNER=none` (`knowledge/src/config/env.ts`). A document
 with any finding becomes `needs_review` and is not served until the owner approves it. The scan
 never reports a document clean when it could not look: a model failure adds a `scan_failed`
-finding and holds the document. Retrieval reads only `ready` documents. A document that predates
-the scan stays searchable until the boot backfill scans it.
+finding and holds the document. Retrieval reads only `ready` documents. The exception
+is a `ready` document with no scan record: the boot backfill scans it, and it stays searchable
+meanwhile and whatever the scan finds, until the owner acts on the findings.
+
+## Stored files
+
+Uploaded files, the resume PDF included, are in the Supabase Storage bucket `portfolio-files`
+(`STORAGE_BUCKET`), which must stay private. The knowledge service reads and writes it with a secret
+key and creates no public or signed URLs, so files are reachable only through that service.
 
 ## Rate limits and daily caps
 

@@ -10,8 +10,8 @@ Infrastructure as Code).
 | frontend  | Railpack   | `cd frontend && pnpm build`                          |
 | knowledge | Railpack   | `cd knowledge && pnpm build`                         |
 
-The knowledge service's setup, variables and first-deploy checklist are in
-`knowledge/README.md`, "Deploy".
+The knowledge service's variables, database and first-deploy checklist are in
+[Knowledge Service](#8-knowledge-service).
 
 The backend uses a Dockerfile because the job scraper launches Chrome, which needs system
 libraries at runtime (see [Chrome for the job scraper](#chrome-for-the-job-scraper)). Only the
@@ -470,6 +470,109 @@ docker run --rm -p 3000:3000 --env-file backend/.env -e PORT=3000 six7-backend
 
 The image runs with `NODE_ENV=production`, so the server refuses to start if `backend/.env` sets
 `AUTH_DEV_BYPASS=true`.
+
+### 8. Knowledge Service
+
+The `@six7swe/knowledge` service in `.railway/railway.ts` builds with Railpack
+(`cd knowledge && pnpm build`), has a `/health` healthcheck and runs in `us-west2`, next to the
+backend.
+
+- **Private networking only.** It has no public domain and needs none. Callers reach it at
+  `http://six7sweknowledge.railway.internal:3100`, over plain HTTP because the private network is
+  already encrypted. `HOST=::` is set because older Railway environments resolve private names to
+  IPv6 only.
+- **Pre-deploy** runs `pnpm --filter @six7swe/knowledge db:migrate:prod`, the migrator the build
+  compiled to `dist/db/migrate.js`. It needs only runtime dependencies. CI runs it against an empty
+  database after the build.
+- **Shutdown.** On SIGTERM it waits up to 20 s for the work in progress, inside Railway's default
+  30 s stop window.
+
+#### Knowledge variables
+
+The service validates its environment at boot and refuses to start if anything is missing or
+malformed, listing every problem at once.
+
+These are set in the file: `NODE_ENV=production`, `PORT=3100`, `HOST=::`, `RISK_SCANNER=minimax`,
+`EVAL_ANSWERER=minimax` and `RERANKER=cohere`. These reference the backend's values
+([Variable sources and references](#variable-sources-and-references)): `KNOWLEDGE_SERVICE_KEY`,
+`KNOWLEDGE_OWNER_KEY`, `OWNER_AUTH_ID`, `SUPABASE_URL`, `MINIMAX_API_KEY` and
+`MINIMAX_API_KEY_SECONDARY`. The rest are listed as `preserve()`; set their values on the service in
+the Railway dashboard:
+
+- `DATABASE_URL` - The same Supabase project as the backend. Use the IPv4 connection string. Any
+  mode works (direct, session pooler or transaction pooler), because prepared statements are off
+- `OPENAI_API_KEY` - For embeddings. Use a key scoped to its own project with a monthly budget, so a
+  runaway ingest cannot run up the bill
+- `SUPABASE_SECRET_KEY` - A Supabase secret key (`sb_secret_...`, or the legacy `service_role` key)
+  for the file store. Server-side only: it bypasses RLS
+- `COHERE_API_KEY` - A production Cohere key. Required by `RERANKER=cohere`: a missing key stops the
+  boot, while a runtime Cohere error only falls back to cosine order
+- `KNOWLEDGE_MCP_KEY` - Optional; opens `/mcp` for the owner's own Claude clients. Unset disables it
+
+The three `KNOWLEDGE_*_KEY` values must differ and be at least 32 characters:
+`node -e "console.log(require('crypto').randomBytes(32).toString('hex'))"`. Treat
+`KNOWLEDGE_OWNER_KEY` as an admin credential: it opens every document and eval route. `OWNER_AUTH_ID` is the
+owner's User UID in Supabase (**Authentication → Users**); it may hold only letters, digits, `.`, `_`
+and `-`, because it is the first segment of every storage key.
+
+The variables below use their defaults, so they are neither in `railway.ts` nor set in Railway. To
+override one, add it to `railway.ts` and apply; one set only in the dashboard is deleted by the next
+apply.
+
+| Variable | Default | Notes |
+|---|---|---|
+| `EMBEDDER` | `openai` | `openrouter` needs `OPENROUTER_API_KEY`; `hashing` is refused in production |
+| `EMBEDDING_MODEL` | `text-embedding-3-small` | `openai/text-embedding-3-small` with `openrouter`. Must output 1536 dimensions |
+| `FILE_STORE` | `supabase` | `local` writes to the container's disk, which every deploy wipes |
+| `STORAGE_BUCKET` | `portfolio-files` | |
+| `MAX_UPLOAD_BYTES` | `10485760` (10 MB) | At most 50 MB; uploads are buffered in memory |
+| `RESUME_INGESTION_ON_BOOT` | `true` | Re-queues documents left `pending` or `processing` |
+| `RISK_SCAN_MODEL`, `EVAL_ANSWER_MODEL` | `MiniMax-M3` | |
+| `EVAL_GAP_SIMILARITY`, `EVAL_OFF_TOPIC_SIMILARITY` | `0.3`, `0.15` | Cosine thresholds; they depend on the embedder, and the defaults suit `text-embedding-3-small` |
+| `RERANK_MODEL` | `rerank-v5.0-pro` | `rerank-v5.0-fast` trades quality for latency |
+| `RERANK_CANDIDATES` | `40` | Chunks read before the rerank cut to `k`; 20 to 100 |
+
+`RISK_SCANNER=none` is refused in production, as are the `stub` values of `RISK_SCANNER`,
+`EVAL_ANSWERER` and `RERANKER`. `RERANKER=none` turns reranking off.
+
+#### Knowledge database
+
+The service owns the `knowledge` schema (`documents`, `chunks`, `corpus_state`, `eval_questions`,
+`eval_question_sessions`, `eval_runs`, `eval_results`) and keeps its migration ledger in
+`knowledge_migrations`. Neither overlaps with the backend: `knowledge/drizzle.config.ts` sets
+`schemaFilter: ['knowledge']`, and the backend's `db:reset` drops only `public` and the `drizzle`
+ledger schema.
+
+```sh
+pnpm --filter @six7swe/knowledge db:generate     # write a migration from a schema change
+pnpm --filter @six7swe/knowledge db:migrate      # apply migrations (tsx; reads .env if present)
+pnpm --filter @six7swe/knowledge db:migrate:prod # the compiled migrator, after a build
+```
+
+It needs **pgvector 0.8 or later in the `extensions` schema, on the `search_path`**, which is
+Supabase's default. The first migration creates the extension. On a plain Postgres, first run
+`ALTER DATABASE <db> SET search_path TO "$user", public, extensions`, as CI does.
+
+#### First deploy
+
+1. In Supabase, check that pgvector 0.8 or later is available (**Database → Extensions → vector**).
+2. Create the Storage bucket `portfolio-files` (or your `STORAGE_BUCKET`) and make sure it is
+   **private**. The service does not create it.
+3. Set the referenced variables above on the backend.
+4. Apply `.railway/railway.ts` ([Changing Railway config](#changing-railway-config)). The plan should
+   only add the service and its variables.
+5. Set the remaining variables on the new service, then deploy it. The pre-deploy runs the
+   migrations, and Railway waits for `GET /health` before switching traffic.
+6. Smoke-test from inside the private network: `railway run` runs on your machine and cannot reach
+   `*.railway.internal`. Open a shell in the backend's container with `railway ssh` (it needs an SSH
+   key registered with Railway), then run:
+
+   ```sh
+   node -e "fetch('http://six7sweknowledge.railway.internal:3100/version', { headers: { 'x-knowledge-key': process.argv[1] } }).then(async (r) => console.log(r.status, await r.text()))" "<KNOWLEDGE_SERVICE_KEY>"
+   ```
+
+   It should print `200 {"version":0}`. With the owner key it should print a 401.
+7. Sign in as the owner and open `/hunter/knowledge`.
 
 ### Rolling Back the Static Frontend
 

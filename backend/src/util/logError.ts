@@ -67,7 +67,6 @@ export function serializeError(error: unknown): LoggedError {
 const REDACTED_PATHS = [
   'req.headers.authorization',
   'req.headers["x-api-key"]',
-  'req.headers["x-brain-key"]',
   'res.headers["set-cookie"]',
 ];
 

@@ -1,80 +1,32 @@
-# Frontend - Portfolio and Job Hunter
+# @six7swe/frontend
 
-React + TypeScript frontend for Six7SWE, built with Vite and Tailwind CSS.
-It lives in the `frontend/` directory of the monorepo and contains two separate
-experiences.
+The React and TypeScript single-page app, built with Vite and Tailwind CSS. It holds two separate experiences.
 
-## Monorepo Context
+- **Portfolio** (`/`, public): the landing page with its static content (`src/content/`), the fit check, which shows each stage as the backend streams it, the contact form, the public MCP server's connection details, and the chat assistant.
+- **Job hunter** (`/hunter`, signed in with Supabase Auth):
+  - search profiles (keywords, location, additional context and search filters), where a LinkedIn geoId can be given a name;
+  - a refresh with a date range picked for each run (Auto by default), its progress, and the scored matches;
+  - the Knowledge page (`/hunter/knowledge`, owner only): documents, risk review, a retrieval playground and the chat eval set.
 
-- Root project: see `../README.md` for an overview of the Six7SWE monorepo.
-- Backend API: Fastify + Supabase service in `../backend` (typically running on
-  `http://localhost:3000` in development).
+The routes are in [docs/architecture.md](../docs/architecture.md#frontend). `src/utils/api.ts` is the API client; it attaches the access token.
 
-## Two Experiences
+## Run it
 
-### Portfolio (public, `/`)
+From the repository root, with the backend running (`pnpm dev`):
 
-The personal portfolio site. No authentication required.
-
-- **Landing page**: intro, highlights, achievements, projects, skills, hobbies
-- **Honest Fit Assessment**: a first-person fit assessment for a role
-- **Contact**: contact details and a message form
-- **AI Chat Assistant**: available across the site, answering questions about
-  professional background
-
-### Job Hunter (`/hunter`)
-
-A signed-in tool for tracking job searches.
-
-- **Sign in** at `/hunter/login` using Supabase Auth
-- **Search profiles**: create and edit the profiles you search with (keywords,
-  LinkedIn geo id, resume text)
-- **Job refresh**: start a refresh and watch it progress
-- **Scored matches**: each posting with its score, band and reasoning
-
-The job-hunter talks to `/job-hunt/*` on the backend, which requires a bearer
-token. The token is attached automatically by `src/utils/api.ts`.
-
-## Environment
-
-Copy the template and fill it in:
-
-```bash
-cp .env.example .env
+```sh
+cp frontend/.env.example frontend/.env
+pnpm dev:frontend    # http://localhost:5173
 ```
 
-| Variable | Purpose |
-|---|---|
-| `VITE_API_URL` | Base URL of the backend API. Leave unset to use the Vite dev proxy at `/api` (defaults to `http://localhost:3000`). |
-| `VITE_SUPABASE_URL` | Supabase project URL. Required for the job-hunter. |
-| `VITE_SUPABASE_ANON_KEY` | Supabase anon key. Required for the job-hunter. |
+The dev server proxies `/api` to the backend. The portfolio needs no variables; the `/hunter` pages need the two `VITE_SUPABASE_*` ones, described in [`.env.example`](./.env.example) and [docs/setup.md](../docs/setup.md#5-frontend-setup).
 
-Without the Supabase variables the portfolio still works; the `/hunter` pages
-explain that authentication is not configured.
+## Test and build it
 
-## Development
-
-```bash
-# Install dependencies
-pnpm install
-
-# Start development server
-pnpm dev
-
-# Build for production
-pnpm build
-
-# Preview production build
-pnpm preview
+```sh
+pnpm --filter @six7swe/frontend test
+pnpm build:frontend
+pnpm start:frontend    # preview the build locally
 ```
 
-Production does not use `vite preview`: Railway builds `dist` and serves it with Railpack's Caddy (see `docs/deployment.md`).
-
-## Railway Deployment
-
-This frontend is configured to deploy on Railway as part of a monorepo setup.
-The Railway configuration is the `frontend` service in `.railway/railway.ts` at the
-repository root, applied with `railway config apply` (see `docs/deployment.md`).
-
-Set `VITE_API_URL`, `VITE_SUPABASE_URL` and `VITE_SUPABASE_ANON_KEY` on the
-Railway service.
+Production serves the built files with Caddy, not `vite preview`; see [docs/deployment.md](../docs/deployment.md#2-frontend-service).
