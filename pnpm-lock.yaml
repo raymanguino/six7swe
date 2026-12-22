@@ -3536,26 +3536,6 @@ packages:
     engines: {node: '>=14'}
     hasBin: true
 
-  prettier@3.10.3:
-    resolution: {integrity: sha512-BTnIlluKDaNehpeqxmLdnGWzqQymkp9A7bk0oPcKBeXaTGreVa0Kc/Wmu/T1baKNCbxvDPBVCaRP4ZGCfL16QA==}
-    engines: {node: '>=14'}
-    hasBin: true
-
-  prettier@3.10.3:
-    resolution: {integrity: sha512-BTnIlluKDaNehpeqxmLdnGWzqQymkp9A7bk0oPcKBeXaTGreVa0Kc/Wmu/T1baKNCbxvDPBVCaRP4ZGCfL16QA==}
-    engines: {node: '>=14'}
-    hasBin: true
-
-  prettier@3.10.3:
-    resolution: {integrity: sha512-BTnIlluKDaNehpeqxmLdnGWzqQymkp9A7bk0oPcKBeXaTGreVa0Kc/Wmu/T1baKNCbxvDPBVCaRP4ZGCfL16QA==}
-    engines: {node: '>=14'}
-    hasBin: true
-
-  prettier@3.10.3:
-    resolution: {integrity: sha512-BTnIlluKDaNehpeqxmLdnGWzqQymkp9A7bk0oPcKBeXaTGreVa0Kc/Wmu/T1baKNCbxvDPBVCaRP4ZGCfL16QA==}
-    engines: {node: '>=14'}
-    hasBin: true
-
   pretty-format@30.2.0:
     resolution: {integrity: sha512-9uBdv/B4EefsuAL+pWqueZyZS2Ba+LxfFeQ9DN14HU4bN8bhaxKdkpjpB6fs9+pSjIBu+FXQHImEg8j/Lw0+vA==}
     engines: {node: ^18.14.0 || ^20.0.0 || ^22.0.0 || >=24.0.0}
@@ -7518,18 +7498,6 @@ snapshots:
   prelude-ls@1.2.1: {}
 
   prettier@3.10.3: {}
-
-  prettier@3.10.3:
-    optional: true
-
-  prettier@3.10.3:
-    optional: true
-
-  prettier@3.10.3:
-    optional: true
-
-  prettier@3.10.3:
-    optional: true
 
   pretty-format@30.2.0:
     dependencies:
