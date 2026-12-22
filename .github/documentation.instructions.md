@@ -1,6 +1,6 @@
 ---
 description: Keep README and docs in sync with behavior changes
-applyTo: "docs/**/*.md"
+applyTo: '**/README.md,**/CLAUDE.md,docs/**/*.md'
 ---
 
 # Documentation Update Expectations
@@ -16,7 +16,7 @@ This rule configures the AI to proactively keep documentation in sync with code 
   - User-visible behavior, workflows, or error messages
   - Seeding, migration, or example data that is referenced in docs
 - The AI should assume relevant docs may live in:
-  - `README.md` or `README*.md` files
+  - `README.md` files (root and per package)
   - `docs/**` (including architecture docs like `docs/architecture.md`)
   - Any `*.md` or `*.mdx` files close to the changed code (same package, feature, or directory)
 
@@ -25,7 +25,7 @@ This rule configures the AI to proactively keep documentation in sync with code 
 When assisting with changes that meet the criteria above, the AI should:
 
 1. **Search for relevant docs**
-   - Look for `README*.md` at the repo root and in affected packages/directories.
+   - Look for `README.md` at the repo root and in affected packages/directories.
    - Look under `docs/**` for files likely related to the change (e.g. architecture, API, or feature docs).
 
 2. **Decide if a doc change is needed**
@@ -38,6 +38,13 @@ When assisting with changes that meet the criteria above, the AI should:
 
 4. **Be explicit when skipping a doc change**
    - If the AI determines that no doc changes are needed, it should briefly explain why (e.g. “internal refactor, no API/behavior change”) in its response.
+
+## Content Rules
+
+- **Current state only.** Describe how the system works now. Do not narrate history ("was", "used to", "no longer", "was removed") or keep decision history in a README, a `CLAUDE.md` or a doc. Decisions and their reasons go in `docs/decisions.md`.
+- **Audience split.** The root `README.md` is for recruiters and hiring managers: what the product is and does, kept short. Package `README.md` files are short and for engineers: what the package is and how to run and test it, with links into `docs/`. `docs/` is for engineers: architecture, setup, operations and internals.
+- **A feature change updates the matching doc.** In the same change, update the README section, the `docs/` page and the `CLAUDE.md` note that describe the behavior you changed.
+- **Links stay valid.** Relative Markdown links must resolve, including `#anchors`. `pnpm check:links` checks them and CI runs it; run it after moving or renaming a file or heading.
 
 ## Style and Safety Guidelines
 
