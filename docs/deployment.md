@@ -10,8 +10,8 @@ Infrastructure as Code).
 | frontend  | Railpack   | `cd frontend && pnpm build`                          |
 | knowledge | Railpack   | `cd knowledge && pnpm build`                         |
 
-The knowledge service's setup, variables and first-deploy checklist are in
-`knowledge/README.md`, "Deploy".
+The knowledge service's variables, database and first-deploy checklist are in
+[Knowledge Service](#8-knowledge-service).
 
 The backend uses a Dockerfile because the job scraper launches Chrome, which needs system
 libraries at runtime (see [Chrome for the job scraper](#chrome-for-the-job-scraper)). Only the
@@ -24,17 +24,17 @@ Before deploying, complete the local setup steps in [setup.md](setup.md) (instal
 
 ## Node Version
 
-The backend needs **Node 26** (the current LTS line, supported well past Node 22's April 2027
-end of life). The root `package.json` declares it:
+The backend needs **Node 26**. The root `package.json` declares it:
 
 ```json
 "engines": { "node": ">=26 <27" }
 ```
 
-22.12 is the lowest Node with `require(esm)` on by default, and is the lower bound
-`runtimeDependencies.test.ts` enforces; the declared range (`>=26 <27`) is stricter. The backend
-compiles to CommonJS, and `puppeteer` (25+) is ESM only, so on anything older than 22.12 the
-backend crashes on startup with `ERR_REQUIRE_ESM`. Everything (CI, the image, Railpack) runs 26.
+The backend compiles to CommonJS and `puppeteer` is ESM only, so it relies on `require(esm)`.
+`backend/src/__tests__/runtimeDependencies.test.ts` fails if the `engines.node` floor drops below
+22.12 (the first release with `require(esm)` on by default), if the Node tag in
+`backend/Dockerfile` does not satisfy `engines.node`, or if a module the backend imports cannot be
+loaded with `require()`. CI, the backend image and Railpack all run 26.
 
 The backend image gets its Node version from the base image tag in `backend/Dockerfile`
 (a `node:26.x-bookworm-slim` tag, pinned by digest), not from `engines`. Keep the two in
@@ -44,19 +44,7 @@ until a deliberate major change.
 
 Railpack builds both the frontend and the knowledge service (`.railway/railway.ts` sets the
 `RAILPACK` builder for knowledge), and both read the root `engines.node` and install a matching
-version. Confirming that Railpack resolves Node 26 for each is part of the Railway PR-environment
-check.
-
-> Node 18 crashes the backend on startup with `ERR_REQUIRE_ESM`. The
-> `content-disposition` package that `@fastify/static` depends on is ESM only,
-> and Node 18 cannot `require()` an ES module. The dependency is pinned to a
-> CommonJS release through a pnpm override in `pnpm-workspace.yaml`. That override
-> no longer makes older runtimes work on its own, because `puppeteer` is now ESM
-> only too. Node 26 is the supported version and the one CI tests.
->
-> `backend/src/__tests__/runtimeDependencies.test.ts` fails the build if the
-> `engines.node` floor drops below 22.12, or if a dependency cannot be loaded with
-> `require()`, so this cannot regress silently.
+version.
 
 ## Setup Instructions
 
@@ -316,7 +304,7 @@ Both steps connect as the table owner through `DATABASE_MIGRATION_URL` (see
 
 The two steps are in that order on purpose. `db:migrate` applies the migrations, and a table that
 a migration created starts out with the default Supabase grants, so `db:secure` has to run after
-it to turn row level security back on and revoke the public grants. `docs/SECURITY.md` describes
+it to turn row level security back on and revoke the public grants. `docs/security.md` describes
 what that does and why it matters.
 
 `db:migrate` does not prompt, so it is safe to run unattended.
@@ -332,7 +320,8 @@ what that does and why it matters.
 
 The frontend downloads the resume from the backend via `GET /resume`, and shows the Resume card only after a `HEAD /resume` probe on page load answers 2xx (it stays hidden on 404, 5xx or a network error). The backend serves only the knowledge service's primary resume (`/resume.pdf`), cached by the corpus `/version` (re-read every 30 s), so a new primary resume is served within about 30 s. There is no local or `public/` fallback: upload a PDF through the owner's knowledge page and mark it primary. `GET /resume` returns 404 (logged at `warn` as `Resume not found`) when there is no primary resume, or when `KNOWLEDGE_URL` / `KNOWLEDGE_SERVICE_KEY` are not set.
 
-> Supabase Storage is **not** currently read by the backend — `@supabase/supabase-js` is not a dependency and no code path reads `SUPABASE_URL` or `SUPABASE_SECRET_KEY`. Serving the resume from Storage requires implementing that path first.
+> The backend does not read Supabase Storage. The knowledge service does: it keeps the uploaded
+> files, the resume PDF included, in the private `portfolio-files` bucket.
 
 ### 5. Update the Background and Contact Details
 
@@ -370,10 +359,6 @@ one refresh for the first profile in `JOB_REFRESH_PROFILE_IDS` whose latest refr
 process) began more than `JOB_REFRESH_INTERVAL_HOURS` (default 24) ago, and runs it from the queue
 like the others. It runs one refresh at a time, so it never has two Chromes open. The schedule is
 read from `refresh_status`, so a restart does not reset it. It runs as exactly one replica.
-
-Neither role's grants nor any Railway variable changed: the API's runtime role already inserted
-and updated `refresh_status` rows, and the worker role's read and write on `refresh_status`
-covers the claim (`select ... for update skip locked`, then an update).
 
 Its `DATABASE_URL` is the worker role (`six7swe_worker`): read and write on `jobs`,
 `profile_jobs` and `refresh_status` (delete on `profile_jobs` only, for the end-of-run prune of
@@ -436,8 +421,8 @@ refresh runs, not at boot.
 - The runtime stage runs as the unprivileged `node` user (`USER node`). `/app` is chowned to
   `node` and the app is copied with `COPY --chown=node:node`. `COREPACK_HOME` points at
   `/home/node/.cache/corepack`, where `corepack install` prefetches pnpm, so nothing is fetched
-  at container start. The pre-deploy command and the cron run in this image as `node` too, so
-  they may write under `/app`, `node`'s home, or the temp directory, and nowhere else.
+  at container start. The pre-deploy command runs in this image as `node` too, so
+  it may write under `/app`, `node`'s home, or the temp directory, and nowhere else.
 - Chrome's sandbox cannot start on Railway, which gives containers no user namespaces (or
   `SYS_ADMIN`), so `services/jobFetchers/browser.ts` launches Chrome with `--no-sandbox`.
   Non-root limits what a compromised page can change in the container, but it does not keep
@@ -458,12 +443,12 @@ Build from the repository root, which is the build context Railway uses:
 docker build -f backend/Dockerfile -t six7-backend .
 ```
 
-`.dockerignore` keeps `node_modules`, `.env` files, build output, the Chrome cache and any
-leftover local copy of the retired portfolio seed data out of the build context. Railway builds from git, so gitignored files
-never reach its build either.
+`.dockerignore` keeps `node_modules`, `.env` files, build output, the Chrome cache, keys and
+logs out of the build context. Railway builds from git, so gitignored files never reach its build
+either.
 
 Check that the image runs as `node`, owns `/app`, and that pnpm and tsx (used by the pre-deploy
-command and the cron) resolve without a download:
+command) resolve without a download:
 
 ```bash
 docker run --rm --network none six7-backend   sh -c 'id -un && stat -c "%U" /app /app/backend && pnpm --version && pnpm exec tsx --version'
@@ -486,6 +471,109 @@ docker run --rm -p 3000:3000 --env-file backend/.env -e PORT=3000 six7-backend
 The image runs with `NODE_ENV=production`, so the server refuses to start if `backend/.env` sets
 `AUTH_DEV_BYPASS=true`.
 
+### 8. Knowledge Service
+
+The `@six7swe/knowledge` service in `.railway/railway.ts` builds with Railpack
+(`cd knowledge && pnpm build`), has a `/health` healthcheck and runs in `us-west2`, next to the
+backend.
+
+- **Private networking only.** It has no public domain and needs none. Callers reach it at
+  `http://six7sweknowledge.railway.internal:3100`, over plain HTTP because the private network is
+  already encrypted. `HOST=::` is set because older Railway environments resolve private names to
+  IPv6 only.
+- **Pre-deploy** runs `pnpm --filter @six7swe/knowledge db:migrate:prod`, the migrator the build
+  compiled to `dist/db/migrate.js`. It needs only runtime dependencies. CI runs it against an empty
+  database after the build.
+- **Shutdown.** On SIGTERM it waits up to 20 s for the work in progress, inside Railway's default
+  30 s stop window.
+
+#### Knowledge variables
+
+The service validates its environment at boot and refuses to start if anything is missing or
+malformed, listing every problem at once.
+
+These are set in the file: `NODE_ENV=production`, `PORT=3100`, `HOST=::`, `RISK_SCANNER=minimax`,
+`EVAL_ANSWERER=minimax` and `RERANKER=cohere`. These reference the backend's values
+([Variable sources and references](#variable-sources-and-references)): `KNOWLEDGE_SERVICE_KEY`,
+`KNOWLEDGE_OWNER_KEY`, `OWNER_AUTH_ID`, `SUPABASE_URL`, `MINIMAX_API_KEY` and
+`MINIMAX_API_KEY_SECONDARY`. The rest are listed as `preserve()`; set their values on the service in
+the Railway dashboard:
+
+- `DATABASE_URL` - The same Supabase project as the backend. Use the IPv4 connection string. Any
+  mode works (direct, session pooler or transaction pooler), because prepared statements are off
+- `OPENAI_API_KEY` - For embeddings. Use a key scoped to its own project with a monthly budget, so a
+  runaway ingest cannot run up the bill
+- `SUPABASE_SECRET_KEY` - A Supabase secret key (`sb_secret_...`, or the legacy `service_role` key)
+  for the file store. Server-side only: it bypasses RLS
+- `COHERE_API_KEY` - A production Cohere key. Required by `RERANKER=cohere`: a missing key stops the
+  boot, while a runtime Cohere error only falls back to cosine order
+- `KNOWLEDGE_MCP_KEY` - Optional; opens `/mcp` for the owner's own Claude clients. Unset disables it
+
+The three `KNOWLEDGE_*_KEY` values must differ and be at least 32 characters:
+`node -e "console.log(require('crypto').randomBytes(32).toString('hex'))"`. Treat
+`KNOWLEDGE_OWNER_KEY` as an admin credential: it opens every document and eval route. `OWNER_AUTH_ID` is the
+owner's User UID in Supabase (**Authentication → Users**); it may hold only letters, digits, `.`, `_`
+and `-`, because it is the first segment of every storage key.
+
+The variables below use their defaults, so they are neither in `railway.ts` nor set in Railway. To
+override one, add it to `railway.ts` and apply; one set only in the dashboard is deleted by the next
+apply.
+
+| Variable | Default | Notes |
+|---|---|---|
+| `EMBEDDER` | `openai` | `openrouter` needs `OPENROUTER_API_KEY`; `hashing` is refused in production |
+| `EMBEDDING_MODEL` | `text-embedding-3-small` | `openai/text-embedding-3-small` with `openrouter`. Must output 1536 dimensions |
+| `FILE_STORE` | `supabase` | `local` writes to the container's disk, which every deploy wipes |
+| `STORAGE_BUCKET` | `portfolio-files` | |
+| `MAX_UPLOAD_BYTES` | `10485760` (10 MB) | At most 50 MB; uploads are buffered in memory |
+| `RESUME_INGESTION_ON_BOOT` | `true` | Re-queues documents left `pending` or `processing` |
+| `RISK_SCAN_MODEL`, `EVAL_ANSWER_MODEL` | `MiniMax-M3` | |
+| `EVAL_GAP_SIMILARITY`, `EVAL_OFF_TOPIC_SIMILARITY` | `0.3`, `0.15` | Cosine thresholds; they depend on the embedder, and the defaults suit `text-embedding-3-small` |
+| `RERANK_MODEL` | `rerank-v5.0-pro` | `rerank-v5.0-fast` trades quality for latency |
+| `RERANK_CANDIDATES` | `40` | Chunks read before the rerank cut to `k`; 20 to 100 |
+
+`RISK_SCANNER=none` is refused in production, as are the `stub` values of `RISK_SCANNER`,
+`EVAL_ANSWERER` and `RERANKER`. `RERANKER=none` turns reranking off.
+
+#### Knowledge database
+
+The service owns the `knowledge` schema (`documents`, `chunks`, `corpus_state`, `eval_questions`,
+`eval_question_sessions`, `eval_runs`, `eval_results`) and keeps its migration ledger in
+`knowledge_migrations`. Neither overlaps with the backend: `knowledge/drizzle.config.ts` sets
+`schemaFilter: ['knowledge']`, and the backend's `db:reset` drops only `public` and the `drizzle`
+ledger schema.
+
+```sh
+pnpm --filter @six7swe/knowledge db:generate     # write a migration from a schema change
+pnpm --filter @six7swe/knowledge db:migrate      # apply migrations (tsx; reads .env if present)
+pnpm --filter @six7swe/knowledge db:migrate:prod # the compiled migrator, after a build
+```
+
+It needs **pgvector 0.8 or later in the `extensions` schema, on the `search_path`**, which is
+Supabase's default. The first migration creates the extension. On a plain Postgres, first run
+`ALTER DATABASE <db> SET search_path TO "$user", public, extensions`, as CI does.
+
+#### First deploy
+
+1. In Supabase, check that pgvector 0.8 or later is available (**Database → Extensions → vector**).
+2. Create the Storage bucket `portfolio-files` (or your `STORAGE_BUCKET`) and make sure it is
+   **private**. The service does not create it.
+3. Set the referenced variables above on the backend.
+4. Apply `.railway/railway.ts` ([Changing Railway config](#changing-railway-config)). The plan should
+   only add the service and its variables.
+5. Set the remaining variables on the new service, then deploy it. The pre-deploy runs the
+   migrations, and Railway waits for `GET /health` before switching traffic.
+6. Smoke-test from inside the private network: `railway run` runs on your machine and cannot reach
+   `*.railway.internal`. Open a shell in the backend's container with `railway ssh` (it needs an SSH
+   key registered with Railway), then run:
+
+   ```sh
+   node -e "fetch('http://six7sweknowledge.railway.internal:3100/version', { headers: { 'x-knowledge-key': process.argv[1] } }).then(async (r) => console.log(r.status, await r.text()))" "<KNOWLEDGE_SERVICE_KEY>"
+   ```
+
+   It should print `200 {"version":0}`. With the owner key it should print a 401.
+7. Sign in as the owner and open `/hunter/knowledge`.
+
 ### Rolling Back the Static Frontend
 
 To go back to `vite preview` for the frontend (still on Railpack), in `.railway/railway.ts`:
@@ -504,13 +592,20 @@ To go back to `vite preview` for the frontend (still on Railpack), in `.railway/
 ```
 six7swe/
 ├── .railway/
-│   └── railway.ts    # Railway services (Infrastructure as Code)
-├── .dockerignore     # Build context filter for the backend image
-├── backend/          # Backend service (Fastify API)
-│   ├── Dockerfile    # Backend image (build context: repository root)
-│   └── public/       # Static files (resume.pdf)
-├── frontend/         # Frontend service (React app)
-└── package.json      # Root workspace config
+│   └── railway.ts       # Railway services (Infrastructure as Code)
+├── .dockerignore        # Build context filter for the backend image
+├── api/                 # Bruno collections for the backend and knowledge APIs
+├── backend/             # Backend service (Fastify API and scraper worker)
+│   └── Dockerfile       # Backend image (build context: repository root)
+├── docs/                # Engineering documentation
+├── frontend/            # Frontend service (React app)
+├── knowledge/           # Knowledge service (retrieval and document storage)
+├── packages/
+│   └── knowledge-types/ # Wire contract shared with the knowledge service
+├── supabase/            # Local Supabase stack config
+├── package.json         # Root workspace config
+├── pnpm-workspace.yaml  # Workspace packages and overrides
+└── tsconfig.base.json   # Shared TypeScript config
 ```
 
 ## Watch Paths
@@ -518,12 +613,15 @@ six7swe/
 `.railway/railway.ts` sets watch paths per service, so a change in one service does not rebuild
 the others:
 
-- backend: `/backend/**`, plus the root files the Dockerfile reads (`/.dockerignore`,
-  `/package.json`, `/pnpm-lock.yaml`, `/pnpm-workspace.yaml`, `/tsconfig.base.json`)
-- frontend: `/frontend/**`, plus the root files its build reads (`/package.json`,
-  `/pnpm-lock.yaml`, `/pnpm-workspace.yaml`, `/tsconfig.base.json`). Railpack installs from the
-  workspace root, and `frontend/tsconfig.json` extends `tsconfig.base.json`.
-- knowledge: `/knowledge/**`, plus the same root files as the frontend, for the same reasons.
+- backend and job worker: `/backend/**`, `/packages/knowledge-types/**`, plus the root files the
+  Dockerfile reads (`/.dockerignore`, `/package.json`, `/pnpm-lock.yaml`,
+  `/pnpm-workspace.yaml`, `/tsconfig.base.json`)
+- frontend: `/frontend/**`, `/packages/knowledge-types/src/chatExamples.ts`, plus the root files
+  its build reads (`/package.json`, `/pnpm-lock.yaml`, `/pnpm-workspace.yaml`,
+  `/tsconfig.base.json`). Railpack installs from the workspace root, and
+  `frontend/tsconfig.json` extends `tsconfig.base.json`.
+- knowledge: `/knowledge/**`, `/packages/knowledge-types/**`, plus the same root files as the
+  frontend, for the same reasons.
 
 A change to one of the shared root files rebuilds every service.
 
@@ -573,7 +671,7 @@ not intend. In particular, every variable set on a service must appear in the fi
 
 After an apply, `railway config plan` should report no changes.
 
-> **Windows:** `railway/iac` 3.17 checks the CLI version by running `railway --version` through
+> **Windows:** `railway/iac` checks the CLI version by running `railway --version` through
 > `execFileSync`, without a shell. The npm and pnpm installs ship a `railway.cmd`, a `railway.ps1`
 > and a `railway` shell script, and Windows cannot spawn any of those without a shell, so the check
 > throws "This version of railway/iac requires Railway CLI 5.42.1 or newer" even on a current CLI

@@ -91,8 +91,12 @@ npx @usebruno/cli run "03 Knowledge Proxy (owner)" --env Local
 Pass secrets with `--env-var accessToken=...`; do not write them into a file.
 
 Some requests accept more than one status because it depends on setup: `/resume` and
-`/resume.pdf` are 404 until a resume is ready, `/fitcheck` is 503 while the knowledge service
-is unreachable, and set-primary is 409 for a supporting document.
+`/resume.pdf` are 404 until a resume is ready, and set-primary is 409 for a supporting document.
+
+`/fitcheck` answers 200 even when the knowledge service is unreachable: its newline-delimited
+JSON stream then carries an `error` event, so the request's test for a `result` event fails.
+Validation (400) and rate-limit or daily-cap (429) errors are status codes, sent before the
+stream starts.
 
 A few requests are skipped when the id they need was never produced, rather than being
 sent with an empty one: the job lookup needs a job, and the document requests need the

@@ -90,10 +90,32 @@ after creating or editing `frontend/.env`.
 ### 6. Background and Resume
 
 Chat, the fit check, `/resume` and the job matcher all answer from the knowledge service
-([`knowledge/README.md`](../knowledge/README.md)): run it with `pnpm dev:knowledge` (`EMBEDDER=hashing` and
-`FILE_STORE=local` run it offline), set `KNOWLEDGE_URL=http://127.0.0.1:3100` and the service's
-`KNOWLEDGE_SERVICE_KEY` in `backend/.env`, then upload the resume and supporting documents on the
-Knowledge page (`/hunter/knowledge`). Without the service, chat says the background is
+([rag-pipeline.md](./rag-pipeline.md)). It needs the owner's user id, `OWNER_AUTH_ID`, so first do one
+of these:
+
+- Create the sign-in user in [section 7](#7-job-hunter-optional) and use its id, shown in Supabase
+  Studio under **Authentication → Users** (`http://127.0.0.1:54323` for the local stack).
+- Set `AUTH_DEV_BYPASS=true` in `backend/.env` and use `auth-dev-bypass`, the subject the API then
+  acts as. The Knowledge page itself still needs a signed-in user.
+
+To run it on port 3100:
+
+1. Copy `knowledge/.env.example` to `knowledge/.env` and set `KNOWLEDGE_SERVICE_KEY`,
+   `KNOWLEDGE_OWNER_KEY` (a different value) and `OWNER_AUTH_ID`. The example file uses the offline
+   `hashing` embedder and the local file store, so it needs no API key.
+2. Apply its migrations with `pnpm --filter @six7swe/knowledge db:migrate`, then start it with
+   `pnpm dev:knowledge`.
+3. In `backend/.env`, set `KNOWLEDGE_URL=http://127.0.0.1:3100` and the same
+   `KNOWLEDGE_SERVICE_KEY`, `KNOWLEDGE_OWNER_KEY` and `OWNER_AUTH_ID`. Use `127.0.0.1`, not
+   `localhost`: Windows resolves `localhost` to `::1` first, which fails if the service listens on
+   IPv4 only.
+4. Sign in and upload the resume and supporting documents on the Knowledge page
+   (`/hunter/knowledge`).
+
+The `hashing` embedder ranks by shared words, not meaning. For realistic retrieval, set
+`EMBEDDER=openai` with `OPENAI_API_KEY`, or `EMBEDDER=openrouter` with `OPENROUTER_API_KEY`.
+
+Without the service, chat says the background is
 unavailable, the fit check answers 200 with an `error` event in its stream and `/resume` answers 404.
 
 ### 7. Job Hunter (optional)
