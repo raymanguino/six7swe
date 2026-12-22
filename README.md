@@ -15,9 +15,10 @@ exactly one piece of business logic — the canonical job matcher — and one
 source of background: retrieval over the documents in the knowledge service.
 
 <p align="center">
-  <img src="images/chat.png" width="75%" />
-  <img src="images/good-fit.png" width="75%" />
-  <img src="images/bad-fit.png" width="75%" />
+  <img src="images/chat.webp" alt="The portfolio chat answering the example question &quot;What have you built with AI and LLM tooling?&quot;" width="75%" />
+  <img src="images/fitcheck-result.webp" alt="A fit check result headed &quot;Strong Fit - Let's Talk&quot;, listing where the background matches the job description" width="75%" />
+  <img src="images/hunter-matches.webp" alt="The job hunter's scored matches: a TOP, a MEDIUM and a LOW job, each with its score, explanation, matched skills and evidence documents" width="75%" />
+  <img src="images/knowledge-risk-review.webp" alt="The Knowledge page holding a document for review, with three risk-scan findings: contact details, reference details and compensation" width="75%" />
 </p>
 
 ## Monorepo Structure
