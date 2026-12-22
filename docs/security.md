@@ -117,7 +117,11 @@ key and creates no public or signed URLs, so files are reachable only through th
 - The fit check has per-client and global daily caps (`FITCHECK_CLIENT_DAILY_CAP`,
   `FITCHECK_DAILY_CAP`). `search_background` is capped per UTC day, globally and per client, and
   only a few searches a day are recorded in the eval set.
-- `POST /contact` and `GET /resume` have no rate limit today.
+- `POST /contact` sends an email, so it is limited to 3 requests per client per minute, and 10 per
+  client and 100 overall per UTC day (`backend/src/routes/contactRateLimit.ts`, in process
+  memory). Only valid requests count toward the daily caps, and a 5xx gives its unit back. Over a
+  limit it answers 429.
+- `GET /resume` has no rate limit today.
 
 ## Tests that enforce this
 
@@ -133,4 +137,4 @@ key and creates no public or signed URLs, so files are reachable only through th
 | Owner gate and proxy | `backend/src/__tests__/routes/knowledgeProxy.test.ts` |
 | Key separation | `knowledge/src/__tests__/app.test.ts`, `mcp.test.ts`, `env.test.ts` |
 | Risk scan | `knowledge/src/__tests__/riskScan.test.ts` |
-| Rate limits and caps | `chatRateLimit.test.ts`, `fitcheckRateLimit.test.ts`, `publicMcp.test.ts` (in `backend/src/__tests__/routes/`) |
+| Rate limits and caps | `chatRateLimit.test.ts`, `fitcheckRateLimit.test.ts`, `contactRateLimit.test.ts`, `publicMcp.test.ts` (in `backend/src/__tests__/routes/`) |
