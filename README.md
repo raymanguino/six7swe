@@ -1,83 +1,134 @@
-# Six7SWE - Personal Portfolio & Job Hunter
+# six7swe
 
-Six7SWE is a monorepo containing **two products** that share one backend
-process and one AI client, plus a knowledge service that holds the owner's
-background:
+[![CI](https://github.com/raymanguino/six7swe/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/raymanguino/six7swe/actions/workflows/ci.yml)
 
-- **Portfolio** — a public personal site with an AI chat assistant and a fit
-  assessment.
-- **Job Hunter** — a signed-in tool that scrapes job postings and scores them
-  against search profiles.
+**A portfolio site that answers questions about my work from my own documents, and a job hunter that scores postings against them.**
 
-The two are separated by an explicit boundary: their own route namespaces (`/` vs `/job-hunt/*`) and their own frontend route groups
-(`/` vs `/hunter/*`). Only the job hunter has PostgreSQL tables. They share
-exactly one piece of business logic — the canonical job matcher — and one
-source of background: retrieval over the documents in the knowledge service.
+- **Try it:** [ray-manguino.dev](https://ray-manguino.dev). Ask the chat a question, or paste a job description into the fit check.
+- **Use it from your own AI client:** a public MCP server searches the same background and returns my resume. It needs no key. In Claude Code:
 
-<p align="center">
-  <img src="images/chat.webp" alt="The portfolio chat answering the example question &quot;What have you built with AI and LLM tooling?&quot;" width="75%" />
-  <img src="images/fitcheck-result.webp" alt="A fit check result headed &quot;Strong Fit - Let's Talk&quot;, listing where the background matches the job description" width="75%" />
-  <img src="images/hunter-matches.webp" alt="The job hunter's scored matches: a TOP, a MEDIUM and a LOW job, each with its score, explanation, matched skills and evidence documents" width="75%" />
-  <img src="images/knowledge-risk-review.webp" alt="The Knowledge page holding a document for review, with three risk-scan findings: contact details, reference details and compensation" width="75%" />
-</p>
+  ```sh
+  claude mcp add --transport http ray-manguino https://mcp.ray-manguino.dev/mcp/public
+  ```
 
-## Monorepo Structure
+I am Ray Manguino, a backend engineer working on AI systems. I built this project and run it in production.
 
-- `backend/` - Fastify + TypeScript API for both products. The job hunter's
-  tables are in Supabase (PostgreSQL) through Drizzle ORM.
-- `knowledge/` - The knowledge service: the owner's resumes and supporting
-  documents, with vector retrieval (pgvector) for chat, the fit check and the
-  job matcher; see `docs/rag-pipeline.md`.
-- `packages/knowledge-types/` - The knowledge wire contract shared by the
-  backend and the knowledge service.
-- `frontend/` - Vite + React + TypeScript app serving the public portfolio and
-  the signed-in job-hunter.
-- `api/` - [Bruno](https://www.usebruno.com/) collections with an example for
-  every route of the backend and the knowledge service; see `api/README.md`.
-- `docs/architecture.md` - How the two products fit together, and where the
-  boundary sits.
+## What it does
 
-## Prerequisites
+The chat and fit check run on the live site. The job hunter and knowledge pages need a sign-in, so their screenshots show made-up data.
 
-- Node.js (LTS) and `pnpm` installed globally
-- Supabase CLI for managing the local PostgreSQL instance
-- Docker Desktop (the Supabase CLI runs Postgres in a container)
-- (Optional) Railway account for hosting the frontend
+### Chat and fit check
 
-## Portfolio (public)
+Each answer is grounded in passages retrieved from my documents: a vector search finds candidates, then a reranker picks the best. If the reranker returns an error, the search order is used instead. The fit check shows each step as it runs and lists gaps as well as matches. [How retrieval works](docs/rag-pipeline.md)
 
-The public site at `/`:
+| Chat | Fit check |
+|---|---|
+| ![Chat window on the portfolio site answering "What have you built with AI and LLM tooling?" with a list of systems](images/chat.webp) | ![Fit check result headed "Strong Fit - Let's Talk", matching three job requirements to specific experience](images/fitcheck-result.webp) |
 
-- Landing page with highlights, achievements, projects and skills
-- Honest fit assessment — a first-person fit assessment for a role, grounded
-  in the background documents most relevant to the job description
-- Contact page with contact info and a message form
-- AI chat assistant answering questions about professional background from the
-  documents retrieved for each question
-- A public MCP server (`POST /mcp/public` on the backend) so anyone's AI client
-  can search the same background and fetch the resume, with no key:
-  `claude mcp add --transport http ray-manguino https://mcp.ray-manguino.dev/mcp/public`
-  (see `docs/architecture.md`)
+### Knowledge service
 
-## Job Hunter (signed in)
+This service holds the documents behind every answer. A risk scan checks each upload for things like contact details and salary, and holds anything it flags until I approve it. A set of test questions runs again whenever the documents change and shows where they fall short. Repeated visitor questions are suggested for the set; I decide which to add. [Risk scan](docs/rag-pipeline.md#ingestion) and [eval set](docs/rag-pipeline.md#eval-set)
 
-The tool at `/hunter`:
+| Risk review | Eval set |
+|---|---|
+| ![A document held for review with three findings: a phone number, a reference's details and a past salary](images/knowledge-risk-review.webp) | ![Eval set page: the latest run marks one question as a knowledge gap, and two visitor questions are suggested for promotion](images/knowledge-eval.webp) |
 
-- Sign in with Supabase Auth
-- Create and edit search profiles (keywords, LinkedIn geo id, notes)
-- Start a job refresh and watch it progress
-- Review scored matches with score, band and reasoning
+### Job hunter
 
-## Local Setup
+It searches LinkedIn's public job listings for a saved profile and scores each posting from 0 to 100, with an explanation, the matching skills and the documents used as evidence. Searches wait in a Postgres queue for a separate worker, the only process that runs a browser, so scraping stays away from the public API. [How the job hunter works](docs/job-hunter.md)
 
-For full local setup instructions (environment, dependencies, seeding, and dev
-servers), see [docs/setup.md](docs/setup.md).
+| Scored matches | A search in progress |
+|---|---|
+| ![Three scored jobs, 92 TOP, 53 MEDIUM and 27 LOW, each with an explanation, matching skills and evidence documents](images/hunter-matches.webp) | ![A profile page during a refresh, with 15 of 40 jobs fetched from LinkedIn and earlier matches listed below](images/hunter-refresh.webp) |
 
-## Deployment
+### LLM QA agent
 
-For Railway deployment instructions and production configuration, see
-`docs/deployment.md`.
+An LLM reviews this repository's pull requests and posts its findings as comments. It is advisory because I measured it. Of the serious findings I checked by hand, 47% were real (67% with the latest prompt, on nine findings), against a target of 80%. It also missed both defects in a small check of what it overlooks. So its findings never block a merge, and approval stays with a person. [The numbers and the reasoning](docs/qa-agent.md#why-it-is-advisory)
+
+<details>
+<summary>More screenshots</summary>
+
+| Landing page | Fit check in progress | Documents |
+|---|---|---|
+| ![Portfolio landing page with an introduction and an About Me section](images/landing.webp) | ![Fit check form with a pasted job description and a button reading "Searching my background"](images/fitcheck-progress.webp) | ![Knowledge page listing documents that are pending, processing, held for review, failed and ready](images/knowledge-documents.webp) |
+
+</details>
+
+## Architecture
+
+```mermaid
+flowchart TB
+  worker["Job worker<br/>headless Chrome"]
+  browser["Browser<br/>React app"]
+  client["Visitor's AI client"]
+
+  api["Backend API<br/>Fastify"]
+  knowledge["Knowledge service<br/>Fastify, private network"]
+
+  subgraph supabase["Supabase"]
+    auth["Auth"]
+    db[("Postgres + pgvector")]
+    storage["File storage"]
+  end
+
+  linkedin["LinkedIn"]
+  minimax["MiniMax<br/>LLM"]
+  openai["OpenAI<br/>embeddings"]
+  cohere["Cohere<br/>reranking"]
+
+  worker --> linkedin
+  worker -- "claim a search,<br/>save matches" --> db
+  worker --> minimax
+  worker -- "retrieve" --> knowledge
+  browser -- "sign in" --> auth
+  browser --> api
+  client -- "public MCP" --> api
+  api -- "queue a search" --> db
+  api --> minimax
+  api -- "retrieve" --> knowledge
+  knowledge -- "vector search" --> db
+  knowledge --> storage
+  knowledge -- "risk scan,<br/>eval answers" --> minimax
+  knowledge --> openai
+  knowledge --> cohere
+```
+
+More detail is in [docs/architecture.md](docs/architecture.md), and the reasons behind the main choices are in [docs/decisions.md](docs/decisions.md).
+
+## Stack
+
+| Area | Tools |
+|---|---|
+| Backend | TypeScript, Node.js, Fastify, Drizzle ORM, Zod, Puppeteer, MCP SDK |
+| Frontend | React, Vite, Tailwind CSS |
+| Data | Postgres with pgvector, Supabase Auth and Storage |
+| AI | MiniMax (LLM), OpenAI (embeddings), Cohere (reranking) |
+| Delivery | pnpm workspaces, Jest, Vitest, GitHub Actions, Railway |
+
+## Engineering practices
+
+- **Private by default.** A route needs a signed-in user unless it opts out. The API and the worker each use a limited database role that does not own the tables. [Security model](docs/security.md)
+- **Tested against a real database.** CI lints, tests and builds every pull request, and runs integration tests on Postgres with pgvector.
+- **Infrastructure as code.** The Railway services are defined in [one TypeScript file](.railway/railway.ts), and each change is reviewed as a plan before it is applied.
+- **Small pull requests.** A script checks that a change fits what the AI reviewer can read. Larger work is split into stacked pull requests.
+
+## Run it locally
+
+You need Node.js 26, pnpm, Docker and the [Supabase CLI](https://supabase.com/docs/guides/cli).
+
+```sh
+pnpm install
+supabase start                                 # local Postgres and Auth, in Docker
+cp backend/.env.example backend/.env           # add a MiniMax API key for chat
+pnpm --filter @six7swe/backend db:migrate
+pnpm dev                                       # API on http://localhost:3000
+pnpm dev:frontend                              # in a second terminal: http://localhost:5173
+```
+
+The landing page alone needs only `pnpm install` and `pnpm dev:frontend`. Grounded chat answers and the fit check also need the knowledge service running with documents uploaded. The job hunter needs a sign-in user and the worker. [docs/setup.md](docs/setup.md) covers each step.
+
+For more, see [docs/deployment.md](docs/deployment.md) and the [docs index](docs/README.md).
 
 ## License
 
-MIT for the code ([LICENSE](./LICENSE)); personal content excluded ([NOTICE](./NOTICE)).
+MIT for the code ([LICENSE](LICENSE)); personal content is excluded ([NOTICE](NOTICE)).
