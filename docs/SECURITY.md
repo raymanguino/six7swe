@@ -180,7 +180,7 @@ a browser: PostgREST authenticates a request as `anon`, `authenticated` or
 | Agent guidance | `.github/copilot-instructions.md` | Stops agents from repeating secrets in output |
 | Editor guard | `.vscode/settings.json` | Excludes `.env` from agent search and file listing |
 | Database lockdown | `backend/src/db/security.ts` | Revokes anon/authenticated grants and enables RLS |
-| Contact form limits | `backend/src/routes/contactRateLimit.ts` | `POST /contact` is public and sends an email: 3 per client per minute, 10 per client and 100 overall per UTC day (in process memory), keyed by the last `X-Forwarded-For` entry like `/chat`; over the limit it answers 429 |
+| Contact form limits | `backend/src/routes/contactRateLimit.ts` | `POST /contact` is public and sends an email: 3 per client per minute, 10 per client and 100 overall per UTC day (in process memory; only valid requests count, and a 5xx gives its unit back), keyed by the last `X-Forwarded-For` entry like `/chat`; over the limit it answers 429 |
 | Lockdown regression test | `backend/src/__tests__/db/security.test.ts` | Fails if the access rules are weakened |
 
 > The editor guard is a guardrail, not a control — an explicitly targeted read

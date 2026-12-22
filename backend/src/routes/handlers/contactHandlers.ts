@@ -17,31 +17,40 @@ function sanitizeString(value: unknown, maxLen: number): string {
   return value.trim().slice(0, maxLen);
 }
 
+export interface ContactSubmission {
+  name: string;
+  email: string;
+  company: string;
+  message: string;
+}
+
+/**
+ * Validates and sanitizes a contact form body. A body that is not an object is
+ * invalid like any other (the handler answers 400).
+ */
+export function validateContactBody(body: unknown): ContactSubmission | { error: string } {
+  if (typeof body !== 'object' || body === null || Array.isArray(body)) {
+    return { error: 'Invalid request body' };
+  }
+  const raw = body as Record<string, unknown>;
+  const name = sanitizeString(raw.name, INPUT_LIMITS.name);
+  const email = sanitizeString(raw.email, INPUT_LIMITS.email);
+  const company = sanitizeString(raw.company, INPUT_LIMITS.company);
+  const message = sanitizeString(raw.message, INPUT_LIMITS.message);
+  if (!name) return { error: 'Name is required' };
+  if (!email) return { error: 'Email is required' };
+  if (!message) return { error: 'Message is required' };
+  if (!EMAIL_REGEX.test(email)) return { error: 'Invalid email format' };
+  return { name, email, company, message };
+}
+
 export async function contactHandler(request: FastifyRequest, reply: FastifyReply) {
   try {
-    const body = request.body as Record<string, unknown>;
-    const rawName = body.name;
-    const rawEmail = body.email;
-    const rawCompany = body.company;
-    const rawMessage = body.message;
-
-    const name = sanitizeString(rawName, INPUT_LIMITS.name);
-    const email = sanitizeString(rawEmail, INPUT_LIMITS.email);
-    const company = sanitizeString(rawCompany, INPUT_LIMITS.company);
-    const message = sanitizeString(rawMessage, INPUT_LIMITS.message);
-
-    if (!name) {
-      return reply.code(400).send({ error: 'Name is required' });
+    const submission = validateContactBody(request.body);
+    if ('error' in submission) {
+      return reply.code(400).send({ error: submission.error });
     }
-    if (!email) {
-      return reply.code(400).send({ error: 'Email is required' });
-    }
-    if (!message) {
-      return reply.code(400).send({ error: 'Message is required' });
-    }
-    if (!EMAIL_REGEX.test(email)) {
-      return reply.code(400).send({ error: 'Invalid email format' });
-    }
+    const { name, email, company, message } = submission;
 
     const recipientEmail = getContactRecipient();
     if (!recipientEmail) {

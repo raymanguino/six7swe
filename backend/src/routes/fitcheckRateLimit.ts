@@ -35,7 +35,7 @@ const DAY_MS = 86_400_000;
 const utcDay = (now: number): string => new Date(now).toISOString().slice(0, 10);
 
 /** Seconds until the next 00:00 UTC. */
-const secondsUntilUtcMidnight = (now: number): number =>
+export const secondsUntilUtcMidnight = (now: number): number =>
   Math.max(1, Math.ceil((Date.parse(`${utcDay(now)}T00:00:00Z`) + DAY_MS - now) / 1000));
 
 /** Daily request counts, per client and overall, reset at 00:00 UTC. */
