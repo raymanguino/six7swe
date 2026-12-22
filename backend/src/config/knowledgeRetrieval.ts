@@ -29,7 +29,12 @@ export interface KnowledgeRetrievalConfig {
   cacheEntries: number;
 }
 
-const DEFAULT_TIMEOUT_MS = 3_000;
+/**
+ * Must exceed the service's rerank timeout (`DEFAULT_RERANK_TIMEOUT_MS`) plus embedding and
+ * search time, so a slow reranker reaches the cosine fallback instead of failing the call and
+ * starting the failure cooldown (#442). A test pins the ordering.
+ */
+export const DEFAULT_TIMEOUT_MS = 8_000;
 /**
  * The staleness bound of every version-keyed chat and fitcheck cache: a corpus change
  * (upload, delete) reaches each backend replica within this long, with no cache bust (#130).

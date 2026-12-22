@@ -1,4 +1,21 @@
-import { assertKnowledgeRetrievalConfigured } from '../../config/knowledgeRetrieval';
+import { DEFAULT_RERANK_TIMEOUT_MS } from '@six7swe/knowledge-types';
+import {
+  assertKnowledgeRetrievalConfigured,
+  DEFAULT_TIMEOUT_MS,
+  getKnowledgeRetrievalConfig,
+} from '../../config/knowledgeRetrieval';
+
+describe('retrieval timeout', () => {
+  it('outlasts the rerank timeout with room for embedding and search', () => {
+    const marginMs = 2_000;
+    expect(DEFAULT_TIMEOUT_MS).toBeGreaterThanOrEqual(DEFAULT_RERANK_TIMEOUT_MS + marginMs);
+    const config = getKnowledgeRetrievalConfig({
+      KNOWLEDGE_URL: 'http://knowledge:3100',
+      KNOWLEDGE_SERVICE_KEY: 'key',
+    });
+    expect(config?.timeoutMs).toBe(DEFAULT_TIMEOUT_MS);
+  });
+});
 
 describe('assertKnowledgeRetrievalConfigured', () => {
   const production = (vars: Record<string, string>) => ({ NODE_ENV: 'production', ...vars });
