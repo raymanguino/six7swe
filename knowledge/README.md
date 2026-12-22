@@ -16,12 +16,13 @@ pnpm dev:knowledge                                # http://127.0.0.1:3100
 
 The example file runs offline (`EMBEDDER=hashing`, `FILE_STORE=local`), so no API key is needed. Every variable is described in [`.env.example`](./.env.example). To connect the backend and use the Knowledge page, see [docs/setup.md](../docs/setup.md#6-background-and-resume).
 
-To upload a file and query it:
+To upload a file and query it, load the keys into the shell first (the file is plain `KEY=value` lines):
 
 ```sh
-curl -X POST "127.0.0.1:3100/documents?kind=resume" -H "x-knowledge-key: $KNOWLEDGE_OWNER_KEY" \
+. knowledge/.env
+curl -X POST "http://127.0.0.1:3100/documents?kind=resume" -H "x-knowledge-key: $KNOWLEDGE_OWNER_KEY" \
   -F file=@resume.pdf
-curl -X POST 127.0.0.1:3100/retrieve -H "x-knowledge-key: $KNOWLEDGE_SERVICE_KEY" \
+curl -X POST http://127.0.0.1:3100/retrieve -H "x-knowledge-key: $KNOWLEDGE_SERVICE_KEY" \
   -H 'content-type: application/json' -d '{"query":"distributed systems experience"}'
 ```
 

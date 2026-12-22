@@ -100,8 +100,15 @@ Every document ingested by the knowledge service is scanned before it can be ret
 configured. Production refuses `RISK_SCANNER=none` (`knowledge/src/config/env.ts`). A document
 with any finding becomes `needs_review` and is not served until the owner approves it. The scan
 never reports a document clean when it could not look: a model failure adds a `scan_failed`
-finding and holds the document. Retrieval reads only `ready` documents. A document that predates
-the scan stays searchable until the boot backfill scans it.
+finding and holds the document. Retrieval reads only `ready` documents. The exception
+is a `ready` document with no scan record: the boot backfill scans it, and it stays searchable
+meanwhile and whatever the scan finds, until the owner acts on the findings.
+
+## Stored files
+
+Uploaded files, the resume PDF included, are in the Supabase Storage bucket `portfolio-files`
+(`STORAGE_BUCKET`), which must stay private. The knowledge service reads and writes it with a secret
+key and creates no public or signed URLs, so files are reachable only through that service.
 
 ## Rate limits and daily caps
 

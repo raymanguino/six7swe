@@ -496,7 +496,8 @@ These are set in the file: `NODE_ENV=production`, `PORT=3100`, `HOST=::`, `RISK_
 `EVAL_ANSWERER=minimax` and `RERANKER=cohere`. These reference the backend's values
 ([Variable sources and references](#variable-sources-and-references)): `KNOWLEDGE_SERVICE_KEY`,
 `KNOWLEDGE_OWNER_KEY`, `OWNER_AUTH_ID`, `SUPABASE_URL`, `MINIMAX_API_KEY` and
-`MINIMAX_API_KEY_SECONDARY`. Set the rest on the service:
+`MINIMAX_API_KEY_SECONDARY`. The rest are listed as `preserve()`; set their values on the service in
+the Railway dashboard:
 
 - `DATABASE_URL` - The same Supabase project as the backend. Use the IPv4 connection string. Any
   mode works (direct, session pooler or transaction pooler), because prepared statements are off
@@ -509,12 +510,14 @@ These are set in the file: `NODE_ENV=production`, `PORT=3100`, `HOST=::`, `RISK_
 - `KNOWLEDGE_MCP_KEY` - Optional; opens `/mcp` for the owner's own Claude clients. Unset disables it
 
 The three `KNOWLEDGE_*_KEY` values must differ and be at least 32 characters:
-`node -e "console.log(require('crypto').randomBytes(32).toString('hex'))"`. `OWNER_AUTH_ID` is the
+`node -e "console.log(require('crypto').randomBytes(32).toString('hex'))"`. Treat
+`KNOWLEDGE_OWNER_KEY` as an admin credential: it opens every document and eval route. `OWNER_AUTH_ID` is the
 owner's User UID in Supabase (**Authentication → Users**); it may hold only letters, digits, `.`, `_`
 and `-`, because it is the first segment of every storage key.
 
-Leave these unset. They are not in `railway.ts`, so an apply would delete them; to change one, add
-it there first.
+The variables below use their defaults, so they are neither in `railway.ts` nor set in Railway. To
+override one, add it to `railway.ts` and apply; one set only in the dashboard is deleted by the next
+apply.
 
 | Variable | Default | Notes |
 |---|---|---|
@@ -525,7 +528,7 @@ it there first.
 | `MAX_UPLOAD_BYTES` | `10485760` (10 MB) | At most 50 MB; uploads are buffered in memory |
 | `RESUME_INGESTION_ON_BOOT` | `true` | Re-queues documents left `pending` or `processing` |
 | `RISK_SCAN_MODEL`, `EVAL_ANSWER_MODEL` | `MiniMax-M3` | |
-| `EVAL_GAP_SIMILARITY`, `EVAL_OFF_TOPIC_SIMILARITY` | `0.3`, `0.15` | Cosine thresholds; they depend on the embedder |
+| `EVAL_GAP_SIMILARITY`, `EVAL_OFF_TOPIC_SIMILARITY` | `0.3`, `0.15` | Cosine thresholds; they depend on the embedder, and the defaults suit `text-embedding-3-small` |
 | `RERANK_MODEL` | `rerank-v5.0-pro` | `rerank-v5.0-fast` trades quality for latency |
 | `RERANK_CANDIDATES` | `40` | Chunks read before the rerank cut to `k`; 20 to 100 |
 
