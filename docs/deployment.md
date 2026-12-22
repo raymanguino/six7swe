@@ -24,17 +24,17 @@ Before deploying, complete the local setup steps in [setup.md](setup.md) (instal
 
 ## Node Version
 
-The backend needs **Node 26** (the current LTS line, supported well past Node 22's April 2027
-end of life). The root `package.json` declares it:
+The backend needs **Node 26**. The root `package.json` declares it:
 
 ```json
 "engines": { "node": ">=26 <27" }
 ```
 
-22.12 is the lowest Node with `require(esm)` on by default, and is the lower bound
-`runtimeDependencies.test.ts` enforces; the declared range (`>=26 <27`) is stricter. The backend
-compiles to CommonJS, and `puppeteer` (25+) is ESM only, so on anything older than 22.12 the
-backend crashes on startup with `ERR_REQUIRE_ESM`. Everything (CI, the image, Railpack) runs 26.
+The backend compiles to CommonJS and `puppeteer` is ESM only, so it relies on `require(esm)`.
+`backend/src/__tests__/runtimeDependencies.test.ts` fails if the `engines.node` floor drops below
+22.12 (the first release with `require(esm)` on by default), if the Node tag in
+`backend/Dockerfile` does not satisfy `engines.node`, or if a module the backend imports cannot be
+loaded with `require()`. CI, the backend image and Railpack all run 26.
 
 The backend image gets its Node version from the base image tag in `backend/Dockerfile`
 (a `node:26.x-bookworm-slim` tag, pinned by digest), not from `engines`. Keep the two in
@@ -44,19 +44,7 @@ until a deliberate major change.
 
 Railpack builds both the frontend and the knowledge service (`.railway/railway.ts` sets the
 `RAILPACK` builder for knowledge), and both read the root `engines.node` and install a matching
-version. Confirming that Railpack resolves Node 26 for each is part of the Railway PR-environment
-check.
-
-> Node 18 crashes the backend on startup with `ERR_REQUIRE_ESM`. The
-> `content-disposition` package that `@fastify/static` depends on is ESM only,
-> and Node 18 cannot `require()` an ES module. The dependency is pinned to a
-> CommonJS release through a pnpm override in `pnpm-workspace.yaml`. That override
-> no longer makes older runtimes work on its own, because `puppeteer` is now ESM
-> only too. Node 26 is the supported version and the one CI tests.
->
-> `backend/src/__tests__/runtimeDependencies.test.ts` fails the build if the
-> `engines.node` floor drops below 22.12, or if a dependency cannot be loaded with
-> `require()`, so this cannot regress silently.
+version.
 
 ## Setup Instructions
 
@@ -332,7 +320,8 @@ what that does and why it matters.
 
 The frontend downloads the resume from the backend via `GET /resume`, and shows the Resume card only after a `HEAD /resume` probe on page load answers 2xx (it stays hidden on 404, 5xx or a network error). The backend serves only the knowledge service's primary resume (`/resume.pdf`), cached by the corpus `/version` (re-read every 30 s), so a new primary resume is served within about 30 s. There is no local or `public/` fallback: upload a PDF through the owner's knowledge page and mark it primary. `GET /resume` returns 404 (logged at `warn` as `Resume not found`) when there is no primary resume, or when `KNOWLEDGE_URL` / `KNOWLEDGE_SERVICE_KEY` are not set.
 
-> Supabase Storage is **not** currently read by the backend — `@supabase/supabase-js` is not a dependency and no code path reads `SUPABASE_URL` or `SUPABASE_SECRET_KEY`. Serving the resume from Storage requires implementing that path first.
+> The backend does not read Supabase Storage. The knowledge service does: it keeps the uploaded
+> files, the resume PDF included, in the private `portfolio-files` bucket.
 
 ### 5. Update the Background and Contact Details
 
@@ -370,10 +359,6 @@ one refresh for the first profile in `JOB_REFRESH_PROFILE_IDS` whose latest refr
 process) began more than `JOB_REFRESH_INTERVAL_HOURS` (default 24) ago, and runs it from the queue
 like the others. It runs one refresh at a time, so it never has two Chromes open. The schedule is
 read from `refresh_status`, so a restart does not reset it. It runs as exactly one replica.
-
-Neither role's grants nor any Railway variable changed: the API's runtime role already inserted
-and updated `refresh_status` rows, and the worker role's read and write on `refresh_status`
-covers the claim (`select ... for update skip locked`, then an update).
 
 Its `DATABASE_URL` is the worker role (`six7swe_worker`): read and write on `jobs`,
 `profile_jobs` and `refresh_status` (delete on `profile_jobs` only, for the end-of-run prune of
@@ -436,8 +421,8 @@ refresh runs, not at boot.
 - The runtime stage runs as the unprivileged `node` user (`USER node`). `/app` is chowned to
   `node` and the app is copied with `COPY --chown=node:node`. `COREPACK_HOME` points at
   `/home/node/.cache/corepack`, where `corepack install` prefetches pnpm, so nothing is fetched
-  at container start. The pre-deploy command and the cron run in this image as `node` too, so
-  they may write under `/app`, `node`'s home, or the temp directory, and nowhere else.
+  at container start. The pre-deploy command runs in this image as `node` too, so
+  it may write under `/app`, `node`'s home, or the temp directory, and nowhere else.
 - Chrome's sandbox cannot start on Railway, which gives containers no user namespaces (or
   `SYS_ADMIN`), so `services/jobFetchers/browser.ts` launches Chrome with `--no-sandbox`.
   Non-root limits what a compromised page can change in the container, but it does not keep
@@ -458,12 +443,12 @@ Build from the repository root, which is the build context Railway uses:
 docker build -f backend/Dockerfile -t six7-backend .
 ```
 
-`.dockerignore` keeps `node_modules`, `.env` files, build output, the Chrome cache and any
-leftover local copy of the retired portfolio seed data out of the build context. Railway builds from git, so gitignored files
-never reach its build either.
+`.dockerignore` keeps `node_modules`, `.env` files, build output, the Chrome cache, keys and
+logs out of the build context. Railway builds from git, so gitignored files never reach its build
+either.
 
 Check that the image runs as `node`, owns `/app`, and that pnpm and tsx (used by the pre-deploy
-command and the cron) resolve without a download:
+command) resolve without a download:
 
 ```bash
 docker run --rm --network none six7-backend   sh -c 'id -un && stat -c "%U" /app /app/backend && pnpm --version && pnpm exec tsx --version'
@@ -504,13 +489,20 @@ To go back to `vite preview` for the frontend (still on Railpack), in `.railway/
 ```
 six7swe/
 ├── .railway/
-│   └── railway.ts    # Railway services (Infrastructure as Code)
-├── .dockerignore     # Build context filter for the backend image
-├── backend/          # Backend service (Fastify API)
-│   ├── Dockerfile    # Backend image (build context: repository root)
-│   └── public/       # Static files (resume.pdf)
-├── frontend/         # Frontend service (React app)
-└── package.json      # Root workspace config
+│   └── railway.ts       # Railway services (Infrastructure as Code)
+├── .dockerignore        # Build context filter for the backend image
+├── api/                 # Bruno collections for the backend and knowledge APIs
+├── backend/             # Backend service (Fastify API and scraper worker)
+│   └── Dockerfile       # Backend image (build context: repository root)
+├── docs/                # Engineering documentation
+├── frontend/            # Frontend service (React app)
+├── knowledge/           # Knowledge service (retrieval and document storage)
+├── packages/
+│   └── knowledge-types/ # Wire contract shared with the knowledge service
+├── supabase/            # Local Supabase stack config
+├── package.json         # Root workspace config
+├── pnpm-workspace.yaml  # Workspace packages and overrides
+└── tsconfig.base.json   # Shared TypeScript config
 ```
 
 ## Watch Paths
@@ -518,12 +510,15 @@ six7swe/
 `.railway/railway.ts` sets watch paths per service, so a change in one service does not rebuild
 the others:
 
-- backend: `/backend/**`, plus the root files the Dockerfile reads (`/.dockerignore`,
-  `/package.json`, `/pnpm-lock.yaml`, `/pnpm-workspace.yaml`, `/tsconfig.base.json`)
-- frontend: `/frontend/**`, plus the root files its build reads (`/package.json`,
-  `/pnpm-lock.yaml`, `/pnpm-workspace.yaml`, `/tsconfig.base.json`). Railpack installs from the
-  workspace root, and `frontend/tsconfig.json` extends `tsconfig.base.json`.
-- knowledge: `/knowledge/**`, plus the same root files as the frontend, for the same reasons.
+- backend and job worker: `/backend/**`, `/packages/knowledge-types/**`, plus the root files the
+  Dockerfile reads (`/.dockerignore`, `/package.json`, `/pnpm-lock.yaml`,
+  `/pnpm-workspace.yaml`, `/tsconfig.base.json`)
+- frontend: `/frontend/**`, `/packages/knowledge-types/src/chatExamples.ts`, plus the root files
+  its build reads (`/package.json`, `/pnpm-lock.yaml`, `/pnpm-workspace.yaml`,
+  `/tsconfig.base.json`). Railpack installs from the workspace root, and
+  `frontend/tsconfig.json` extends `tsconfig.base.json`.
+- knowledge: `/knowledge/**`, `/packages/knowledge-types/**`, plus the same root files as the
+  frontend, for the same reasons.
 
 A change to one of the shared root files rebuilds every service.
 
@@ -573,7 +568,7 @@ not intend. In particular, every variable set on a service must appear in the fi
 
 After an apply, `railway config plan` should report no changes.
 
-> **Windows:** `railway/iac` 3.17 checks the CLI version by running `railway --version` through
+> **Windows:** `railway/iac` checks the CLI version by running `railway --version` through
 > `execFileSync`, without a shell. The npm and pnpm installs ship a `railway.cmd`, a `railway.ps1`
 > and a `railway` shell script, and Windows cannot spawn any of those without a shell, so the check
 > throws "This version of railway/iac requires Railway CLI 5.42.1 or newer" even on a current CLI
