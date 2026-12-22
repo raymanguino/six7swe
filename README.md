@@ -5,7 +5,7 @@
 **A portfolio site that answers questions about my work from my own documents, and a job hunter that scores postings against them.**
 
 - **Try it:** [ray-manguino.dev](https://ray-manguino.dev). Ask the chat a question, or paste a job description into the fit check.
-- **Use it from your own AI client:** a public MCP server searches the same background and returns my resume. It needs no key. In Claude Code:
+- **Use it from your own AI client:** a public MCP server (a standard way for AI assistants to use outside tools) searches the same background and returns my resume. It needs no key. In Claude Code:
 
   ```sh
   claude mcp add --transport http ray-manguino https://mcp.ray-manguino.dev/mcp/public
@@ -19,7 +19,7 @@ The chat and fit check run on the live site. The job hunter and knowledge pages 
 
 ### Chat and fit check
 
-Each answer is grounded in passages retrieved from my documents: a vector search finds candidates, then a reranker picks the best. If the reranker returns an error, the search order is used instead. The fit check shows each step as it runs and lists gaps as well as matches. [How retrieval works](docs/rag-pipeline.md)
+Each answer is grounded in passages retrieved from my documents: a search by meaning finds candidate passages, then a second model (a reranker) picks the best. If the reranker returns an error, the search order is used instead. The fit check shows each step as it runs and lists gaps as well as matches. [How retrieval works](docs/rag-pipeline.md)
 
 | Chat | Fit check |
 |---|---|
@@ -27,7 +27,7 @@ Each answer is grounded in passages retrieved from my documents: a vector search
 
 ### Knowledge service
 
-This service holds the documents behind every answer. A risk scan checks each upload for things like contact details and salary, and holds anything it flags until I approve it. A set of test questions runs again whenever the documents change and shows where they fall short. Repeated visitor questions are suggested for the set; I decide which to add. [Risk scan](docs/rag-pipeline.md#ingestion) and [eval set](docs/rag-pipeline.md#eval-set)
+This service holds the documents behind every answer. A risk scan checks each upload for things like contact details and salary. A new document it flags stays out of search until I approve it. A set of test questions runs again whenever the documents change and shows where they fall short. Repeated visitor questions are suggested for the set; I decide which to add. [Risk scan](docs/rag-pipeline.md#ingestion) and [eval set](docs/rag-pipeline.md#eval-set)
 
 | Risk review | Eval set |
 |---|---|
@@ -35,7 +35,7 @@ This service holds the documents behind every answer. A risk scan checks each up
 
 ### Job hunter
 
-It searches LinkedIn's public job listings for a saved profile and scores each posting from 0 to 100, with an explanation, the matching skills and the documents used as evidence. Searches wait in a Postgres queue for a separate worker, the only process that runs a browser, so scraping stays away from the public API. [How the job hunter works](docs/job-hunter.md)
+It searches LinkedIn's public job listings for a saved profile and scores each posting from 0 to 100, with an explanation, the matching skills and the documents used as evidence. Searches wait in a database queue for a separate background worker, the only process that runs a browser, so scraping stays away from the public API. [How the job hunter works](docs/job-hunter.md)
 
 | Scored matches | A search in progress |
 |---|---|
@@ -43,7 +43,7 @@ It searches LinkedIn's public job listings for a saved profile and scores each p
 
 ### LLM QA agent
 
-An LLM reviews this repository's pull requests and posts its findings as comments. It is advisory because I measured it. Of the serious findings I checked by hand, 47% were real (67% with the latest prompt, on nine findings), against a target of 80%. It also missed both defects in a small check of what it overlooks. So its findings never block a merge, and approval stays with a person. [The numbers and the reasoning](docs/qa-agent.md#why-it-is-advisory)
+An LLM reviews this repository's pull requests and posts its findings as comments. It is advisory because I measured it. Of the serious findings I checked by hand, 47% were real (67% with the latest prompt, on nine findings), against a target of 80%. It also missed both defects in a small check of what it overlooks. So its findings never block a merge, and it never approves a pull request. [The numbers and the reasoning](docs/qa-agent.md#why-it-is-advisory)
 
 <details>
 <summary>More screenshots</summary>
@@ -107,10 +107,10 @@ More detail is in [docs/architecture.md](docs/architecture.md), and the reasons 
 
 ## Engineering practices
 
-- **Private by default.** A route needs a signed-in user unless it opts out. The API and the worker each use a limited database role that does not own the tables. [Security model](docs/security.md)
-- **Tested against a real database.** CI lints, tests and builds every pull request, and runs integration tests on Postgres with pgvector.
-- **Infrastructure as code.** The Railway services are defined in [one TypeScript file](.railway/railway.ts), and each change is reviewed as a plan before it is applied.
-- **Small pull requests.** A script checks that a change fits what the AI reviewer can read. Larger work is split into stacked pull requests.
+- **Private by default.** A route needs a signed-in user unless it opts out. In production, the API and the worker each use a limited database role that does not own the tables. [Security model](docs/security.md)
+- **Tested against a real database.** CI lints, tests and builds every pull request into main, and runs integration tests on Postgres with pgvector.
+- **Infrastructure as code.** The Railway services are defined in [one TypeScript file](.railway/railway.ts), and I review a plan of each change before applying it.
+- **Small pull requests.** Before opening a pull request, I run a script that checks the change fits what the AI reviewer can read. Larger work is split into stacked pull requests.
 
 ## Run it locally
 
@@ -119,13 +119,13 @@ You need Node.js 26, pnpm, Docker and the [Supabase CLI](https://supabase.com/do
 ```sh
 pnpm install
 supabase start                                 # local Postgres and Auth, in Docker
-cp backend/.env.example backend/.env           # add a MiniMax API key for chat
+cp backend/.env.example backend/.env           # defaults point at the local Supabase
 pnpm --filter @six7swe/backend db:migrate
 pnpm dev                                       # API on http://localhost:3000
 pnpm dev:frontend                              # in a second terminal: http://localhost:5173
 ```
 
-The landing page alone needs only `pnpm install` and `pnpm dev:frontend`. Grounded chat answers and the fit check also need the knowledge service running with documents uploaded. The job hunter needs a sign-in user and the worker. [docs/setup.md](docs/setup.md) covers each step.
+The landing page alone needs only `pnpm install` and `pnpm dev:frontend`. Grounded chat answers and the fit check need a MiniMax API key and the knowledge service running with documents uploaded. The job hunter needs a sign-in user and the worker. [docs/setup.md](docs/setup.md) covers each step.
 
 For more, see [docs/deployment.md](docs/deployment.md) and the [docs index](docs/README.md).
 
