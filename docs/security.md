@@ -12,8 +12,10 @@ routes, and `requireAuthenticatedUser` answers 401 for any other route without a
 that matches no route gets the 404 handler, whatever token was sent.
 
 Auth verifies Supabase JWTs against the project's JWKS (`backend/src/services/auth/`).
-`AUTH_DEV_BYPASS=true` is for local use only: loading the auth config throws when it is set with
-`NODE_ENV=production` (`backend/src/config/auth.ts`). The identity key is the token's `sub` (`auth_id`),
+`AUTH_DEV_BYPASS=true` is for local use only: the server refuses to start when it is set with
+`NODE_ENV=production`. It loads the auth config at startup (`backend/src/config/auth.ts`), so a
+`SUPABASE_URL`, `SUPABASE_JWT_ISSUER` or `SUPABASE_JWKS_URL` that is not a URL stops startup too.
+The identity key is the token's `sub` (`auth_id`),
 not the email.
 
 ### Public routes
@@ -128,7 +130,8 @@ key and creates no public or signed URLs, so files are reachable only through th
 | Rule | Test |
 |---|---|
 | Route access (private by default) | `backend/src/__tests__/auth/accessControl.test.ts` |
-| `AUTH_DEV_BYPASS` production guard | none yet (`backend/src/config/auth.ts`) |
+| `AUTH_DEV_BYPASS` production guard | `backend/src/__tests__/config/auth.test.ts` |
+| Production startup refuses a runtime role with owner rights | `backend/src/__tests__/services/databaseRole.test.ts` |
 | Safe-env allowlist (`getSafeEnv`) | `backend/src/__tests__/env.test.ts` |
 | Secret masking | `backend/src/__tests__/util/redact.test.ts` |
 | Lockdown statements and grants | `backend/src/__tests__/db/security.test.ts`, `lockdownStatements.test.ts` |

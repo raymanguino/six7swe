@@ -88,7 +88,7 @@ pinned port `3000`. The generated domain is declared so an apply does not drop i
    - `DATABASE_MIGRATION_URL` - PostgreSQL connection string for the **table owner** (`postgres`), used only by the pre-deploy command. The start command removes it from the server's environment
    - `DATABASE_WORKER_URL` - PostgreSQL connection string for the **scraper worker's role** (`six7swe_worker`), used only by the pre-deploy's `db:secure` to provision it (see [Scraper worker](#6-scraper-worker-and-scheduled-refreshes)). Unset, no worker role is provisioned and a former one is shut out. The start command removes it
    - `PORT` - `3000`, pinned in `.railway/railway.ts` so the backend's domains can name the port
-   - `NODE_ENV` - Set to `production`
+   - `NODE_ENV` - `production`, pinned in `.railway/railway.ts`. The startup check that refuses a runtime role with owner rights, and the `AUTH_DEV_BYPASS` refusal, apply only in production
    - `MINIMAX_API_KEY` - MiniMax API key
    - `MINIMAX_API_KEY_SECONDARY` - Optional MiniMax key used for one retry when the primary request receives HTTP 429
    - `RESEND_API_KEY` - Resend API key (contact form)
@@ -105,7 +105,9 @@ pinned port `3000`. The generated domain is declared so an apply does not drop i
    - `KNOWLEDGE_OWNER_KEY` - The only copy (knowledge references it). The backend sends it to the service only after checking the caller is the owner
 
 > `AUTH_DEV_BYPASS` must **not** be set in production. The server refuses to
-> start with it enabled when `NODE_ENV=production`.
+> start with it enabled when `NODE_ENV=production`. It also refuses to start, in any environment,
+> when `SUPABASE_URL`, `SUPABASE_JWT_ISSUER` or `SUPABASE_JWKS_URL` is set to something that is not
+> a URL.
 
 > `RESEND_FROM_EMAIL` is required for the contact form. The backend refuses to
 > send mail without it and answers `/contact` with a 500, because the

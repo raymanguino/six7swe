@@ -5,6 +5,7 @@ import fastifyCors from '@fastify/cors';
 import fastifyStatic from '@fastify/static';
 import { FastifyReply, FastifyRequest } from 'fastify';
 import { UnauthenticatedUser } from './constants';
+import { getAuthConfig } from './config/auth';
 import { CORS_METHODS, getCorsOrigin } from './config/cors';
 import { getSafeEnv } from './config/env';
 import { dropMigrationUrl, MIGRATION_URL_WARNING } from './config/migrationUrl';
@@ -92,15 +93,18 @@ const start = async () => {
     const port = parseInt(process.env.PORT || '3000');
     const host = process.env.HOST || '0.0.0.0';
 
-    if (process.env.NODE_ENV === 'production') {
-      if (startedWithMigrationUrl) fastify.log.warn(MIGRATION_URL_WARNING);
-      // Refuse to serve with the table owner's rights (docs/deployment.md, "Database roles").
-      await assertServerRoleIsSafe();
+    if (process.env.NODE_ENV === 'production' && startedWithMigrationUrl) {
+      fastify.log.warn(MIGRATION_URL_WARNING);
     }
-
-    // Validate CORS first so a bad config fails before anything touches the database. The plugin
-    // options above evaluate the same function again when it loads.
+    // The config checks run first, so a bad value fails before anything touches the database.
+    // Auth: AUTH_DEV_BYPASS in production, or a malformed Supabase URL or issuer. CORS: the
+    // plugin options above evaluate the same function again when it loads.
+    getAuthConfig();
     getCorsOrigin();
+    // In production, refuse to serve with the table owner's rights (docs/deployment.md,
+    // "Database roles").
+    await assertServerRoleIsSafe();
+
     assertKnowledgeRetrievalConfigured();
     setRetrievalLogger(fastify.log.child({ module: 'knowledge' }));
 

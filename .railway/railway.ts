@@ -109,7 +109,9 @@ export default defineRailway(() => {
       serviceDomains: { 'six7swe-backend.up.railway.app': { port: 3000 } },
     },
     env: {
-      NODE_ENV: preserve(),
+      // Pinned: it arms the production-only startup checks (the runtime role owns nothing, no
+      // AUTH_DEV_BYPASS).
+      NODE_ENV: 'production',
       // Pinned (the server listens on $PORT) so the domains above can name the port: a domain
       // that targets a port the server does not listen on answers 502.
       PORT: '3000',
