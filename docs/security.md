@@ -128,7 +128,8 @@ key and creates no public or signed URLs, so files are reachable only through th
 | Rule | Test |
 |---|---|
 | Route access (private by default) | `backend/src/__tests__/auth/accessControl.test.ts` |
-| `AUTH_DEV_BYPASS` production guard | none yet (`backend/src/config/auth.ts`) |
+| `AUTH_DEV_BYPASS` production guard | `backend/src/__tests__/config/auth.test.ts` |
+| Production startup refuses a runtime role with owner rights | `backend/src/__tests__/services/databaseRole.test.ts` |
 | Safe-env allowlist (`getSafeEnv`) | `backend/src/__tests__/env.test.ts` |
 | Secret masking | `backend/src/__tests__/util/redact.test.ts` |
 | Lockdown statements and grants | `backend/src/__tests__/db/security.test.ts`, `lockdownStatements.test.ts` |

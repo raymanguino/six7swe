@@ -92,11 +92,12 @@ const start = async () => {
     const port = parseInt(process.env.PORT || '3000');
     const host = process.env.HOST || '0.0.0.0';
 
-    if (process.env.NODE_ENV === 'production') {
-      if (startedWithMigrationUrl) fastify.log.warn(MIGRATION_URL_WARNING);
-      // Refuse to serve with the table owner's rights (docs/deployment.md, "Database roles").
-      await assertServerRoleIsSafe();
+    if (process.env.NODE_ENV === 'production' && startedWithMigrationUrl) {
+      fastify.log.warn(MIGRATION_URL_WARNING);
     }
+    // In production, refuse to serve with the table owner's rights (docs/deployment.md,
+    // "Database roles").
+    await assertServerRoleIsSafe();
 
     // Validate CORS first so a bad config fails before anything touches the database. The plugin
     // options above evaluate the same function again when it loads.
