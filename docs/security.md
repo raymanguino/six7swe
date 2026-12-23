@@ -12,8 +12,10 @@ routes, and `requireAuthenticatedUser` answers 401 for any other route without a
 that matches no route gets the 404 handler, whatever token was sent.
 
 Auth verifies Supabase JWTs against the project's JWKS (`backend/src/services/auth/`).
-`AUTH_DEV_BYPASS=true` is for local use only: loading the auth config throws when it is set with
-`NODE_ENV=production` (`backend/src/config/auth.ts`). The identity key is the token's `sub` (`auth_id`),
+`AUTH_DEV_BYPASS=true` is for local use only: the server refuses to start when it is set with
+`NODE_ENV=production`. It loads the auth config at startup (`backend/src/config/auth.ts`), so a
+`SUPABASE_URL`, `SUPABASE_JWT_ISSUER` or `SUPABASE_JWKS_URL` that is not a URL stops startup too.
+The identity key is the token's `sub` (`auth_id`),
 not the email.
 
 ### Public routes

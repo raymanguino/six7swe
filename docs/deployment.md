@@ -105,7 +105,9 @@ pinned port `3000`. The generated domain is declared so an apply does not drop i
    - `KNOWLEDGE_OWNER_KEY` - The only copy (knowledge references it). The backend sends it to the service only after checking the caller is the owner
 
 > `AUTH_DEV_BYPASS` must **not** be set in production. The server refuses to
-> start with it enabled when `NODE_ENV=production`.
+> start with it enabled when `NODE_ENV=production`. It also refuses to start, in any environment,
+> when `SUPABASE_URL`, `SUPABASE_JWT_ISSUER` or `SUPABASE_JWKS_URL` is set to something that is not
+> a URL.
 
 > `RESEND_FROM_EMAIL` is required for the contact form. The backend refuses to
 > send mail without it and answers `/contact` with a 500, because the

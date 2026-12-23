@@ -45,6 +45,19 @@ describe('assertServerRoleIsSafe', () => {
     await expect(assertServerRoleIsSafe(production)).rejects.toThrow(problem);
   });
 
+  it('reads NODE_ENV from the process environment by default', async () => {
+    const savedNodeEnv = process.env.NODE_ENV;
+    process.env.NODE_ENV = 'production';
+    connectAs({ ...SAFE_ROW, owner_member: true });
+
+    try {
+      await expect(assertServerRoleIsSafe()).rejects.toThrow(/is a member of postgres/);
+    } finally {
+      if (savedNodeEnv === undefined) delete process.env.NODE_ENV;
+      else process.env.NODE_ENV = savedNodeEnv;
+    }
+  });
+
   it('accepts a role without owner rights in production', async () => {
     connectAs(SAFE_ROW);
 
