@@ -372,7 +372,7 @@ describeWithDatabase('the refresh queue against a real database', () => {
     await api.endSuccess(done.id, 'done');
     await age(done.id, 60);
 
-    await expect(api.failStaleRefreshes(minutesAgo(30), minutesAgo(360))).resolves.toBe(3);
+    await expect(api.failStaleRefreshes(minutesAgo(30), minutesAgo(45))).resolves.toBe(3);
 
     const status = async (id: number) => (await api.getRefreshStatus(id))?.status;
     for (const row of [dead, unbeaten, legacy]) {

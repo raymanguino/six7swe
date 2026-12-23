@@ -297,7 +297,7 @@ export async function getLatestRefreshStartedAt(profileId: number): Promise<Date
  * whatever its status, has heartbeaten (or been claimed) at or after
  * `queuedBefore`. A finished run keeps its last heartbeat, so a row waiting
  * behind other refreshes is not failed. Rescores do not count: the API runs
- * them.
+ * them. Deleting a profile deletes its rows, and with them this sign of life.
  */
 export async function failStaleRefreshes(olderThan: Date, queuedBefore: Date): Promise<number> {
   const stale = olderThan.toISOString();
