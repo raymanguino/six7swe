@@ -90,9 +90,8 @@ Railway pre-deploy runs `db:deploy` (`db:migrate`, then `db:secure`). See [`depl
   `x-knowledge-key` (`knowledge/src/app.ts`).
 - Error text is scrubbed before it is logged or returned: `describeError` in both services
   (`backend/src/util/describeError.ts`, `knowledge/src/lib/describeError.ts`), and `redactSecrets`
-  in both (`backend/src/util/redact.ts`, `knowledge/src/lib/redact.ts`). The backend's version
-  masks known secret formats in upstream error bodies after truncating them to 500 characters, so
-  it is not a guarantee that every key is masked.
+  in both (`backend/src/util/redact.ts`, `knowledge/src/lib/redact.ts`). `redactSecrets` masks
+  known secret formats in upstream error text, then truncates it to 500 characters.
 - Any `.env.example` is tracked; other env files are gitignored.
 
 ## Risk scan before search
@@ -133,7 +132,7 @@ key and creates no public or signed URLs, so files are reachable only through th
 | `AUTH_DEV_BYPASS` production guard | `backend/src/__tests__/config/auth.test.ts` |
 | Production startup refuses a runtime role with owner rights | `backend/src/__tests__/services/databaseRole.test.ts` |
 | Safe-env allowlist (`getSafeEnv`) | `backend/src/__tests__/env.test.ts` |
-| Secret masking | `backend/src/__tests__/util/redact.test.ts` |
+| Secret masking | `backend/src/__tests__/util/redact.test.ts`, `knowledge/src/__tests__/redact.test.ts` |
 | Lockdown statements and grants | `backend/src/__tests__/db/security.test.ts`, `lockdownStatements.test.ts` |
 | Lockdown on a real database | `backend/src/__tests__/db/lockdown*.integration.test.ts` |
 | Runtime and worker roles | `backend/src/__tests__/db/appRole.test.ts`, `workerRole.test.ts` |
