@@ -18,17 +18,17 @@ const SECRET_PATTERNS: RegExp[] = [
 ];
 
 /**
- * Masks `knownSecrets` wherever they appear (before truncating, so a key cut
- * in half cannot slip through), then known secret formats, then truncates.
+ * Masks `knownSecrets` wherever they appear, then known secret formats, then
+ * truncates. Both masks run on the full text, so a key cut at the boundary
+ * cannot slip through.
  */
 export function redactSecrets(text: string, knownSecrets: Array<string | undefined> = []): string {
   let output = text;
   for (const secret of knownSecrets) {
     if (secret) output = output.split(secret).join('[redacted]');
   }
-  output = output.slice(0, MAX_UPSTREAM_BODY_LENGTH);
   for (const pattern of SECRET_PATTERNS) {
     output = output.replace(pattern, '[redacted]');
   }
-  return output;
+  return output.slice(0, MAX_UPSTREAM_BODY_LENGTH);
 }

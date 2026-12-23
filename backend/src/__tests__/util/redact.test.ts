@@ -42,4 +42,11 @@ describe('redactSecrets', () => {
   it('truncates a long body', () => {
     expect(redactSecrets('a'.repeat(1000)).length).toBe(500);
   });
+
+  it('masks a key that straddles the truncation boundary', () => {
+    // The key starts 10 characters before the cut, too few left for the pattern to match.
+    const output = redactSecrets(`${'a'.repeat(489)} sk-abcdefghijklmnopqrstuvwxyz`);
+    expect(output).not.toContain('sk-');
+    expect(output).toBe(`${'a'.repeat(489)} [redacted]`);
+  });
 });

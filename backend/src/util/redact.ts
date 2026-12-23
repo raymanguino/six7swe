@@ -10,11 +10,14 @@ const SECRET_PATTERNS: RegExp[] = [
   /github_pat_[A-Za-z0-9_]{20,}/g,
 ];
 
-/** Truncates an upstream response body and masks known secret formats. */
+/**
+ * Masks known secret formats in an upstream response body, then truncates it. Masking comes first
+ * so that a key cut at the boundary cannot slip past its pattern.
+ */
 export function redactSecrets(text: string): string {
-  let output = text.slice(0, MAX_UPSTREAM_BODY_LENGTH);
+  let output = text;
   for (const pattern of SECRET_PATTERNS) {
     output = output.replace(pattern, '[redacted]');
   }
-  return output;
+  return output.slice(0, MAX_UPSTREAM_BODY_LENGTH);
 }
