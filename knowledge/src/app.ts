@@ -107,8 +107,7 @@ export const loggerOptions = {
 /** Builds the HTTP app without listening, so tests can drive it with `inject`. */
 export async function buildApp(options: BuildAppOptions): Promise<FastifyInstance> {
   const app = Fastify({
-    // A copy, because Fastify writes its defaults onto the object it is given.
-    logger: options.logger ?? { ...loggerOptions },
+    logger: options.logger ?? loggerOptions,
     // Uploads are bounded by the multipart limit; JSON bodies stay small.
     bodyLimit: 64 * 1024,
   });

@@ -59,7 +59,11 @@ describe('request logging', () => {
   ] as const)(
     'logs the path without the query string: $name',
     async ({ method, path, headers }) => {
-      await app.inject({ method, url: `${path}?key=${MCP_KEY}`, headers });
+      await app.inject({
+        method,
+        url: `${path}?key=${MCP_KEY}`,
+        headers: { ...headers, 'accept-version': '1.0.0' },
+      });
 
       expect(output).not.toContain(MCP_KEY);
       expect(output).not.toContain('?key=');
@@ -67,6 +71,7 @@ describe('request logging', () => {
         expect.objectContaining({
           method,
           url: path,
+          version: '1.0.0',
           host: expect.any(String),
           remoteAddress: expect.any(String),
         }),
