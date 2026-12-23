@@ -1,5 +1,9 @@
 import fastifyMultipart from '@fastify/multipart';
-import Fastify, { type FastifyInstance, type FastifyServerOptions } from 'fastify';
+import Fastify, {
+  type FastifyInstance,
+  type FastifyRequest,
+  type FastifyServerOptions,
+} from 'fastify';
 import { ZodError } from 'zod';
 import { SERVICE_KEY_HEADER, type ErrorResponse } from './contract.js';
 import serviceAuth, { type Authenticators } from './plugins/serviceAuth.js';
@@ -78,15 +82,33 @@ function statusOf(error: unknown): number {
   return 500;
 }
 
+/**
+ * The production logger options. The `req` serializer is Fastify's default,
+ * except that `url` loses its query string: the request is logged before the
+ * auth hook rejects a key sent as `?key=...`.
+ */
+export const loggerOptions = {
+  redact: {
+    paths: ['req.headers.authorization', `req.headers["${SERVICE_KEY_HEADER}"]`],
+    remove: true,
+  },
+  serializers: {
+    req: (req: FastifyRequest) => ({
+      method: req.method,
+      url: req.url.split('?', 1)[0],
+      version: req.headers['accept-version'] as string | undefined,
+      host: req.host,
+      remoteAddress: req.ip,
+      remotePort: req.socket?.remotePort,
+    }),
+  },
+};
+
 /** Builds the HTTP app without listening, so tests can drive it with `inject`. */
 export async function buildApp(options: BuildAppOptions): Promise<FastifyInstance> {
   const app = Fastify({
-    logger: options.logger ?? {
-      redact: {
-        paths: ['req.headers.authorization', `req.headers["${SERVICE_KEY_HEADER}"]`],
-        remove: true,
-      },
-    },
+    // A copy, because Fastify writes its defaults onto the object it is given.
+    logger: options.logger ?? { ...loggerOptions },
     // Uploads are bounded by the multipart limit; JSON bodies stay small.
     bodyLimit: 64 * 1024,
   });
