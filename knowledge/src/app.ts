@@ -1,5 +1,6 @@
 import fastifyMultipart from '@fastify/multipart';
 import Fastify, {
+  LogController,
   type FastifyInstance,
   type FastifyRequest,
   type FastifyServerOptions,
@@ -82,6 +83,9 @@ function statusOf(error: unknown): number {
   return 500;
 }
 
+/** The path of a URL: a query string may carry a key, so it is never logged. */
+const withoutQueryString = (url: string) => url.split('?', 1)[0] ?? '';
+
 /**
  * The production logger options. The `req` serializer is Fastify's default,
  * except that `url` loses its query string: the request is logged before the
@@ -95,7 +99,7 @@ export const loggerOptions = {
   serializers: {
     req: (req: FastifyRequest) => ({
       method: req.method,
-      url: req.url.split('?', 1)[0],
+      url: withoutQueryString(req.url),
       version: req.headers['accept-version'] as string | undefined,
       host: req.host,
       remoteAddress: req.ip,
@@ -104,10 +108,22 @@ export const loggerOptions = {
   },
 };
 
+/**
+ * Fastify's default "Route ... not found" line puts the raw URL in the message,
+ * where the `req` serializer never sees it.
+ */
+class QueryFreeLogController extends LogController {
+  override routeNotFound(request: FastifyRequest): void {
+    if (this.isLogDisabled(request)) return;
+    request.log.info(`Route ${request.method}:${withoutQueryString(request.url)} not found`);
+  }
+}
+
 /** Builds the HTTP app without listening, so tests can drive it with `inject`. */
 export async function buildApp(options: BuildAppOptions): Promise<FastifyInstance> {
   const app = Fastify({
     logger: options.logger ?? loggerOptions,
+    logController: new QueryFreeLogController(),
     // Uploads are bounded by the multipart limit; JSON bodies stay small.
     bodyLimit: 64 * 1024,
   });

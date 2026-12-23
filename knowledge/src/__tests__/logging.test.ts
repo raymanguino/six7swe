@@ -8,6 +8,7 @@ import { createMemoryEvalRepository } from './support/memoryEvalRepository.js';
 import { createMemoryRepository } from './support/memoryRepository.js';
 
 const MCP_KEY = 'm'.repeat(40);
+const SERVICE_KEY = 'k'.repeat(40);
 const bearer = { authorization: `Bearer ${MCP_KEY}` };
 
 let app: FastifyInstance;
@@ -28,7 +29,7 @@ beforeEach(async () => {
       embedder: createHashingEmbedder(256),
     },
     evaluation: { repo: createMemoryEvalRepository(), answerer: null },
-    serviceKey: 'k'.repeat(40),
+    serviceKey: SERVICE_KEY,
     ownerKey: 'o'.repeat(40),
     mcpKey: MCP_KEY,
     ownerId: 'owner',
@@ -78,4 +79,31 @@ describe('request logging', () => {
       ]);
     },
   );
+});
+
+describe('unknown path logging', () => {
+  const url = `/nope?key=${MCP_KEY}`;
+
+  it('logs the method and path of a 404 without the query string', async () => {
+    const res = await app.inject({ url, headers: { 'x-knowledge-key': SERVICE_KEY } });
+
+    expect(res.statusCode).toBe(404);
+    // The response is Fastify's default, which echoes the URL back to the caller.
+    expect(res.json()).toEqual({
+      message: `Route GET:${url} not found`,
+      error: 'Not Found',
+      statusCode: 404,
+    });
+    expect(output).not.toContain(MCP_KEY);
+    expect(output).not.toContain('?key=');
+    expect(output).toContain('"msg":"Route GET:/nope not found"');
+  });
+
+  it('answers 401 without the service key', async () => {
+    const res = await app.inject({ url });
+
+    expect(res.statusCode).toBe(401);
+    expect(output).not.toContain(MCP_KEY);
+    expect(output).not.toContain('not found');
+  });
 });
