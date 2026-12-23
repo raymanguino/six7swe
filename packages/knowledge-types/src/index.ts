@@ -25,6 +25,11 @@ export const MAX_RETRIEVE_K = 20;
 /** The longest `/retrieve` query, after trimming. */
 export const MAX_RETRIEVE_QUERY_CHARS = 2000;
 export const DEFAULT_RETRIEVE_K = 6;
+/**
+ * How long the knowledge service waits on the reranker before it falls back to the cosine
+ * order. Shared so the backend's retrieval timeout can be pinned above it (#442).
+ */
+export const DEFAULT_RERANK_TIMEOUT_MS = 5_000;
 
 export const DOCUMENT_KINDS = ['resume', 'supporting'] as const;
 export const DocumentKindSchema = z.enum(DOCUMENT_KINDS);

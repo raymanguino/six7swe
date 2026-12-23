@@ -1,5 +1,6 @@
 import type { FastifyBaseLogger } from 'fastify';
 import { z } from 'zod';
+import { DEFAULT_RERANK_TIMEOUT_MS } from '../../contract.js';
 import type { RerankerConfig } from '../../config/env.js';
 import type { RetrievedChunk } from '../../db/api/repository.js';
 
@@ -44,8 +45,9 @@ export interface RerankStage {
   timeoutMs?: number;
 }
 
-/** Long enough for a normal call, short enough that chat never waits long on a slow one. */
-export const DEFAULT_RERANK_TIMEOUT_MS = 5_000;
+// The value lives in the shared contract (`@six7swe/knowledge-types`): the backend's retrieval
+// timeout must stay above it, or a slow rerank fails chat instead of falling back (#442).
+export { DEFAULT_RERANK_TIMEOUT_MS };
 
 /** What the cross-encoder reads for a chunk: its heading, then its text. */
 export function rerankDocument(chunk: RetrievedChunk): string {

@@ -107,7 +107,7 @@ sequenceDiagram
 - **Short answers.** If the reranker returns fewer than `k` results, the rest are filled in cosine order.
 - **Scores.** Every chunk keeps its cosine `similarity`; reranked chunks also carry `rerankScore`. The eval set's gap and off-topic thresholds read the best cosine similarity of the candidate pool, never a rerank score.
 - **Cost.** Cohere bills per search of up to 100 documents, which is why `RERANK_CANDIDATES` is capped at 100. Every retrieval that reaches the service is one search: one per chat or fit-check cache miss, one per scored job, one per cached-background refresh, one per public MCP search, and one per active question in each eval run.
-- **Timeouts upstream.** The backend's per-request timeout for chat and fit-check retrieval (`KNOWLEDGE_TIMEOUT_MS`, default 3 s) is shorter than the rerank timeout. A rerank call that hangs therefore fails the chat or fit-check retrieval before the service falls back to cosine order, and that failed call starts the 15 s [failure skip](#caching). The job hunter waits the longer of 10 s and `KNOWLEDGE_TIMEOUT_MS`, so it gets the fallback.
+- **Timeouts upstream.** The backend's per-request timeout for chat and fit-check retrieval (`KNOWLEDGE_TIMEOUT_MS`, default 8 s) is longer than the rerank timeout plus embedding and search time, so a rerank call that hangs reaches the cosine fallback instead of failing the call and starting the 15 s [failure skip](#caching). A test pins that ordering; keep it if you change either value. The job hunter waits the longer of 10 s and `KNOWLEDGE_TIMEOUT_MS`, so it gets the fallback.
 
 ## Consumers
 
