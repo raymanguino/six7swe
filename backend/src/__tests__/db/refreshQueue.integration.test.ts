@@ -57,6 +57,12 @@ describeWithDatabase('the refresh queue against a real database', () => {
       where id = ${id}`;
   }
 
+  const minutesAgo = (m: number): Date => new Date(Date.now() - m * 60_000);
+
+  const clearRefreshes = async (): Promise<void> => {
+    await db.owner`delete from refresh_status`;
+  };
+
   /** Ends a row as its runner would, whoever claimed it. */
   const finish = (id: number) =>
     db.owner`update refresh_status set status = 'COMPLETED' where id = ${id}`;
@@ -174,7 +180,6 @@ describeWithDatabase('the refresh queue against a real database', () => {
     await finish(queued.id);
 
     // A claim reaped by stale-claim recovery is not handed back by its old claimant.
-    const minutesAgo = (m: number): Date => new Date(Date.now() - m * 60_000);
     const reaped = await api.enqueueRefresh(await newProfile(), 'auto');
     await expect(api.claimNextRefresh('stale')).resolves.toMatchObject({ id: reaped.id });
     await age(reaped.id, 60);
@@ -247,8 +252,95 @@ describeWithDatabase('the refresh queue against a real database', () => {
     await expect(api.heartbeatRefresh(row.id, 'owner-proc')).resolves.toBe(false);
   }, 30_000);
 
-  it('fails stale claims and old unclaimed rows, never a live run or a finished one', async () => {
-    const minutesAgo = (m: number): Date => new Date(Date.now() - m * 60_000);
+  describe('a queued refresh older than the limit', () => {
+    /** Runs recovery with the default limits: stale after 30 minutes, queued for 60. */
+    const reap = () => api.failStaleRefreshes(minutesAgo(30), minutesAgo(60));
+
+    async function oldQueued(): Promise<number> {
+      const row = await api.enqueueRefresh(await newProfile(), 'auto');
+      await age(row.id, 480);
+      return row.id;
+    }
+
+    /** A claimed run whose last heartbeat was `beat` minutes ago. */
+    async function claimedRun(beat: number, kind: 'REFRESH' | 'RESCORE' = 'REFRESH') {
+      const row = await api.newProfileRefreshStatus(await newProfile(), 'w', kind);
+      await db.owner`
+        update refresh_status
+        set claimed_at = ${minutesAgo(480).toISOString()}::timestamp,
+            heartbeat_at = ${minutesAgo(beat).toISOString()}::timestamp
+        where id = ${row.id}`;
+      return row.id;
+    }
+
+    // Any run, from any test, is a sign of life, so each starts with none.
+    beforeEach(clearRefreshes);
+
+    it('survives while a refresh is running with a fresh heartbeat', async () => {
+      const running = await claimedRun(0);
+      const queued = await oldQueued();
+
+      await expect(reap()).resolves.toBe(0);
+      expect((await api.getRefreshStatus(queued))?.status).toBe('PENDING');
+      expect((await api.getRefreshStatus(running))?.status).toBe('PENDING');
+    }, 30_000);
+
+    it('survives shortly after a run finished, completed or failed', async () => {
+      for (const end of ['COMPLETED', 'FAILED'] as const) {
+        await clearRefreshes();
+        const run = await claimedRun(45);
+        await db.owner`update refresh_status set status = ${end} where id = ${run}`;
+        const queued = await oldQueued();
+
+        await expect(reap()).resolves.toBe(0);
+        expect((await api.getRefreshStatus(queued))?.status).toBe('PENDING');
+      }
+    }, 30_000);
+
+    it('takes the claim time of a run that never heartbeated', async () => {
+      const run = await claimedRun(0);
+      await db.owner`update refresh_status set status = 'COMPLETED', heartbeat_at = null,
+        claimed_at = ${minutesAgo(45).toISOString()}::timestamp where id = ${run}`;
+      const queued = await oldQueued();
+
+      await expect(reap()).resolves.toBe(0);
+      expect((await api.getRefreshStatus(queued))?.status).toBe('PENDING');
+    }, 30_000);
+
+    it('is failed when there is no worker activity', async () => {
+      const queued = await oldQueued();
+      // Another queued row, and a newer one, are not signs of a worker.
+      const newer = await api.enqueueRefresh(await newProfile(), 'auto');
+
+      await expect(reap()).resolves.toBe(1);
+      expect(await api.getRefreshStatus(queued)).toMatchObject({
+        status: 'FAILED',
+        description: expect.stringMatching(/No job worker/),
+      });
+      expect((await api.getRefreshStatus(newer.id))?.status).toBe('PENDING');
+    }, 30_000);
+
+    it('is failed when the only recent activity is a rescore', async () => {
+      const rescore = await claimedRun(0, 'RESCORE');
+      const queued = await oldQueued();
+
+      await expect(reap()).resolves.toBe(1);
+      expect((await api.getRefreshStatus(queued))?.status).toBe('FAILED');
+      expect((await api.getRefreshStatus(rescore))?.status).toBe('PENDING');
+    }, 30_000);
+
+    it('is failed when the last refresh heartbeat is older than the limit', async () => {
+      const run = await claimedRun(90);
+      await db.owner`update refresh_status set status = 'COMPLETED' where id = ${run}`;
+      const queued = await oldQueued();
+
+      await expect(reap()).resolves.toBe(1);
+      expect((await api.getRefreshStatus(queued))?.status).toBe('FAILED');
+    }, 30_000);
+  });
+
+  it('fails stale claims and legacy unclaimed rows, never a live run or a finished one', async () => {
+    await clearRefreshes();
     const inProgress = { status: 'IN_PROGRESS', step: 'FETCHING_JOBS' } as const;
 
     // Claimed, heartbeat stale: the runner died.
@@ -267,11 +359,9 @@ describeWithDatabase('the refresh queue against a real database', () => {
     await db.owner`update refresh_status set heartbeat_at = null,
       claimed_at = ${minutesAgo(60).toISOString()}::timestamp where id = ${unbeaten.id}`;
 
-    // Queued for an hour: left for a worker. Queued for 8 hours: no worker came.
+    // Queued 8 hours ago, but the live run above shows the worker is busy.
     const queued = await api.enqueueRefresh(await newProfile(), 'auto');
-    await age(queued.id, 60);
-    const abandoned = await api.enqueueRefresh(await newProfile(), 'auto');
-    await age(abandoned.id, 480);
+    await age(queued.id, 480);
 
     // From before the queue (no claim): its last write stands in for the heartbeat.
     const legacy = await api.enqueueRefresh(await newProfile(), 'auto');
@@ -282,14 +372,13 @@ describeWithDatabase('the refresh queue against a real database', () => {
     await api.endSuccess(done.id, 'done');
     await age(done.id, 60);
 
-    await expect(api.failStaleRefreshes(minutesAgo(30), minutesAgo(360))).resolves.toBe(4);
+    await expect(api.failStaleRefreshes(minutesAgo(30), minutesAgo(45))).resolves.toBe(3);
 
     const status = async (id: number) => (await api.getRefreshStatus(id))?.status;
-    for (const row of [dead, unbeaten, abandoned, legacy]) {
+    for (const row of [dead, unbeaten, legacy]) {
       expect(await status(row.id)).toBe('FAILED');
     }
-    // A row no worker claimed says so; a dead run says its process stopped.
-    expect((await api.getRefreshStatus(abandoned.id))?.description).toMatch(/No job worker/);
+    // A dead run says its process stopped.
     expect((await api.getRefreshStatus(dead.id))?.description).toMatch(/process running it/);
     expect(await status(live.id)).toBe('IN_PROGRESS');
     expect(await status(queued.id)).toBe('PENDING');

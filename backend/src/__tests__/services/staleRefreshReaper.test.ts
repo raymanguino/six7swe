@@ -1,11 +1,34 @@
 import pino from 'pino';
 import { loggerOptions } from '../../util/logError';
 import * as refreshStatusService from '../../db/api/refreshStatus';
-import { startStaleRefreshReaper } from '../../services/jobHunt/staleRefreshReaper';
+import {
+  reapStaleRefreshes,
+  startStaleRefreshReaper,
+} from '../../services/jobHunt/staleRefreshReaper';
 
 jest.mock('../../db/api/refreshStatus', () => ({ failStaleRefreshes: jest.fn() }));
 
 const SECRET = 'hunter2-s3cret';
+
+describe('reapStaleRefreshes', () => {
+  afterEach(() => {
+    jest.useRealTimers();
+  });
+
+  it.each([
+    [30, 60],
+    [45, 90],
+  ])('with a %i minute stale window, fails queued rows after %i minutes', async (stale, queued) => {
+    jest.useFakeTimers();
+    const failStale = jest.mocked(refreshStatusService.failStaleRefreshes);
+    failStale.mockReset().mockResolvedValue(0);
+    const minutesAgo = (m: number): Date => new Date(Date.now() - m * 60_000);
+
+    await reapStaleRefreshes(stale);
+
+    expect(failStale).toHaveBeenCalledWith(minutesAgo(stale), minutesAgo(queued));
+  });
+});
 
 describe('startStaleRefreshReaper', () => {
   afterEach(() => {

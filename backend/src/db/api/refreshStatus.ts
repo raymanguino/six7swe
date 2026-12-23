@@ -1,4 +1,5 @@
-import { eq, and, desc, lt, isNull, isNotNull, or, sql } from 'drizzle-orm';
+import { eq, and, desc, lt, isNull, isNotNull, notExists, or, sql } from 'drizzle-orm';
+import { alias } from 'drizzle-orm/pg-core';
 import { db } from '../index';
 import {
   refreshStatus,
@@ -291,11 +292,27 @@ export async function getLatestRefreshStartedAt(profileId: number): Promise<Date
  * active forever. A live run heartbeats, so it is never reaped however long
  * it takes. An unclaimed row is failed too, so it never blocks its profile
  * for good: IN_PROGRESS (from before the queue) once its last write is older
- * than `olderThan`, PENDING (queued, with no worker to claim it) once it was
- * queued before `queuedBefore`.
+ * than `olderThan`. PENDING (queued) once it was queued before `queuedBefore`
+ * and the worker has shown no sign of life since then: no claimed REFRESH row,
+ * whatever its status, has heartbeaten (or been claimed) at or after
+ * `queuedBefore`. A finished run keeps its last heartbeat, so a row waiting
+ * behind other refreshes is not failed. Rescores do not count: the API runs
+ * them. Deleting a profile deletes its rows, and with them this sign of life.
  */
 export async function failStaleRefreshes(olderThan: Date, queuedBefore: Date): Promise<number> {
   const stale = olderThan.toISOString();
+  // Aliased, so its columns do not resolve to the row being updated.
+  const run = alias(refreshStatus, 'worker_run');
+  const recentWorkerRun = db
+    .select({ id: run.id })
+    .from(run)
+    .where(
+      and(
+        eq(run.kind, 'REFRESH'),
+        isNotNull(run.claimedAt),
+        sql`coalesce(${run.heartbeatAt}, ${run.claimedAt}) >= ${queuedBefore.toISOString()}`,
+      ),
+    );
   const rows = await db
     .update(refreshStatus)
     .set({
@@ -323,6 +340,7 @@ export async function failStaleRefreshes(olderThan: Date, queuedBefore: Date): P
             isNull(refreshStatus.claimedAt),
             eq(refreshStatus.status, 'PENDING'),
             lt(refreshStatus.createdAt, queuedBefore),
+            notExists(recentWorkerRun),
           ),
         ),
       ),

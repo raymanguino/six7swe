@@ -338,9 +338,10 @@ thing locally). It is the only process that runs refreshes
 (#254): the API's `POST /job-hunt/profiles/:id/jobs/refresh` only queues a `refresh_status` row,
 and the worker claims it (every 5 seconds while idle), runs it and writes its progress to the same
 row, which the frontend polls as before. Without a running worker, a queued refresh stays
-`PENDING`, described as waiting for the job worker, until stale-claim recovery fails it (after
-an hour, or twice `JOB_REFRESH_STALE_MINUTES` if longer). Rescores still run in the API: they
-only score.
+`PENDING`, described as waiting for the job worker, until stale-claim recovery fails it: once it
+is an hour old (or twice `JOB_REFRESH_STALE_MINUTES`, if longer) and no refresh run has
+heartbeaten within that time, so a row waiting behind a busy worker is kept. Rescores still run
+in the API: they only score.
 
 On SIGTERM (a deploy or restart) the worker claims nothing more and gives the refresh in progress
 20 seconds (`WORKER_SHUTDOWN_GRACE_MS`), then fails it under its own claim, so the profile can be

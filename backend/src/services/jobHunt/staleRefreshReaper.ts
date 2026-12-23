@@ -24,13 +24,12 @@ function staleRefreshMinutes(raw: string | undefined): number {
 }
 
 /**
- * How long a refresh may stay queued, unclaimed, before it is failed. An idle
- * worker claims within seconds, so a row only waits while the one worker runs
- * other refreshes. A refresh is one LinkedIn search page (about 25 postings)
- * plus scoring, three at a time: a few minutes normally, about 40 at worst
- * (every posting page hitting its 10 s waits and 3 retries, every score
- * its 120 s model timeout). An hour covers waiting behind one worst-case run,
- * and a queued row with no worker at all frees its profile within the hour.
+ * How long the worker may show no sign of life before a queued refresh is
+ * failed. An idle worker claims within seconds, so a row only waits while the
+ * one worker runs other refreshes, and those heartbeat. The limit therefore
+ * runs from the later of when the row was queued and the last heartbeat of any
+ * refresh run, not from the queueing alone: a row behind long or many runs
+ * stays queued, and one with no worker frees its profile after this long.
  */
 const QUEUED_REFRESH_MAX_MS = 60 * 60_000;
 
@@ -40,7 +39,8 @@ const REAP_INTERVAL_MS = 5 * 60_000;
 /**
  * Stale-claim recovery: fails every refresh whose runner, in any process, has
  * not heartbeaten for `staleMinutes`, and every refresh left queued for
- * {@link QUEUED_REFRESH_MAX_MS} (or twice the stale window, if longer). A
+ * {@link QUEUED_REFRESH_MAX_MS} (or twice the stale window, if longer) with no
+ * refresh run heartbeating in that time. A
  * running refresh heartbeats (`refreshQueue.ts`), so only an abandoned one is
  * reaped; without this a crash mid-refresh would leave the profile's row
  * active forever.
