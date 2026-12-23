@@ -52,8 +52,9 @@ declares no access mode is treated as `service`.
 Each key opens only its own routes: another mode's key gets 401. An unknown path answers 401 without
 the service key and 404 with it. Keys are at least 32 characters,
 must differ from each other (`knowledge/src/config/env.ts`), and are compared in constant time.
-An `mcp` request with any query string is rejected, so a key passed in a URL never works. (The
-request URL is logged before that check runs, so this keeps keys out of URLs, not out of logs.)
+An `mcp` request with any query string is rejected, so a key passed in a URL never works. The
+logged `req.url` and the "Route ... not found" line omit the query string
+(`knowledge/src/app.ts`). They still include the path, so a key placed in the path itself is logged.
 
 ## Database lockdown
 
@@ -87,7 +88,8 @@ Railway pre-deploy runs `db:deploy` (`db:migrate`, then `db:secure`). See [`depl
   (`backend/src/config/env.ts`).
 - The backend logger removes `req.headers.authorization`, `x-api-key` and `set-cookie`
   (`backend/src/util/logError.ts`). The knowledge logger removes `authorization` and
-  `x-knowledge-key` (`knowledge/src/app.ts`).
+  `x-knowledge-key`, and omits the query string from its logged `req.url` and "Route ... not
+  found" line (`knowledge/src/app.ts`).
 - Error text is scrubbed before it is logged or returned: `describeError` in both services
   (`backend/src/util/describeError.ts`, `knowledge/src/lib/describeError.ts`), and `redactSecrets`
   in both (`backend/src/util/redact.ts`, `knowledge/src/lib/redact.ts`). `redactSecrets` masks
@@ -138,5 +140,6 @@ key and creates no public or signed URLs, so files are reachable only through th
 | Runtime and worker roles | `backend/src/__tests__/db/appRole.test.ts`, `workerRole.test.ts` |
 | Owner gate and proxy | `backend/src/__tests__/routes/knowledgeProxy.test.ts` |
 | Key separation | `knowledge/src/__tests__/app.test.ts`, `mcp.test.ts`, `env.test.ts` |
+| No query string in the knowledge service's logged `req.url` or "Route ... not found" line | `knowledge/src/__tests__/logging.test.ts` |
 | Risk scan | `knowledge/src/__tests__/riskScan.test.ts` |
 | Rate limits and caps | `chatRateLimit.test.ts`, `fitcheckRateLimit.test.ts`, `contactRateLimit.test.ts`, `publicMcp.test.ts` (in `backend/src/__tests__/routes/`) |

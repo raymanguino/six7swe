@@ -97,8 +97,8 @@ export function keyAuthenticator(key: string, ownerId: string): Authenticator {
  * For MCP clients: the MCP key as `Authorization: Bearer <key>`. With no key
  * configured it rejects everything. A request
  * with any query string is rejected outright, so a key passed as `?key=...`
- * (which would end up in access logs and history) never works, even beside a
- * valid header.
+ * (URLs end up in histories and in other systems' access logs) never works,
+ * even beside a valid header.
  */
 export function bearerAuthenticator(key: string | undefined, ownerId: string): Authenticator {
   return (req) => {
